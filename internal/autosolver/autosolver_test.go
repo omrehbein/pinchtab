@@ -555,18 +555,18 @@ func solverHistory(history []AttemptEntry) []AttemptEntry {
 
 func twoFailingSolvers() (*mockSolver, *mockSolver) {
 	return &mockSolver{
-			name:             "alpha",
-			priority:         10,
-			canHandle:        true,
-			err:              fmt.Errorf("alpha exploded"),
-			waitForClockTick: true,
-		}, &mockSolver{
-			name:             "beta",
-			priority:         20,
-			canHandle:        true,
-			err:              fmt.Errorf("beta exploded"),
-			waitForClockTick: true,
-		}
+		name:             "alpha",
+		priority:         10,
+		canHandle:        true,
+		err:              fmt.Errorf("alpha exploded"),
+		waitForClockTick: true,
+	}, &mockSolver{
+		name:             "beta",
+		priority:         20,
+		canHandle:        true,
+		err:              fmt.Errorf("beta exploded"),
+		waitForClockTick: true,
+	}
 }
 
 func TestSolve_HistoryRecordsEverySolverAttempt(t *testing.T) {
