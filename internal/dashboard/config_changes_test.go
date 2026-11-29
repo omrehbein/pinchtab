@@ -225,7 +225,7 @@ func emptyContainerFields(t *testing.T, v reflect.Value, path string) []string {
 			}
 			touched = append(touched, emptyContainerFields(t, v.Field(i), path+"."+jsonFieldName(field))...)
 		}
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if !v.IsNil() {
 			touched = append(touched, emptyContainerFields(t, v.Elem(), path)...)
 		}

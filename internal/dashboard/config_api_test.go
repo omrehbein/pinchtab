@@ -773,7 +773,7 @@ func TestRedactTokenCoversAllSensitiveFields(t *testing.T) {
 // findSensitiveFields recursively scans a struct for fields with names suggesting
 // they contain secrets, and reports any that have non-zero values.
 func findSensitiveFields(v reflect.Value, path string, unredacted *[]string) {
-	if v.Kind() == reflect.Ptr {
+	if v.Kind() == reflect.Pointer {
 		if v.IsNil() {
 			return
 		}
@@ -809,7 +809,7 @@ func findSensitiveFields(v reflect.Value, path string, unredacted *[]string) {
 			*unredacted = append(*unredacted, fieldPath)
 		}
 
-		if fieldVal.Kind() == reflect.Struct || (fieldVal.Kind() == reflect.Ptr && fieldVal.Elem().Kind() == reflect.Struct) {
+		if fieldVal.Kind() == reflect.Struct || (fieldVal.Kind() == reflect.Pointer && fieldVal.Elem().Kind() == reflect.Struct) {
 			findSensitiveFields(fieldVal, fieldPath, unredacted)
 		}
 	}
@@ -823,7 +823,7 @@ func isMaskedString(v reflect.Value) bool {
 }
 
 func isZeroValue(v reflect.Value) bool {
-	if v.Kind() == reflect.Ptr {
+	if v.Kind() == reflect.Pointer {
 		return v.IsNil()
 	}
 	return v.IsZero()
