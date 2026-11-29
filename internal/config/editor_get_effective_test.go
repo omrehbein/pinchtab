@@ -207,7 +207,7 @@ func configLeafPaths(typ reflect.Type, prefix string) []string {
 			path = prefix + "." + tag
 		}
 		fieldType := field.Type
-		if fieldType.Kind() == reflect.Ptr {
+		if fieldType.Kind() == reflect.Pointer {
 			fieldType = fieldType.Elem()
 		}
 		if fieldType.Kind() == reflect.Struct {

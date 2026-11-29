@@ -180,7 +180,8 @@ func (o *Orchestrator) finalizeInstanceExit(inst *InstanceInternal, p startupPro
 		// already signalled the process by the time shutdownCh closes; the state
 		// transition below still runs.
 		select {
-		case _ = <-p.waitCh:
+		case exitErr := <-p.waitCh:
+			_ = exitErr
 		case <-o.shutdownCh:
 		}
 	}
