@@ -111,7 +111,7 @@ func jsonLeafPaths(t reflect.Type) jsonPathSet {
 		if depth > 8 {
 			return
 		}
-		for t.Kind() == reflect.Ptr {
+		for t.Kind() == reflect.Pointer {
 			t = t.Elem()
 		}
 		if t.Kind() != reflect.Struct {
@@ -132,7 +132,7 @@ func jsonLeafPaths(t reflect.Type) jsonPathSet {
 			}
 
 			fieldType := field.Type
-			for fieldType.Kind() == reflect.Ptr {
+			for fieldType.Kind() == reflect.Pointer {
 				fieldType = fieldType.Elem()
 			}
 			if fieldType.Kind() == reflect.Struct && fieldType.PkgPath() != "time" {

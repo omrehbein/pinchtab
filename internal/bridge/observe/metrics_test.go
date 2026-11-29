@@ -24,7 +24,7 @@ func flattenNumbers(t *testing.T, prefix string, value any, into map[string]floa
 }
 
 func leafFieldCount(typ reflect.Type) int {
-	if typ.Kind() == reflect.Ptr {
+	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
 	if typ.Kind() != reflect.Struct {

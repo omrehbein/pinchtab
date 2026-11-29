@@ -93,7 +93,8 @@ func launchAndProbe(ctx context.Context, binary string, extraArgs []string, time
 		}
 		_ = cmd.Process.Kill()
 		select {
-		case <-procExitCh:
+		case exitErr := <-procExitCh:
+			_ = exitErr
 		case <-time.After(2 * time.Second):
 		}
 	}()

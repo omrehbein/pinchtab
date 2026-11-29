@@ -10,14 +10,14 @@ import (
 )
 
 func jsonKeyPaths(typ reflect.Type, prefix string, into *[]string) {
-	if typ.Kind() == reflect.Ptr {
+	if typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
 	for i := 0; i < typ.NumField(); i++ {
 		field := typ.Field(i)
 		key := strings.Split(field.Tag.Get("json"), ",")[0]
 		leaf := field.Type
-		if leaf.Kind() == reflect.Ptr {
+		if leaf.Kind() == reflect.Pointer {
 			leaf = leaf.Elem()
 		}
 		if leaf.Kind() == reflect.Struct {

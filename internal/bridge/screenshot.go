@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -133,30 +134,47 @@ func scaledScreenshotClip(opts ScreenshotOpts, viewportWidth, viewportHeight, do
 	}
 }
 
-// captureScreenshotWithoutActivation wakes a background renderer before
-// capturing it. Focus emulation alone does not resume a backgrounded tab's
-// compositor — that requires Page.bringToFront — so unless disableActivation
-// is set, it always runs as well; focus emulation is layered on top only so
-// document.hasFocus()/`:focus` reflect the capture as best-effort. When
-// disableActivation is true, the tab is never raised in the operator's
-// browser, accepting that its capture may then block until the caller's
-// deadline (Chromium never resumes a backgrounded compositor without either
-// activation or being brought into view).
-func captureScreenshotWithoutActivation(ctx context.Context, shot *page.CaptureScreenshotParams, disableActivation bool) ([]byte, error) {
+// captureScreenshotWithoutActivation keeps a compositor capture consumer alive
+// for background screenshots without raising the tab. Target-scoped coordination
+// preserves an existing event-driven screencast and serializes temporary capture
+// consumers. Focus emulation is restored even after cancellation.
+func captureScreenshotWithoutActivation(ctx context.Context, shot *page.CaptureScreenshotParams, disableActivation bool) (buf []byte, err error) {
 	executor := cdp.ExecutorFromContext(ctx)
-	focusEmulated := emulation.SetFocusEmulationEnabled(true).Do(ctx) == nil
+	session, release := retainCaptureSession(executor)
+	defer release()
+	if err := session.lock(ctx); err != nil {
+		return nil, err
+	}
+	defer session.unlock()
+	focusErr := emulation.SetFocusEmulationEnabled(true).Do(ctx)
+	focusEmulated := focusErr == nil
 	if focusEmulated {
 		defer func() {
 			restoreCtx, cancel := context.WithTimeout(context.Background(), time.Second)
 			defer cancel()
 			restoreCtx = cdp.WithExecutor(restoreCtx, executor)
-			_ = emulation.SetFocusEmulationEnabled(false).Do(restoreCtx)
+			if restoreErr := emulation.SetFocusEmulationEnabled(false).Do(restoreCtx); restoreErr != nil {
+				err = errors.Join(err, fmt.Errorf("restore screenshot focus emulation: %w", restoreErr))
+			}
 		}()
 	}
 	if !disableActivation {
 		_ = page.BringToFront().Do(ctx)
 	}
-	return shot.Do(ctx)
+	if disableActivation && !session.streaming {
+		if err := page.StartScreencast().Do(ctx); err != nil {
+			return nil, fmt.Errorf("prepare screenshot compositor: %w", err)
+		}
+		defer func() {
+			stopCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+			defer cancel()
+			if stopErr := page.StopScreencast().Do(cdp.WithExecutor(stopCtx, executor)); stopErr != nil {
+				err = errors.Join(err, fmt.Errorf("stop screenshot compositor: %w", stopErr))
+			}
+		}()
+	}
+	buf, err = shot.Do(ctx)
+	return buf, err
 }
 
 // CaptureScreenshot runs Page.captureScreenshot with the supplied options.

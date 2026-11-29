@@ -246,7 +246,24 @@ func TestAnnotatedGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read %s: %v (run `go test -update` to generate)", goldenPath, err)
 	}
-	if !bytes.Equal(buf.Bytes(), golden) {
-		t.Errorf("annotated PNG bytes differ from %s (%d vs %d bytes)", goldenPath, buf.Len(), len(golden))
+	actualImage, err := png.Decode(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		t.Fatalf("decode annotated PNG: %v", err)
+	}
+	goldenImage, err := png.Decode(bytes.NewReader(golden))
+	if err != nil {
+		t.Fatalf("decode %s: %v", goldenPath, err)
+	}
+	if actualImage.Bounds() != goldenImage.Bounds() {
+		t.Fatalf("annotated PNG bounds differ from %s: %v vs %v", goldenPath, actualImage.Bounds(), goldenImage.Bounds())
+	}
+	for y := actualImage.Bounds().Min.Y; y < actualImage.Bounds().Max.Y; y++ {
+		for x := actualImage.Bounds().Min.X; x < actualImage.Bounds().Max.X; x++ {
+			ar, ag, ab, aa := actualImage.At(x, y).RGBA()
+			gr, gg, gb, ga := goldenImage.At(x, y).RGBA()
+			if ar != gr || ag != gg || ab != gb || aa != ga {
+				t.Fatalf("annotated PNG pixel differs from %s at (%d, %d): (%d, %d, %d, %d) vs (%d, %d, %d, %d)", goldenPath, x, y, ar, ag, ab, aa, gr, gg, gb, ga)
+			}
+		}
 	}
 }

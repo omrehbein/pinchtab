@@ -331,7 +331,7 @@ func declaredSectionLeaves(t *testing.T) []sectionLeaf {
 // threshold), because a probe rejected on its content would report a gap that is not one.
 func probeValueFor(t *testing.T, path string, typ reflect.Type) string {
 	t.Helper()
-	for typ.Kind() == reflect.Ptr {
+	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
 	switch typ.Kind() {
@@ -372,7 +372,7 @@ func probeStringFor(path string) string {
 
 func appendLeafPaths(t *testing.T, prefix string, typ reflect.Type, leaves *[]sectionLeaf) {
 	t.Helper()
-	for typ.Kind() == reflect.Ptr {
+	for typ.Kind() == reflect.Pointer {
 		typ = typ.Elem()
 	}
 	switch typ.Kind() {
