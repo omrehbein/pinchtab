@@ -153,7 +153,7 @@ func (b *Bridge) startScreencastEventDriven(ctx context.Context, opts Screencast
 	session.streaming = true
 	session.unlock()
 
-	stopRepaintLoop := cdptk.StartRepaintLoop(ctx)
+	stopRepaintLoop := cdptk.StartRepaintLoop(cdp.WithExecutor(ctx, executor))
 
 	stream := runtimetypes.NewScreencastStreamWithDone(frameCh, done, sync.OnceFunc(func() {
 		stopRepaintLoop()
