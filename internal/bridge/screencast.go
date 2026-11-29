@@ -6,8 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/browsers"
@@ -114,6 +116,23 @@ func (b *Bridge) startScreencastEventDriven(ctx context.Context, opts Screencast
 		}
 	})
 
+	if err := chromedp.Run(ctx); err != nil {
+		close(done)
+		return nil, err
+	}
+	executor := chromedp.FromContext(ctx).Target
+	session, release := retainCaptureSession(executor)
+	if err := session.lock(ctx); err != nil {
+		release()
+		close(done)
+		return nil, err
+	}
+	if session.streaming {
+		session.unlock()
+		release()
+		close(done)
+		return nil, errors.New("screencast already active on target")
+	}
 	err := chromedp.Run(ctx,
 		chromedp.ActionFunc(func(c context.Context) error {
 			return page.StartScreencast().
@@ -126,20 +145,34 @@ func (b *Bridge) startScreencastEventDriven(ctx context.Context, opts Screencast
 		}),
 	)
 	if err != nil {
+		session.unlock()
+		release()
 		close(done)
 		return nil, fmt.Errorf("start screencast: %w", err)
 	}
+	session.streaming = true
+	session.unlock()
 
 	stopRepaintLoop := cdptk.StartRepaintLoop(ctx)
 
-	stream := runtimetypes.NewScreencastStreamWithDone(frameCh, done, func() {
+	stream := runtimetypes.NewScreencastStreamWithDone(frameCh, done, sync.OnceFunc(func() {
 		stopRepaintLoop()
-		_ = chromedp.Run(ctx,
-			chromedp.ActionFunc(func(c context.Context) error {
-				return page.StopScreencast().Do(c)
-			}),
-		)
-	})
+		defer release()
+		// In-flight captures own their request deadlines. Wait for their cleanup
+		// before starting the separate deadline for the stop command.
+		if err := session.lock(context.Background()); err != nil {
+			slog.Warn("stop screencast coordination failed", "err", err)
+			return
+		}
+		defer session.unlock()
+		stopCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		if err := page.StopScreencast().Do(cdp.WithExecutor(stopCtx, executor)); err != nil {
+			slog.Warn("stop screencast failed", "err", err)
+			return
+		}
+		session.streaming = false
+	}))
 	return stream, nil
 }
 

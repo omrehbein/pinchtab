@@ -259,6 +259,12 @@ func renderHiddenPage(ctx context.Context, topFrameID string) error {
 	})); err != nil {
 		return fmt.Errorf("enable focus emulation: %w", err)
 	}
+	executor := chromedp.FromContext(ctx).Target
+	defer func() {
+		restoreCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		_ = emulation.SetFocusEmulationEnabled(false).Do(cdp.WithExecutor(restoreCtx, executor))
+	}()
 	waitCtx, cancel := context.WithTimeout(ctx, hiddenPageRenderWait)
 	defer cancel()
 	if err := cdptk.EvaluateInIsolatedWorld(waitCtx, topFrameID, awaitRenderedFrameJS, nil); err != nil {
