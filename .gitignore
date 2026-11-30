@@ -84,8 +84,27 @@ screenshot-[0-9]*.png
 capture-[0-9]*.jpg
 capture-[0-9]*.png
 
-# Local Superpowers documents
-/docs/superpowers/
+# Local documentation
+/docs/
+
+# Local agent state, execution journals and generated investigation reports
+/.dsh/
+/.serena/
+/.superpowers/
+/tests/manual/results/
+
+# Local agent tooling and installation-specific debug configuration
+/skills/defogger/
+/configs/pinchtab-debug.json
+
+# Editor and agent backup copies (not source files)
+*.old
+*.bak
+*~
+
+# Temporary investigation probes, kept locally rather than shipped as tests
+/internal/**/*_diagnostic_test.go
+/tests/manual/*-diagnostic-*.go
 
 # Personal IntelliJ state (shared project files remain versionable)
 /.idea/workspace.xml
@@ -93,3 +112,4 @@ capture-[0-9]*.png
 /.idea/shelf/
 /.idea/httpRequests/
 /.idea/dataSources.local.xml
+/.idea/jsLibraryMappings.xml

@@ -28,6 +28,7 @@ services:
       - "127.0.0.1:19124:9121"
     volumes:
       - .:/mnt/c/utc/dev/pinchtab
+      - ../pinchtab-worktrees:/mnt/c/utc/dev/pinchtab-worktrees
       - serena-state:/serena-state
     configs:
       - source: serena-config
