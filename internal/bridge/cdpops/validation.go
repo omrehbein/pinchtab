@@ -127,6 +127,22 @@ func pointerPointForNode(ctx context.Context, backendNodeID int64, requireTopMos
 			const root = n.getRootNode && n.getRootNode();
 			return root && root.host ? root.host : null;
 		};
+		// Keep the first painted hit at every boundary; a later target in
+		// elementsFromPoint is still covered and must never authorize a click.
+		const deepestHit = (root, px, py) => {
+			let hit = root.elementFromPoint(px, py);
+			const visited = new Set();
+			while (hit && hit.shadowRoot && !visited.has(hit)) {
+				visited.add(hit);
+				const shadow = hit.shadowRoot;
+				const inner = typeof shadow.elementsFromPoint === "function"
+					? shadow.elementsFromPoint(px, py)[0]
+					: shadow.elementFromPoint(px, py);
+				if (!inner || inner === hit) break;
+				hit = inner;
+			}
+			return hit;
+		};
 		const transparentAncestor = () => {
 			for (let n = this; n && n.nodeType === 1; n = parentAcrossShadow(n)) {
 				const s = view.getComputedStyle(n);
@@ -153,12 +169,7 @@ func pointerPointForNode(ctx context.Context, backendNodeID int64, requireTopMos
 			const candidateX = fixedX == null ? (left + right) / 2 : fixedX - offsetX;
 			const candidateY = fixedY == null ? (top + bottom) / 2 : fixedY - offsetY;
 			if (!Number.isFinite(candidateX) || !Number.isFinite(candidateY) || candidateX < left || candidateX >= right || candidateY < top || candidateY >= bottom) continue;
-			let hit = doc.elementFromPoint(candidateX, candidateY);
-			while (hit && hit.shadowRoot) {
-				const inner = hit.shadowRoot.elementFromPoint(candidateX, candidateY);
-				if (!inner || inner === hit) break;
-				hit = inner;
-			}
+			const hit = deepestHit(doc, candidateX, candidateY);
 			let belongs = false;
 			for (let node = hit; node; node = node.assignedSlot || parentAcrossShadow(node)) {
 				if (node === this) { belongs = true; break; }
@@ -166,8 +177,7 @@ func pointerPointForNode(ctx context.Context, backendNodeID int64, requireTopMos
 			let frameX=candidateX, frameY=candidateY;
  for(const frame of frameChain){
  frameX+=frame.left;frameY+=frame.top;
- let ownerHit=frame.doc.elementFromPoint(frameX,frameY);
- while(ownerHit && ownerHit.shadowRoot){const inner=ownerHit.shadowRoot.elementFromPoint(frameX,frameY);if(!inner || inner===ownerHit)break;ownerHit=inner;}
+ const ownerHit=deepestHit(frame.doc,frameX,frameY);
  if(ownerHit!==frame.element){belongs=false;topTag=ownerHit ? String(ownerHit.tagName || "").toLowerCase() : "";break;}
  }
  if (!foundVisibleFragment || belongs) {
