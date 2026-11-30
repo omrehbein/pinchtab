@@ -2,9 +2,15 @@
   <configuration default="false" name="APPLICATION - PinchTab" type="GoApplicationRunConfiguration" factoryName="Go Application" folderName="APPLICATION">
     <module name="pinchtab" />
     <working_directory value="$PROJECT_DIR$" />
+    <envs>
+      <env name="PINCHTAB_CONFIG" value="$PROJECT_DIR$/.tools/pinchtab-debug/config.json" />
+      <env name="GOPROXY" value="off" />
+      <env name="GOTOOLCHAIN" value="local" />
+    </envs>
     <kind value="PACKAGE" />
     <package value="github.com/pinchtab/pinchtab/cmd/pinchtab" />
     <directory value="$PROJECT_DIR$" />
+    <parameters value="bridge --bind 127.0.0.1 --port 19867" />
     <method v="2" />
   </configuration>
 </component>
