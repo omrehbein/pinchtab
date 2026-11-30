@@ -22,6 +22,14 @@ tests/
     └── config/       # PinchTab configuration variants
 ```
 
+## Agent-executed browser scenarios
+
+Agent-executed browser scenarios use official Cucumber Gherkin syntax in `.feature` files under `specs/`. The directory is a local convention. Agents execute through PinchTab MCP; no Cucumber runner, step-definition code or new dependencies are installed. Companion Markdown guides preserve local procedures and stop rules. Execution reports remain separate from reusable scenarios.
+
+- [GOOGLE-GAZ-NOTICIA](../specs/google-gaz-noticia.feature): Google search form → GAZ → main news article, using the isolated project MCP. The [execution guide](../specs/google-gaz-noticia.md) contains prerequisites, the tool procedure, stop rules and the execution-report convention.
+
+- [ACCEPTANCE-PLAYGROUND](../specs/acceptance-playground.feature): 11 cases using the existing acceptance.html playground, covering plain/shadow/nested controls, slotted modal content and activation guards. See the [execution guide](../specs/acceptance-playground.md).
+
 ## Quick Start
 
 ```bash
