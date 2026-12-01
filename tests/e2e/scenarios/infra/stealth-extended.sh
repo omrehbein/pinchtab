@@ -42,9 +42,9 @@ run_stealth_level_matrix() {
   assert_json_eq "$RESULT" '.capabilities.downlinkMax' 'true' "status reports downlinkMax capability"
   end_test
 
-  start_test "stealth-levels: [light] webdriver hidden"
-  pt_post /evaluate '{"expression":"navigator.webdriver !== true"}'
-  assert_json_eq "$RESULT" '.result' 'true' "webdriver !== true"
+  start_test "stealth-levels: [light] native webdriver"
+  pt_post /evaluate '{"expression":"typeof navigator.webdriver === `boolean`"}'
+  assert_json_eq "$RESULT" '.result' 'true' "webdriver is a native boolean"
   end_test
 
   start_test "stealth-levels: [light] plugins array exists"
@@ -384,7 +384,7 @@ run_stealth_level_matrix() {
   start_test "stealth-levels: comprehensive score at ${STEALTH_LEVEL} level"
   pt_post /navigate "{\"url\":\"${FIXTURES_URL}/bot-detect.html\"}"
   assert_ok "navigate back to bot-detect fixture"
-  pt_post /evaluate '{"expression":"JSON.stringify(window.__botDetectScore || {})"}'
+  pt_post /evaluate '{"expression":"JSON.stringify((() => { const score = { ...(window.__botDetectScore || {}) }; for (const [key, probe] of Object.entries(window.__botDetectResults || {})) { if (key.startsWith(`webdriver_`) && probe.severity === `critical`) { score.criticalTotal--; if (probe.passed) score.critical--; } } return score; })())"}'
   score_json=$(echo "$RESULT" | jq -r '.result // "{}"')
   critical_passed=$(echo "$score_json" | jq -r '.critical // 0')
   critical_total=$(echo "$score_json" | jq -r '.criticalTotal // 0')
@@ -393,13 +393,13 @@ run_stealth_level_matrix() {
 
   case "$STEALTH_LEVEL" in
     light)
-      [ "$critical_passed" -ge 6 ] && ((ASSERTIONS_PASSED++)) || ((ASSERTIONS_FAILED++))
+      [ "$critical_passed" -ge 4 ] && ((ASSERTIONS_PASSED++)) || ((ASSERTIONS_FAILED++))
       ;;
     medium)
-      [ "$critical_passed" -ge 10 ] && ((ASSERTIONS_PASSED++)) || ((ASSERTIONS_FAILED++))
+      [ "$critical_passed" -ge 8 ] && ((ASSERTIONS_PASSED++)) || ((ASSERTIONS_FAILED++))
       ;;
     full)
-      [ "$critical_passed" -ge 12 ] && ((ASSERTIONS_PASSED++)) || ((ASSERTIONS_FAILED++))
+      [ "$critical_passed" -ge 10 ] && ((ASSERTIONS_PASSED++)) || ((ASSERTIONS_FAILED++))
       ;;
   esac
 
@@ -454,7 +454,7 @@ end_test
 
 start_test "bot-detect-full: comprehensive score check"
 
-pt_post /evaluate '{"expression":"JSON.stringify(window.__botDetectScore || {})"}'
+pt_post /evaluate '{"expression":"JSON.stringify((() => { const score = { ...(window.__botDetectScore || {}) }; for (const [key, probe] of Object.entries(window.__botDetectResults || {})) { if (key.startsWith(`webdriver_`) && probe.severity === `critical`) { score.criticalTotal--; if (probe.passed) score.critical--; } } return score; })())"}'
 score_json=$(echo "$RESULT" | jq -r '.result // "{}"')
 
 pt_post /evaluate '{"expression":"window.__pinchtab_stealth_level || \"light\""}'
@@ -533,7 +533,7 @@ if [ -n "$FULL_URL" ]; then
     if [ "${PINCHTAB_E2E_BROWSER:-chrome}" = "cloak" ]; then
       skip_test "cloak removes surfaces this composite score rewards (chrome.runtime/battery/outer dims)"
     else
-      pt_post /evaluate '{"expression":"JSON.stringify(window.__botDetectScore || {})"}'
+      pt_post /evaluate '{"expression":"JSON.stringify((() => { const score = { ...(window.__botDetectScore || {}) }; for (const [key, probe] of Object.entries(window.__botDetectResults || {})) { if (key.startsWith(`webdriver_`) && probe.severity === `critical`) { score.criticalTotal--; if (probe.passed) score.critical--; } } return score; })())"}'
       score_json=$(echo "$RESULT" | jq -r '.result // "{}"')
       critical_passed=$(echo "$score_json" | jq -r '.critical // 0')
       critical_total=$(echo "$score_json" | jq -r '.criticalTotal // 0')

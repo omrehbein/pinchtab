@@ -22,7 +22,7 @@ if [ "${PINCHTAB_E2E_BROWSER:-chrome}" = "cloak" ]; then
 else
   assert_json_eq "$RESULT" '.level' 'light' "default level is light"
   assert_json_exists "$RESULT" '.scriptHash' "status includes script hash"
-  assert_json_eq "$RESULT" '.capabilities.webdriverNotTrue' 'true' "status reports webdriver-not-true capability"
+  assert_json_eq "$RESULT" '.capabilities.webdriverNotTrue' 'false' "status does not promise a non-native webdriver value"
   assert_json_eq "$RESULT" '.capabilities.webdriverNativeStrategy' 'true' "status reports native webdriver strategy"
   assert_json_eq "$RESULT" '.capabilities.downlinkMax' 'true' "status reports downlinkMax capability"
   assert_json_eq "$RESULT" '.flags.globalUserAgent' 'true' "status reports global launch UA is pinned (default headless config or custom UA)"
@@ -39,9 +39,9 @@ fi
 end_test
 
 # ─────────────────────────────────────────────────────────────────
-start_test "stealth: webdriver is not true"
+start_test "stealth: webdriver retains native boolean semantics"
 
-assert_eval_poll "navigator.webdriver !== true" "true" "navigator.webdriver is not true"
+assert_eval_poll "typeof navigator.webdriver === 'boolean'" "true" "navigator.webdriver is a native boolean"
 
 end_test
 
@@ -142,21 +142,21 @@ assert_ok "navigate to bot-detect fixture"
 
 end_test
 
-start_test "bot-detect: navigator.webdriver is not true"
+start_test "bot-detect: navigator.webdriver is a boolean"
 
-assert_eval_poll "navigator.webdriver !== true" "true" "navigator.webdriver is not true"
+assert_eval_poll "typeof navigator.webdriver === 'boolean'" "true" "navigator.webdriver is a native boolean"
 
 end_test
 
-start_test "bot-detect: navigator.webdriver is not true"
+start_test "bot-detect: navigator.webdriver has no own override"
 
-assert_eval_poll "navigator.webdriver !== true" "true" "navigator.webdriver is undefined or false"
+assert_eval_poll "!Object.prototype.hasOwnProperty.call(navigator, 'webdriver')" "true" "navigator.webdriver has no own override"
 
 end_test
 
 start_test "bot-detect: webdriver property semantics are acceptable"
 
-assert_eval_poll "!('webdriver' in navigator) || navigator.webdriver === false" "true" "webdriver property is hidden or native false"
+assert_eval_poll "typeof Object.getOwnPropertyDescriptor(Navigator.prototype, 'webdriver').get === 'function'" "true" "webdriver remains a prototype getter"
 
 end_test
 

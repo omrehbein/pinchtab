@@ -32,6 +32,7 @@ const (
 type WebdriverMode string
 
 const (
+	// NativeBaseline leaves navigator.webdriver to Chromium, including true in headless mode.
 	WebdriverModeNativeBaseline WebdriverMode = "native_baseline"
 )
 
@@ -249,7 +250,7 @@ func hasFlag(args []string, want string) bool {
 
 func capabilityMap(level Level, headless bool) map[string]bool {
 	caps := map[string]bool{
-		"webdriverNotTrue":                  true,
+		"webdriverNotTrue":                  false,
 		"webdriverNativeStrategy":           true,
 		"batteryAPIBaseline":                true,
 		"pluginArray":                       true,
@@ -303,7 +304,6 @@ func capabilityMap(level Level, headless bool) map[string]bool {
 func patchIDsForLevel(level Level, headless bool) []string {
 	patches := []string{
 		"marker-cleanup",
-		"webdriver-native-baseline",
 		"plugins",
 		"languages",
 		"platform",
