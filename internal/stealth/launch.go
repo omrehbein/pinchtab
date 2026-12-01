@@ -32,7 +32,6 @@ func BuildLaunchContract(cfg *config.RuntimeConfig, level Level) LaunchContract 
 
 	args := []string{
 		"--disable-automation",
-		"--disable-blink-features=AutomationControlled",
 		"--enable-network-information-downlink-max",
 	}
 	// Pin --user-agent when EITHER:
@@ -54,7 +53,7 @@ func BuildLaunchContract(cfg *config.RuntimeConfig, level Level) LaunchContract 
 	}
 
 	flags := map[string]bool{
-		"automationControlledDisabled": true,
+		"automationControlledDisabled": false,
 		"downlinkMaxFlag":              true,
 		"globalUserAgent":              pinUA,
 		"globalLanguage":               persona.Language != "",

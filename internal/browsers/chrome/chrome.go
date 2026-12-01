@@ -201,15 +201,13 @@ func (Browser) BuildLaunchArgs(cfg browsers.LaunchConfig) ([]string, []string, e
 
 	args = append(args,
 		"--disable-background-networking",
-		"--enable-features=NetworkService,NetworkServiceInProcess",
 		"--disable-background-timer-throttling",
 		"--disable-backgrounding-occluded-windows",
 		"--disable-breakpad",
 		"--disable-session-crashed-bubble",
 		"--disable-client-side-phishing-detection",
 		"--disable-default-apps",
-		"--disable-dev-shm-usage",
-		"--disable-features=Translate,BlinkGenPropertyTrees",
+		"--disable-features=Translate",
 		"--hide-crash-restore-bubble",
 		"--disable-hang-monitor",
 		"--disable-ipc-flooding-protection",
@@ -222,8 +220,14 @@ func (Browser) BuildLaunchArgs(cfg browsers.LaunchConfig) ([]string, []string, e
 		"--noerrdialogs",
 		"--safebrowsing-disable-auto-update",
 		"--password-store=basic",
-		"--use-mock-keychain",
 	)
+	// Chromium only consumes these switches on their respective platforms.
+	if runtime.GOOS == "linux" {
+		args = append(args, "--disable-dev-shm-usage")
+	}
+	if runtime.GOOS == "darwin" {
+		args = append(args, "--use-mock-keychain")
+	}
 
 	if cfg.Headless {
 		// No --disable-gpu here: under --headless=new the compositor needs a

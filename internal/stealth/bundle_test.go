@@ -225,7 +225,6 @@ func TestBuildLaunchContractOwnsStealthLaunchFlags(t *testing.T) {
 		t.Fatal("automation switch must be absent, not passed with a false string")
 	}
 	for _, want := range []string{
-		"--disable-blink-features=AutomationControlled",
 		"--enable-network-information-downlink-max",
 		"--lang=en-US",
 	} {

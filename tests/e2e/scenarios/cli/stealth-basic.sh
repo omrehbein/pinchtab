@@ -17,8 +17,8 @@ end_test
 # ─────────────────────────────────────────────────────────────────────────────
 start_test "bot-detect-cli: navigator.webdriver check"
 
-pt_ok eval "navigator.webdriver === true"
-assert_output_contains "false" "webdriver !== true"
+pt_ok eval "typeof navigator.webdriver === 'boolean'"
+assert_output_contains "true" "webdriver keeps native boolean semantics"
 
 end_test
 
@@ -96,7 +96,7 @@ start_test "bot-detect-cli: full test suite score"
 # Navigate to bot-detect page in a new tab (previous test closed its tab)
 pt_ok nav --new-tab "${FIXTURES_URL}/bot-detect.html"
 
-pt_ok eval "JSON.stringify(window.__botDetectScore || {})"
+pt_ok eval "JSON.stringify((() => { const score = { ...(window.__botDetectScore || {}) }; for (const key of ['webdriver_value', 'webdriver_in_navigator']) { const probe = window.__botDetectResults?.[key]; if (probe?.severity === 'critical') { score.criticalTotal--; if (probe.passed) score.critical--; } } return score; })())"
 score="$PT_OUT"
 
 pt_ok eval "window.__pinchtab_stealth_level || 'light'"

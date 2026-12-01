@@ -205,15 +205,30 @@ func TestBuildLaunchArgsReturnsBaseFlags(t *testing.T) {
 		"--disable-metrics-reporting",
 		"--metrics-recording-only",
 		"--password-store=basic",
-		"--use-mock-keychain",
 	} {
 		if !slices.Contains(args, want) {
 			t.Errorf("expected args to contain %q", want)
 		}
 	}
 
-	if len(args) != 25 {
-		t.Fatalf("expected 25 args (23 base + 1 --disable-extensions + 1 --window-size), got %d: %v", len(args), args)
+	if !slices.Contains(args, "--disable-features=Translate") {
+		t.Errorf("expected current Translate feature name, got %v", args)
+	}
+	for _, arg := range args {
+		if strings.Contains(arg, "BlinkGenPropertyTrees") || strings.HasPrefix(arg, "--enable-features=NetworkService") {
+			t.Errorf("obsolete feature sent to Chromium: %q", arg)
+		}
+	}
+	for _, tc := range []struct {
+		flag string
+		want bool
+	}{
+		{"--disable-dev-shm-usage", runtime.GOOS == "linux"},
+		{"--use-mock-keychain", runtime.GOOS == "darwin"},
+	} {
+		if got := slices.Contains(args, tc.flag); got != tc.want {
+			t.Errorf("%s on %s = %v, want %v", tc.flag, runtime.GOOS, got, tc.want)
+		}
 	}
 }
 
@@ -250,8 +265,12 @@ func TestBuildLaunchArgsHeadlessAppendsFlags(t *testing.T) {
 		t.Error("headless args must not contain --disable-gpu")
 	}
 
-	if len(args) != 29 {
-		t.Fatalf("expected 29 args (23 base + 4 headless + 1 --disable-extensions + 1 --window-size), got %d: %v", len(args), args)
+	wantCount := 26
+	if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+		wantCount++
+	}
+	if len(args) != wantCount {
+		t.Fatalf("expected %d headless args for %s, got %d: %v", wantCount, runtime.GOOS, len(args), args)
 	}
 }
 
@@ -459,8 +478,12 @@ func TestBuildLaunchArgsParityWithRepresentativeConfigs(t *testing.T) {
 			t.Fatalf("error = %v", err)
 		}
 
-		if len(args) != 25 {
-			t.Fatalf("expected 25 args (23 base + disable-extensions + window-size), got %d", len(args))
+		wantCount := 22
+		if runtime.GOOS == "linux" || runtime.GOOS == "darwin" {
+			wantCount++
+		}
+		if len(args) != wantCount {
+			t.Fatalf("expected %d headed args for %s, got %d", wantCount, runtime.GOOS, len(args))
 		}
 
 		if !slices.Contains(args, "--disable-background-networking") {
