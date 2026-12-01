@@ -173,7 +173,6 @@ func TestBuildBrowserArgs_DefaultChromeProviderKeepsChromeLaunchContract(t *test
 		"--remote-debugging-port=9222",
 		"--disable-background-networking",
 		"--disable-automation",
-		"--disable-blink-features=AutomationControlled",
 		"--enable-network-information-downlink-max",
 		"--lang=en-US",
 		"--disable-extensions",
@@ -186,6 +185,7 @@ func TestBuildBrowserArgs_DefaultChromeProviderKeepsChromeLaunchContract(t *test
 		t.Fatalf("BuildBrowserArgs() missing Chrome provider user-agent in %v", args)
 	}
 	for _, blockedPrefix := range []string{
+		"--disable-blink-features",
 		"--fingerprint=",
 		"--fingerprint-platform=",
 		"--fingerprint-locale=",
@@ -208,7 +208,7 @@ func TestChromeParametersReachTheRealBrowser(t *testing.T) {
 		args, remove []string
 		want, absent []string
 	}{
-		{name: "defaults", want: []string{"--disable-automation", "--disable-blink-features=AutomationControlled", "--enable-network-information-downlink-max", "--force-color-profile=srgb"}, absent: []string{"--enable-automation"}},
+		{name: "defaults", want: []string{"--disable-automation", "--enable-network-information-downlink-max", "--force-color-profile=srgb"}, absent: []string{"--enable-automation", "--disable-blink-features"}},
 		{name: "present", args: []string{"--enable-automation"}, want: []string{"--enable-automation"}},
 		{name: "literal-false", args: []string{"--enable-automation=false"}, want: []string{"--enable-automation=false"}},
 		{name: "override", args: []string{"--force-color-profile=display-p3-d65", "--force-color-profile=srgb", "--js-flags=--expose-gc --stack-trace-limit=20", "--disable-automation=false"}, want: []string{"--force-color-profile=srgb", "--js-flags=--expose-gc --stack-trace-limit=20", "--disable-automation=false"}, absent: []string{"--force-color-profile=display-p3-d65"}},

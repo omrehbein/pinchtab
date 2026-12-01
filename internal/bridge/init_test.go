@@ -29,7 +29,6 @@ func TestBuildBrowserArgsIncludesStealthLaunchFlags(t *testing.T) {
 
 	for _, want := range []string{
 		"--enable-network-information-downlink-max",
-		"--disable-blink-features=AutomationControlled",
 		"--lang=en-US",
 	} {
 		if !slices.Contains(args, want) {
@@ -231,7 +230,7 @@ func TestBaseBrowserFlagArgsPreservesPopupBlockingAndSiteIsolation(t *testing.T)
 		}
 	}
 
-	if !slices.Contains(args, "--disable-features=Translate,BlinkGenPropertyTrees") {
+	if !slices.Contains(args, "--disable-features=Translate") {
 		t.Fatalf("expected default disable-features arg to keep non-isolation tweaks, got %v", args)
 	}
 }
