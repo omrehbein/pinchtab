@@ -102,6 +102,22 @@ func TestAnAgentRecoversFromAHandoffRefusalThroughTheMCPToolsAlone(t *testing.T)
 	}
 }
 
+func TestHandoffDescriptionReservesHandoffForHumanOnlyVerification(t *testing.T) {
+	for _, tool := range allTools() {
+		if tool.Name != "pinchtab_handoff" {
+			continue
+		}
+		if strings.Contains(tool.Description, "a login") {
+			t.Fatalf("pinchtab_handoff description treats an ordinary login as human-only: %q", tool.Description)
+		}
+		if !strings.Contains(tool.Description, "human-only step") {
+			t.Fatalf("pinchtab_handoff description does not define its human-only boundary: %q", tool.Description)
+		}
+		return
+	}
+	t.Fatal("pinchtab_handoff is not registered")
+}
+
 func TestHandoffToolsRequireATabAndForwardTheirParameters(t *testing.T) {
 	type seen struct {
 		method, path string
