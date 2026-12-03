@@ -23,10 +23,13 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 var chromeProfileProcessLister = findChromeProfileProcesses
@@ -60,7 +63,8 @@ func isProfileLockError(msg string) bool {
 	}
 	return strings.Contains(msg, "The profile appears to be in use by another Chromium process") ||
 		strings.Contains(msg, "The profile appears to be in use by another Chrome process") ||
-		strings.Contains(msg, "process_singleton")
+		strings.Contains(msg, "process_singleton") ||
+		strings.Contains(msg, "Opening in existing browser session")
 }
 
 func clearStaleProfileLocks(profileDir, errMsg string) (bool, error) {
@@ -77,17 +81,13 @@ func clearStaleProfileLocks(profileDir, errMsg string) (bool, error) {
 				slog.Warn("browser profile lock appears active and owned by another pinchtab; leaving singleton files in place", "profile", profileDir, "pid", pid, "pinchtab_pid", ptPid)
 				return false, nil
 			}
-			slog.Warn("browser profile lock appears active but pinchtab owner is dead; proceeding with stale cleanup", "profile", profileDir, "pid", pid)
+			return false, fmt.Errorf("browser profile lock owner %d is still running", pid)
 		}
 	}
 
 	processes, err := chromeProfileProcessLister(profileDir)
 	if err != nil {
-		if _, ok := extractChromeProfileLockPID(errMsg); ok {
-			slog.Warn("profile process listing unavailable; proceeding with stale lock cleanup based on lock pid", "profile", profileDir, "err", err)
-		} else {
-			return false, err
-		}
+		return false, err
 	}
 	if len(processes) > 0 {
 		if owned, ptPid := isProfileOwnedByRunningPinchtabMock(profileDir); owned {
@@ -99,11 +99,8 @@ func clearStaleProfileLocks(profileDir, errMsg string) (bool, error) {
 			return false, nil
 		}
 
-		slog.Warn("browser profile lock appears active but no pinchtab owner found; killing stale processes", "profile", profileDir)
-		if err := killChromeProfileProcesses(processes); err != nil {
-			slog.Error("failed to kill stale browser processes", "profile", profileDir, "err", err)
-			return false, nil
-		}
+		// A matching profile is not proof that this bridge owns the process.
+		return false, fmt.Errorf("browser profile is still in use: %s", profileDir)
 	}
 
 	removed := false
@@ -521,6 +518,41 @@ func extractChromeProfileLockPID(msg string) (int, bool) {
 func findChromeProfileProcesses(profileDir string) ([]chromeProfileProcess, error) {
 	if strings.TrimSpace(profileDir) == "" {
 		return nil, nil
+	}
+	if runtime.GOOS == "windows" {
+		all, err := process.Processes()
+		if err != nil {
+			return nil, fmt.Errorf("list browser processes: %w", err)
+		}
+		var matches []chromeProfileProcess
+		for _, proc := range all {
+			name, err := proc.Name()
+			if err != nil {
+				continue
+			}
+			switch strings.ToLower(name) {
+			case "chrome.exe", "chromium.exe", "msedge.exe", "brave.exe":
+			default:
+				continue
+			}
+			args, err := proc.CmdlineSlice()
+			if err != nil {
+				return nil, fmt.Errorf("inspect browser process %d: %w", proc.Pid, err)
+			}
+			for i, arg := range args {
+				value := ""
+				if strings.HasPrefix(arg, "--user-data-dir=") {
+					value = strings.TrimPrefix(arg, "--user-data-dir=")
+				} else if arg == "--user-data-dir" && i+1 < len(args) {
+					value = args[i+1]
+				}
+				if value != "" && strings.EqualFold(filepath.Clean(value), filepath.Clean(profileDir)) {
+					matches = append(matches, chromeProfileProcess{PID: strconv.Itoa(int(proc.Pid)), Command: strings.Join(args, " ")})
+					break
+				}
+			}
+		}
+		return matches, nil
 	}
 
 	cmd := exec.Command("ps", "-axo", "pid=,args=")
