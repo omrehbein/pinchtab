@@ -109,6 +109,10 @@ func (tm *TabManager) adoptExistingTarget(targetID target.ID, enforceLimit bool)
 	}
 	tm.createMu.Lock()
 	defer tm.createMu.Unlock()
+	return tm.adoptExistingTargetLocked(targetID, enforceLimit)
+}
+
+func (tm *TabManager) adoptExistingTargetLocked(targetID target.ID, enforceLimit bool) (string, error) {
 	rawCDPID := string(targetID)
 	if rawCDPID == "" {
 		return "", fmt.Errorf("target id required")

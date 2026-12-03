@@ -329,6 +329,14 @@ func (b *Bridge) CloseTab(tabID string) error {
 	return tm.CloseTab(tabID)
 }
 
+func (b *Bridge) CloseTabWithReplacement(tabID string) (string, error) {
+	tm, err := b.tabManager()
+	if err != nil {
+		return "", err
+	}
+	return tm.CloseTabWithReplacement(tabID)
+}
+
 func (b *Bridge) FocusTab(tabID string) error {
 	tm, err := b.tabManager()
 	if err != nil {
