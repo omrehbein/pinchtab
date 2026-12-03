@@ -107,6 +107,8 @@ func (tm *TabManager) adoptExistingTarget(targetID target.ID, enforceLimit bool)
 	if tm.browserCtx == nil {
 		return "", fmt.Errorf("no browser context available")
 	}
+	tm.createMu.Lock()
+	defer tm.createMu.Unlock()
 	rawCDPID := string(targetID)
 	if rawCDPID == "" {
 		return "", fmt.Errorf("target id required")

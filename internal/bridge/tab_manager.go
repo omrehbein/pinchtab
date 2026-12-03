@@ -51,6 +51,8 @@ type TabManager struct {
 	guardOnce         sync.Once
 	guardActive       bool
 	mu                sync.RWMutex
+	initialTarget     target.ID // one-shot candidate from the managed browser generation
+	createMu          sync.Mutex
 	freezeVeto        func(tabID string) bool
 	setFrozen         func(ctx context.Context, frozen bool) error
 
@@ -173,6 +175,9 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 	if tm.browserCtx == nil {
 		return "", nil, nil, fmt.Errorf("no browser context available")
 	}
+	tm.createMu.Lock()
+	defer tm.createMu.Unlock()
+	var evict func() error
 
 	if tm.config != nil && tm.config.MaxTabs > 0 {
 		// Count managed tabs for eviction decisions. Using Chrome's target list
@@ -185,15 +190,11 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 		if managedCount >= tm.config.MaxTabs {
 			switch tm.config.TabEvictionPolicy {
 			case "close_oldest":
-				if evictErr := tm.closeOldestTab(); evictErr != nil {
-					return "", nil, nil, fmt.Errorf("eviction failed: %w", evictErr)
-				}
+				evict = tm.closeOldestTab
 			case "reject":
 				return "", nil, nil, &TabLimitError{Current: managedCount, Max: tm.config.MaxTabs}
 			default: // "close_lru" (default)
-				if evictErr := tm.closeLRUTab(); evictErr != nil {
-					return "", nil, nil, fmt.Errorf("eviction failed: %w", evictErr)
-				}
+				evict = tm.closeLRUTab
 			}
 		}
 	}
@@ -215,12 +216,42 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 		return "", nil, nil, err
 	}
 	var targetID target.ID
+	if browserContextID == "" {
+		tm.mu.Lock()
+		candidate := tm.initialTarget
+		tm.initialTarget = ""
+		if candidate != "" && !tm.accessed[tm.idMgr.TabIDFromCDPTarget(string(candidate))] {
+			targetID = candidate
+		}
+		tm.mu.Unlock()
+		if targetID != "" {
+			info, inspectErr := target.GetTargetInfo().WithTargetID(targetID).Do(browserExecCtx)
+			if inspectErr != nil || info == nil || info.Type != "page" || info.URL != "about:blank" || info.OpenerID != "" {
+				targetID = ""
+			}
+			if targetID != "" {
+				// A return to about:blank is not an unused initial document.
+				var entries []*page.NavigationEntry
+				historyErr := chromedp.Run(tm.browserCtx, chromedp.ActionFunc(func(ctx context.Context) error {
+					_, history, err := page.GetNavigationHistory().Do(ctx)
+					entries = history
+					return err
+				}))
+				if historyErr != nil || len(entries) != 1 || entries[0].URL != "about:blank" {
+					targetID = ""
+				}
+			}
+		}
+	}
 	createCtx, createCancel := context.WithTimeout(browserExecCtx, tabCreateTimeout)
 	params := target.CreateTarget("about:blank").WithFocus(false)
 	if browserContextID != "" {
 		params = params.WithBrowserContextID(cdp.BrowserContextID(browserContextID))
 	}
-	targetID, err = params.Do(createCtx)
+	reusedInitial := targetID != ""
+	if targetID == "" {
+		targetID, err = params.Do(createCtx)
+	}
 	if err != nil {
 		createCancel()
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -233,6 +264,11 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 	ctx, cancel := chromedp.NewContext(tm.browserCtx,
 		chromedp.WithTargetID(targetID),
 	)
+	if reusedInitial {
+		// Do not let a per-tab cancellation close the allocator's initial page.
+		cancel()
+		ctx, cancel = tm.browserCtx, func() {}
+	}
 
 	rawCDPID := string(targetID)
 	tabID := tm.idMgr.TabIDFromCDPTarget(rawCDPID)
@@ -242,7 +278,7 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 			return tm.onTabSetup(execCtx, tabID)
 		})); err != nil {
 			cancel()
-			if execCtx, execErr := browserExecutorContext(tm.browserCtx); execErr == nil {
+			if execCtx, execErr := browserExecutorContext(tm.browserCtx); !reusedInitial && execErr == nil {
 				_ = target.CloseTarget(targetID).Do(execCtx)
 			}
 			return "", nil, nil, fmt.Errorf("setup new tab: %w", err)
@@ -272,7 +308,7 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 		if err := chromedp.Run(navCtx, chromedp.Navigate(url)); err != nil {
 			navCancel()
 			cancel()
-			if execCtx, execErr := browserExecutorContext(tm.browserCtx); execErr == nil {
+			if execCtx, execErr := browserExecutorContext(tm.browserCtx); !reusedInitial && execErr == nil {
 				_ = target.CloseTarget(targetID).Do(execCtx)
 			}
 			if errors.Is(err, context.DeadlineExceeded) {
@@ -283,6 +319,12 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 		navCancel()
 	}
 
+	if evict != nil {
+		if err := evict(); err != nil {
+			cancel()
+			return "", nil, nil, fmt.Errorf("eviction failed: %w", err)
+		}
+	}
 	now := time.Now()
 
 	if tm.dialogMgr != nil {
