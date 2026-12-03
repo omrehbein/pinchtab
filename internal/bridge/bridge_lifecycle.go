@@ -224,6 +224,13 @@ func (b *Bridge) EnsureBrowser(cfg *config.RuntimeConfig) error {
 			return nil
 		}
 		slog.Warn("browser context cancelled, re-initializing")
+		// Release the old allocator before losing its cancellation handles.
+		if b.BrowserCancel != nil {
+			b.BrowserCancel()
+		}
+		if b.AllocCancel != nil {
+			b.AllocCancel()
+		}
 		b.initialized = false
 		b.BrowserCtx = nil
 		b.BrowserCancel = nil
@@ -244,6 +251,15 @@ func (b *Bridge) EnsureBrowser(cfg *config.RuntimeConfig) error {
 	// Remote-CDP: no profile lock, no launched process.
 	if strings.TrimSpace(cfg.RemoteCDPURL) != "" {
 		return b.ensureRemoteCDPLocked(cfg)
+	}
+	if strings.TrimSpace(cfg.CDPAttachURL) == "" {
+		processes, err := chromeProfileProcessLister(cfg.ProfileDir)
+		if err != nil {
+			return fmt.Errorf("cannot establish browser profile availability: %w", err)
+		}
+		if len(processes) != 0 {
+			return fmt.Errorf("browser profile is still in use; refusing a duplicate launch: %s", cfg.ProfileDir)
+		}
 	}
 
 	slog.Debug("ensure browser called", "headless", cfg.Headless, "profile", cfg.ProfileDir)
