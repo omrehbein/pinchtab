@@ -231,7 +231,7 @@ func (b *Bridge) MonitorCrashes(handler CrashHandler) {
 	}
 
 	chromedp.ListenTarget(b.BrowserCtx, func(ev interface{}) {
-		switch e := ev.(type) {
+		switch ev.(type) {
 		case *inspector.EventTargetCrashed:
 			event := CrashEvent{
 				Time:   time.Now(),
@@ -245,6 +245,12 @@ func (b *Bridge) MonitorCrashes(handler CrashHandler) {
 				handler(event)
 			}
 
+		}
+	})
+
+	// Browser-level target events must survive closure of the initial page.
+	chromedp.ListenBrowser(b.BrowserCtx, func(ev interface{}) {
+		switch e := ev.(type) {
 		case *target.EventTargetCrashed:
 			event := CrashEvent{
 				Time:     time.Now(),

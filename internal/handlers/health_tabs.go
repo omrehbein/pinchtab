@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -22,7 +23,7 @@ var _ currentTabReader = (*bridge.Bridge)(nil)
 const IncludeTransientTabsQuery = "includeTransient"
 
 func includeTransientTabs(r *http.Request) bool {
-	return r.URL.Query().Get(IncludeTransientTabsQuery) == "1"
+	return r.URL.Query().Get(IncludeTransientTabsQuery) != "0"
 }
 
 func (h *Handlers) listedCurrentTabID(r *http.Request, targets []bridge.TabTarget) string {
@@ -194,6 +195,7 @@ func (h *Handlers) HandleTabs(w http.ResponseWriter, r *http.Request) {
 	tabs := make([]map[string]any, 0, len(targets))
 	appendTab := func(t bridge.TabTarget) {
 		if !keepTransient && bridge.IsTransientURL(t.URL, h.Config.Port) {
+			slog.Debug("tab inventory entry excluded", "tabId", t.TargetID, "reason", "transient_filter")
 			return
 		}
 		tabID := t.TargetID
@@ -233,5 +235,6 @@ func (h *Handlers) HandleTabs(w http.ResponseWriter, r *http.Request) {
 		}
 		appendTab(t)
 	}
+	slog.Debug("tab inventory response", "browserPages", len(targets), "returnedPages", len(tabs), "includeTransient", keepTransient)
 	httpx.JSON(w, 200, map[string]any{"tabs": tabs})
 }

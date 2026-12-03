@@ -202,9 +202,11 @@ func (tm *TabManager) ListTargets() ([]*target.Info, error) {
 	pages := make([]*target.Info, 0, len(targets))
 	for _, t := range targets {
 		if t.Type == TargetTypePage {
+			slog.Debug("browser tab inventory entry", "targetId", t.TargetID, "browserContextId", t.BrowserContextID, "attached", t.Attached)
 			pages = append(pages, t)
 		}
 	}
+	slog.Debug("browser tab inventory collected", "targets", len(targets), "pages", len(pages))
 	return pages, nil
 }
 

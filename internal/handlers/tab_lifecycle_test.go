@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +22,6 @@ func TestCloseTabClassifiesBridgeErrors(t *testing.T) {
 		want int
 	}{
 		{name: "missing tab is 404", err: &bridge.TabNotFoundError{TabID: "DEADBEEF00000000"}, want: http.StatusNotFound},
-		{name: "last tab precondition is 409", err: bridge.ErrCannotCloseLastTab, want: http.StatusConflict},
 		{name: "internal failure stays 500", err: fmt.Errorf("tab manager not initialized"), want: http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -54,14 +52,5 @@ func TestCloseTabSucceeds(t *testing.T) {
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
-	}
-}
-
-// The last-tab guard returns a sentinel handlers can classify with errors.Is,
-// not a message they must string-match — so rewording it cannot silently send
-// the precondition back to 500.
-func TestErrCannotCloseLastTabIsMatchable(t *testing.T) {
-	if !errors.Is(fmt.Errorf("wrap: %w", bridge.ErrCannotCloseLastTab), bridge.ErrCannotCloseLastTab) {
-		t.Fatal("ErrCannotCloseLastTab is not matchable through errors.Is")
 	}
 }

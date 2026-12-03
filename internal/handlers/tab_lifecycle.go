@@ -168,7 +168,14 @@ func (h *Handlers) closeTab(w http.ResponseWriter, r *http.Request, tabID string
 		tabID = resolvedTabID
 	}
 
-	if err := h.Bridge.CloseTab(tabID); err != nil {
+	replacementID := ""
+	var closeErr error
+	if closer, ok := bridgeAs[interface{ CloseTabWithReplacement(string) (string, error) }](h.Bridge); ok {
+		replacementID, closeErr = closer.CloseTabWithReplacement(tabID)
+	} else {
+		closeErr = h.Bridge.CloseTab(tabID)
+	}
+	if err := closeErr; err != nil {
 		var notFound *bridge.TabNotFoundError
 		switch {
 		case errors.As(err, &notFound):
@@ -176,8 +183,6 @@ func (h *Handlers) closeTab(w http.ResponseWriter, r *http.Request, tabID string
 			// not a server fault. WriteTabContextError also carries the crash
 			// annotation when the tab died with the browser.
 			WriteTabContextError(w, err, 404)
-		case errors.Is(err, bridge.ErrCannotCloseLastTab):
-			httpx.ErrorCode(w, http.StatusConflict, "cannot_close_last_tab", err.Error(), false, nil)
 		default:
 			httpx.Error(w, 500, err)
 		}
@@ -188,5 +193,11 @@ func (h *Handlers) closeTab(w http.ResponseWriter, r *http.Request, tabID string
 	h.recordActivity(r, activity.Update{Action: "tab.close", TabID: tabID})
 	w.Header().Set(activity.HeaderPTTabID, tabID)
 
-	httpx.JSON(w, 200, map[string]any{"closed": true, "tabId": tabID})
+	response := map[string]any{"closed": true, "tabId": tabID}
+	if replacementID != "" {
+		h.markCreatedTab(w, r, replacementID)
+		h.setCurrentTabForRequest(r, replacementID)
+		response["replacementTabId"] = replacementID
+	}
+	httpx.JSON(w, 200, response)
 }

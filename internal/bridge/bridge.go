@@ -224,6 +224,11 @@ func (b *Bridge) reinitWiring(browserCtx context.Context, opts reinitWiringOpts)
 // path-specific setup (e.g. New's StartBrowserGuards) afterward.
 func (b *Bridge) wireTabManager(browserCtx context.Context) {
 	b.TabManager = NewTabManager(browserCtx, b.Config, b.IdMgr, b.LogStore, b.tabSetup)
+	if !b.externalAttachMode() {
+		if ctx := chromedp.FromContext(browserCtx); ctx != nil && ctx.Target != nil {
+			b.TabManager.initialTarget = ctx.Target.TargetID
+		}
+	}
 	b.SetOnAfterClose(func() { go b.SaveState() })
 	b.SetDialogManager(b.Dialogs)
 	b.SetNetworkMonitor(b.netMonitor)
@@ -322,6 +327,14 @@ func (b *Bridge) CloseTab(tabID string) error {
 	}
 	// SaveState is triggered via TabManager.onAfterClose, set during construction.
 	return tm.CloseTab(tabID)
+}
+
+func (b *Bridge) CloseTabWithReplacement(tabID string) (string, error) {
+	tm, err := b.tabManager()
+	if err != nil {
+		return "", err
+	}
+	return tm.CloseTabWithReplacement(tabID)
 }
 
 func (b *Bridge) FocusTab(tabID string) error {
