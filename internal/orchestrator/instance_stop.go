@@ -342,13 +342,8 @@ func (o *Orchestrator) ForceShutdown() {
 	o.mu.RUnlock()
 
 	for _, inst := range instances {
-		pid := 0
 		if inst.cmd != nil {
-			pid = inst.cmd.PID()
 			inst.cmd.Cancel()
-		}
-		if pid > 0 {
-			_ = killProcessGroup(pid, sigKILL)
 		}
 		o.markStopped(inst.ID)
 	}

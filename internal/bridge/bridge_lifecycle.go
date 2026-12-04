@@ -377,9 +377,8 @@ func (b *Bridge) RestartBrowser(cfg *config.RuntimeConfig) error {
 			}
 		}
 		b.ownedBrowserStarted = false
-		if cfg.NoRestore {
-			b.ClearSavedState()
-		}
+		// Native Chromium state is authoritative for a soft restart.
+		b.ClearSavedState()
 
 		if b.tempProfileDir != "" {
 			if err := os.RemoveAll(b.tempProfileDir); err != nil {
@@ -520,14 +519,6 @@ func (b *Bridge) closeOwnedBrowser() {
 	if err != nil {
 		slog.Warn("owned browser graceful close failed", "err", err)
 	}
-}
-
-func (b *Bridge) requiresGracefulChromeCleanup() bool {
-	if b == nil || b.Config == nil || b.tempProfileDir != "" {
-		return false
-	}
-	return b.stealthLaunchMode != stealth.LaunchModeAttached &&
-		b.stealthLaunchMode != stealth.LaunchModeRemoteCDP
 }
 
 func (b *Bridge) SetBrowserContexts(allocCtx context.Context, allocCancel context.CancelFunc, browserCtx context.Context, browserCancel context.CancelFunc) {

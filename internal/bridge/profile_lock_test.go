@@ -338,7 +338,7 @@ func TestQuarantineCorruptedProfile_WaitsForBrowserExit(t *testing.T) {
 	}
 }
 
-func TestQuarantineCorruptedProfile_ProceedsAfterWaitTimeout(t *testing.T) {
+func TestQuarantineCorruptedProfile_PreservesProfileAfterWaitTimeout(t *testing.T) {
 	profileDir := filepath.Join(t.TempDir(), "profile")
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -357,11 +357,14 @@ func TestQuarantineCorruptedProfile_ProceedsAfterWaitTimeout(t *testing.T) {
 	})
 
 	quarantinePath, err := quarantineCorruptedProfile(profileDir, KeepAllQuarantinedProfiles)
-	if err != nil {
-		t.Fatalf("quarantine should proceed (with a warning) after the wait times out: %v", err)
+	if err == nil {
+		t.Fatal("quarantine must refuse an unconfirmed browser exit")
 	}
-	if quarantinePath == "" {
-		t.Fatal("expected a quarantine path despite the timed-out wait")
+	if quarantinePath != "" {
+		t.Fatalf("unexpected quarantine path: %s", quarantinePath)
+	}
+	if _, err := os.Stat(profileDir); err != nil {
+		t.Fatalf("original profile must remain: %v", err)
 	}
 }
 

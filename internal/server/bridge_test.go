@@ -187,6 +187,7 @@ func TestRunBridgeServerShutdownStopsListening(t *testing.T) {
 		Port:           fmt.Sprintf("%d", port),
 		Token:          "test-shutdown-token",
 		StateDir:       t.TempDir(),
+		ProfileDir:     t.TempDir(),
 		DefaultBrowser: config.BrowserChrome,
 		ActionTimeout:  time.Second,
 	}

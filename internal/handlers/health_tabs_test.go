@@ -172,7 +172,7 @@ func TestHandleTabs_Success(t *testing.T) {
 	}
 }
 
-func TestHandleTabs_TransientTabsListedOnlyWhenFlagged(t *testing.T) {
+func TestHandleTabs_TransientTabsListedUnlessExcluded(t *testing.T) {
 	targets := []bridge.TabTarget{
 		{TargetID: "real", URL: "https://example.com/", Type: "page"},
 		{TargetID: "blank", URL: "about:blank", Type: "page"},
@@ -184,7 +184,7 @@ func TestHandleTabs_TransientTabsListedOnlyWhenFlagged(t *testing.T) {
 		query string
 		want  []string
 	}{
-		{name: "default", query: "", want: []string{"real"}},
+		{name: "default", query: "", want: []string{"real", "blank", "file", "own-port"}},
 		{name: "flagged", query: "?" + IncludeTransientTabsQuery + "=1", want: []string{"real", "blank", "file", "own-port"}},
 		{name: "flag off", query: "?" + IncludeTransientTabsQuery + "=0", want: []string{"real"}},
 	}
