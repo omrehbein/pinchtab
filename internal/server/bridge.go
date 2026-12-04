@@ -31,9 +31,11 @@ func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
 		ProfileDir:   cfg.ProfileDir,
 	})
 
-	providerhooks.CleanupProfile(config.NormalizeBrowser(cfg.DefaultBrowser), cfg.ProfileDir)
-
 	bridgeInstance := bridge.New(context.Background(), nil, cfg)
+	if err := bridgeInstance.ReserveProfile(); err != nil {
+		fatalStartup("profile reservation", err)
+	}
+	defer bridgeInstance.Cleanup()
 	actStore, err := activity.NewRecorder(activity.Config{
 		Enabled:       cfg.Observability.Activity.Enabled,
 		RetentionDays: cfg.Observability.Activity.RetentionDays,

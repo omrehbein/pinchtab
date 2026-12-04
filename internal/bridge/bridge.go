@@ -65,7 +65,9 @@ type Bridge struct {
 
 	// Temp profile cleanup: directories created as fallback when profile lock fails.
 	// These are removed on Cleanup() to prevent Chrome process/disk leaks.
-	tempProfileDir string
+	tempProfileDir      string
+	profileLease        *profileLease
+	ownedBrowserStarted bool
 
 	stealthLaunchMode stealth.LaunchMode
 

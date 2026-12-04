@@ -17,34 +17,14 @@ import (
 
 // Call on startup before launching Chrome.
 func CleanupOrphanedChromeProcesses(profileDir string) {
-	// Kill Chrome left over from a previous crashed run that didn't shut down
-	// cleanly.
-	if profileDir != "" {
-		killed := killChromeByProfileDir(profileDir)
-		if killed > 0 {
-			slog.Info("cleanup: killed orphaned chrome processes using profile", "path", profileDir, "count", killed)
-		}
-	}
-
-	// Clean up temp profile dirs from previous headless fallbacks.
-	tmpDir := os.TempDir()
-	entries, err := os.ReadDir(tmpDir)
-	if err != nil {
-		slog.Debug("cleanup: cannot read temp dir", "path", tmpDir, "err", err)
+	if strings.TrimSpace(profileDir) == "" {
 		return
 	}
-
-	for _, e := range entries {
-		if !e.IsDir() || !strings.HasPrefix(e.Name(), "pinchtab-profile-") {
-			continue
-		}
-		dir := filepath.Join(tmpDir, e.Name())
-		killChromeByProfileDir(dir)
-		if err := os.RemoveAll(dir); err != nil {
-			slog.Warn("cleanup: failed to remove temp profile dir", "path", dir, "err", err)
-		} else {
-			slog.Info("cleanup: removed orphaned temp profile dir", "path", dir)
-		}
+	if err := WithUnusedProfile(profileDir, func(path string) error {
+		_, err := clearStaleProfileLocks(path, "")
+		return err
+	}); err != nil {
+		slog.Warn("preserving browser profile during cleanup", "profile", profileDir, "err", err)
 	}
 }
 
@@ -78,11 +58,8 @@ func KillAllPinchtabChrome() int {
 // Test seam: overridden to simulate process presence without /proc or ps.
 var findChromePIDsByProfileDirFunc = findChromePIDsByProfileDir
 
-func findChromePIDsByProfileDir(profileDir string) []int {
-	if pids := findChromePIDsByUserDataDirViaProc(profileDir); pids != nil {
-		return pids
-	}
-	return findChromePIDsByUserDataDirViaPS(profileDir)
+func findChromePIDsByProfileDir(profileDir string) ([]int, error) {
+	return exactChromeProfilePIDs(profileDir)
 }
 
 // Tries /proc first (Linux, always available even in minimal containers),
@@ -223,7 +200,11 @@ func findPIDsViaPS(needle string) []int {
 
 // Sends SIGTERM, waits briefly, then SIGKILL any survivors.
 func killChromeByProfileDir(profileDir string) int {
-	pids := findChromePIDsByProfileDirFunc(profileDir)
+	pids, err := findChromePIDsByProfileDirFunc(profileDir)
+	if err != nil {
+		slog.Warn("cannot verify browser processes; refusing termination", "profile", profileDir, "err", err)
+		return 0
+	}
 	if len(pids) == 0 {
 		return 0
 	}
@@ -251,7 +232,11 @@ func killChromeByProfileDir(profileDir string) int {
 
 // Sends SIGTERM without escalating to SIGKILL.
 func terminateChromeByProfileDir(profileDir string) int {
-	pids := findChromePIDsByProfileDirFunc(profileDir)
+	pids, err := findChromePIDsByProfileDirFunc(profileDir)
+	if err != nil {
+		slog.Warn("cannot verify browser processes; refusing termination", "profile", profileDir, "err", err)
+		return 0
+	}
 	if len(pids) == 0 {
 		return 0
 	}

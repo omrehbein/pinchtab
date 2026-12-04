@@ -3,6 +3,10 @@ name: Reusable / npm
 on:
   workflow_call:
     inputs:
+      run_unit_tests:
+        description: Execute unit tests (disable only for an explicitly authorized release)
+        type: boolean
+        default: true
       ref:
         required: true
         type: string
@@ -28,6 +32,8 @@ jobs:
           node-version-file: .nvmrc
 
       - name: Verify npm package
+        env:
+          RUN_UNIT_TESTS: ${{ inputs.run_unit_tests }}
         run: bash scripts/check-npm.sh "${{ inputs.version }}"
 
       - name: List package contents

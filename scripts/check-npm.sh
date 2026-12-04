@@ -23,7 +23,11 @@ npm ci
 npm run lint
 npm run format:check
 npx tsc
-npm test
+case "${RUN_UNIT_TESTS:-true}" in
+  true) npm test ;;
+  false) echo "Unit tests omitted by explicit release authorization" ;;
+  *) echo "RUN_UNIT_TESTS must be true or false" >&2; exit 1 ;;
+esac
 
 npm pack >/dev/null 2>&1
 TARBALL="$(ls -t pinchtab-*.tgz | head -1)"

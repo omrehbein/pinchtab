@@ -252,6 +252,9 @@ func (b *Bridge) EnsureBrowser(cfg *config.RuntimeConfig) error {
 	if strings.TrimSpace(cfg.RemoteCDPURL) != "" {
 		return b.ensureRemoteCDPLocked(cfg)
 	}
+	if err := b.reserveProfileLocked(cfg); err != nil {
+		return fmt.Errorf("profile reservation: %w", err)
+	}
 	if strings.TrimSpace(cfg.CDPAttachURL) == "" {
 		processes, err := chromeProfileProcessLister(cfg.ProfileDir)
 		if err != nil {
@@ -264,29 +267,12 @@ func (b *Bridge) EnsureBrowser(cfg *config.RuntimeConfig) error {
 
 	slog.Debug("ensure browser called", "headless", cfg.Headless, "profile", cfg.ProfileDir)
 
-	if err := AcquireProfileLock(cfg.ProfileDir); err != nil {
-		if cfg.Headless {
-			uniqueDir, tmpErr := os.MkdirTemp("", "pinchtab-profile-*")
-			if tmpErr == nil {
-				slog.Warn("profile in use; using unique temporary profile for headless instance",
-					"requested", cfg.ProfileDir, "using", uniqueDir, "reason", err.Error())
-				cfg.ProfileDir = uniqueDir
-				b.tempProfileDir = uniqueDir
-				_ = AcquireProfileLock(cfg.ProfileDir)
-			} else {
-				slog.Error("cannot acquire profile lock and failed to create temp dir", "profile", cfg.ProfileDir, "err", err.Error(), "tmpErr", tmpErr.Error())
-				return fmt.Errorf("profile lock: %w (temp dir failed: %v)", err, tmpErr)
-			}
-		} else {
-			slog.Error("cannot acquire profile lock; another pinchtab may be active", "profile", cfg.ProfileDir, "err", err.Error())
-			return fmt.Errorf("profile lock: %w", err)
-		}
-	}
-
 	slog.Info("starting browser with confirmed profile", "headless", cfg.Headless, "profile", cfg.ProfileDir)
 	// Chrome reopens the previous session's tabs on launch. They arrive untracked,
 	// and once they fill maxTabs the first new tab cannot open.
-	ClearChromeSessions(cfg.ProfileDir)
+	if b.profileLease != nil {
+		ClearChromeSessions(cfg.ProfileDir)
+	}
 	b.ensureStealthBundle()
 	allocCtx, allocCancel, browserCtx, browserCancel, launchMode, err := InitBrowser(cfg, b.StealthBundle)
 	if err != nil {
@@ -299,6 +285,7 @@ func (b *Bridge) EnsureBrowser(cfg *config.RuntimeConfig) error {
 	b.BrowserCancel = browserCancel
 	b.initialized = true
 	b.stealthLaunchMode = launchMode
+	b.ownedBrowserStarted = b.profileLease != nil
 
 	if b.Config != nil && b.TabManager == nil {
 		b.reinitWiring(browserCtx, reinitWiringOpts{startBrowserGuards: true})
@@ -369,7 +356,7 @@ func (b *Bridge) RestartBrowser(cfg *config.RuntimeConfig) error {
 		slog.Info("browser soft restart: cancelled allocator context")
 	}
 
-	if !externalAttach {
+	if !externalAttach && b.profileLease != nil && b.ownedBrowserStarted {
 		profileDir := ""
 		if b.tempProfileDir != "" {
 			profileDir = b.tempProfileDir
@@ -381,6 +368,10 @@ func (b *Bridge) RestartBrowser(cfg *config.RuntimeConfig) error {
 			killed := killChromeByProfileDirFunc(profileDir)
 			if killed > 0 {
 				slog.Info("browser soft restart: killed surviving chrome processes", "count", killed, "profileDir", profileDir)
+			}
+			if !waitForChromeExit(profileDir, bridgeShutdownTermGrace) {
+				b.initMu.Unlock()
+				return fmt.Errorf("cannot confirm browser exit; preserving profile %s", profileDir)
 			}
 			ClearChromeSessions(profileDir)
 		}
@@ -436,6 +427,13 @@ func (b *Bridge) RestartBrowser(cfg *config.RuntimeConfig) error {
 // Cleanup releases browser resources and removes temporary profile directories.
 // Must be called on shutdown to prevent Chrome process and disk leaks.
 func (b *Bridge) Cleanup() {
+	if b == nil {
+		return
+	}
+	b.initMu.Lock()
+	defer b.initMu.Unlock()
+	defer b.releaseProfileLocked()
+	b.draining = true
 	if b != nil && b.externalAttachMode() {
 		b.clearAttachIndicators()
 	}
@@ -454,6 +452,11 @@ func (b *Bridge) Cleanup() {
 		}
 		return
 	}
+
+	if b.profileLease == nil || !b.ownedBrowserStarted {
+		return
+	}
+	b.ownedBrowserStarted = false
 
 	if b.TabManager != nil && b.tempProfileDir == "" {
 		b.SaveState()
@@ -529,6 +532,10 @@ func (b *Bridge) Cleanup() {
 		}
 	}
 
+	if profileDir != "" && !waitForChromeExit(profileDir, bridgeShutdownTermGrace) {
+		slog.Warn("browser exit not confirmed; preserving profile files", "profile", profileDir)
+		return
+	}
 	if b.tempProfileDir != "" {
 		if err := os.RemoveAll(b.tempProfileDir); err != nil {
 			slog.Warn("failed to remove temp profile dir", "path", b.tempProfileDir, "err", err)

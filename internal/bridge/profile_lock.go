@@ -15,21 +15,16 @@
 package bridge
 
 import (
-	"bytes"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/shirou/gopsutil/v4/process"
 )
 
 var chromeProfileProcessLister = findChromeProfileProcesses
@@ -423,6 +418,11 @@ func quarantineCorruptedProfile(profileDir string, keep int) (string, error) {
 // profiles destructive-route guard falls back to on surfaces that have no
 // orchestrator instance mapping.
 func ProfileOwnedByRunningPinchtab(profileDir string) (bool, int) {
+	if held, err := profileLeaseHeld(profileDir); held || err != nil {
+		data, _ := os.ReadFile(filepath.Join(profileDir, "pinchtab.pid"))
+		pid, _ := strconv.Atoi(strings.TrimSpace(string(data)))
+		return true, pid
+	}
 	return isProfileOwnedByRunningPinchtab(profileDir)
 }
 
@@ -513,83 +513,4 @@ func extractChromeProfileLockPID(msg string) (int, bool) {
 		return 0, false
 	}
 	return pid, true
-}
-
-func findChromeProfileProcesses(profileDir string) ([]chromeProfileProcess, error) {
-	if strings.TrimSpace(profileDir) == "" {
-		return nil, nil
-	}
-	if runtime.GOOS == "windows" {
-		all, err := process.Processes()
-		if err != nil {
-			return nil, fmt.Errorf("list browser processes: %w", err)
-		}
-		var matches []chromeProfileProcess
-		for _, proc := range all {
-			name, err := proc.Name()
-			if err != nil {
-				continue
-			}
-			switch strings.ToLower(name) {
-			case "chrome.exe", "chromium.exe", "msedge.exe", "brave.exe":
-			default:
-				continue
-			}
-			args, err := proc.CmdlineSlice()
-			if err != nil {
-				return nil, fmt.Errorf("inspect browser process %d: %w", proc.Pid, err)
-			}
-			for i, arg := range args {
-				value := ""
-				if strings.HasPrefix(arg, "--user-data-dir=") {
-					value = strings.TrimPrefix(arg, "--user-data-dir=")
-				} else if arg == "--user-data-dir" && i+1 < len(args) {
-					value = args[i+1]
-				}
-				if value != "" && strings.EqualFold(filepath.Clean(value), filepath.Clean(profileDir)) {
-					matches = append(matches, chromeProfileProcess{PID: strconv.Itoa(int(proc.Pid)), Command: strings.Join(args, " ")})
-					break
-				}
-			}
-		}
-		return matches, nil
-	}
-
-	cmd := exec.Command("ps", "-axo", "pid=,args=")
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("list chrome processes: %w", err)
-	}
-
-	return parseChromeProfileProcesses(out, profileDir), nil
-}
-
-func parseChromeProfileProcesses(out []byte, profileDir string) []chromeProfileProcess {
-	if len(out) == 0 || strings.TrimSpace(profileDir) == "" {
-		return nil
-	}
-
-	needleEquals := "--user-data-dir=" + profileDir
-	needleSpace := "--user-data-dir " + profileDir
-	lines := bytes.Split(out, []byte{'\n'})
-	processes := make([]chromeProfileProcess, 0)
-
-	for _, rawLine := range lines {
-		line := strings.TrimSpace(string(rawLine))
-		if line == "" || (!strings.Contains(line, needleEquals) && !strings.Contains(line, needleSpace)) {
-			continue
-		}
-
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-
-		processes = append(processes, chromeProfileProcess{
-			PID:     fields[0],
-			Command: strings.TrimSpace(strings.TrimPrefix(line, fields[0])),
-		})
-	}
-
-	return processes
 }

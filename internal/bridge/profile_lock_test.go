@@ -3,7 +3,6 @@ package bridge
 import (
 	"os"
 	"path/filepath"
-	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -81,25 +80,6 @@ func TestIsProfileLockError(t *testing.T) {
 	msg := "chrome failed to start: [2046:2046:0309/221021.856597:ERROR:chrome/browser/process_singleton_posix.cc:363] The profile appears to be in use by another Chromium process"
 	if !isProfileLockError(msg) {
 		t.Fatal("expected profile lock error to be detected")
-	}
-}
-
-func TestParseChromeProfileProcesses(t *testing.T) {
-	t.Parallel()
-
-	profileDir := "/data/.config/pinchtab/profiles/default"
-	out := []byte("  36 /usr/bin/chromium-browser --user-data-dir=/data/.config/pinchtab/profiles/default --remote-debugging-port=9222\n  99 /usr/bin/chromium-browser --user-data-dir=/tmp/other\n")
-
-	got := parseChromeProfileProcesses(out, profileDir)
-	want := []chromeProfileProcess{
-		{
-			PID:     "36",
-			Command: "/usr/bin/chromium-browser --user-data-dir=/data/.config/pinchtab/profiles/default --remote-debugging-port=9222",
-		},
-	}
-
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("parseChromeProfileProcesses() = %#v, want %#v", got, want)
 	}
 }
 
@@ -333,12 +313,12 @@ func TestQuarantineCorruptedProfile_WaitsForBrowserExit(t *testing.T) {
 	quarantineExitWait = 20 * time.Millisecond
 	chromeExitPollInterval = 5 * time.Millisecond
 	calls := 0
-	findChromePIDsByProfileDirFunc = func(dir string) []int {
+	findChromePIDsByProfileDirFunc = func(dir string) ([]int, error) {
 		calls++
 		if calls < 2 {
-			return []int{4242} // first poll: browser still holds the profile
+			return []int{4242}, nil // first poll: browser still holds the profile
 		}
-		return nil
+		return nil, nil
 	}
 	t.Cleanup(func() {
 		findChromePIDsByProfileDirFunc = oldFind
@@ -376,7 +356,7 @@ func TestQuarantineCorruptedProfile_ProceedsAfterWaitTimeout(t *testing.T) {
 	oldPoll := chromeExitPollInterval
 	quarantineExitWait = 10 * time.Millisecond
 	chromeExitPollInterval = 2 * time.Millisecond
-	findChromePIDsByProfileDirFunc = func(dir string) []int { return []int{4242} } // never exits
+	findChromePIDsByProfileDirFunc = func(dir string) ([]int, error) { return []int{4242}, nil } // never exits
 	t.Cleanup(func() {
 		findChromePIDsByProfileDirFunc = oldFind
 		quarantineExitWait = oldWait

@@ -1,6 +1,9 @@
 package bridge
 
-import "time"
+import (
+	"log/slog"
+	"time"
+)
 
 // var (not const) so tests can shrink the poll interval.
 var chromeExitPollInterval = 50 * time.Millisecond
@@ -17,7 +20,12 @@ func waitForChromeExit(profileDir string, timeout time.Duration) bool {
 	}
 	deadline := time.Now().Add(timeout)
 	for {
-		if len(findChromePIDsByProfileDirFunc(profileDir)) == 0 {
+		pids, err := findChromePIDsByProfileDirFunc(profileDir)
+		if err != nil {
+			slog.Warn("cannot confirm browser exit", "profile", profileDir, "err", err)
+			return false
+		}
+		if len(pids) == 0 {
 			return true
 		}
 		if time.Now().After(deadline) {

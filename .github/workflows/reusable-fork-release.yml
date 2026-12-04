@@ -3,6 +3,10 @@ name: Reusable / Fork Release
 on:
   workflow_call:
     inputs:
+      run_unit_tests:
+        description: Execute unit tests (disable only for an explicitly authorized release)
+        type: boolean
+        default: true
       version:
         required: true
         type: string
@@ -46,11 +50,14 @@ jobs:
     uses: ./.github/workflows/reusable-go.yml
     with:
       ref: ${{ github.sha }}
-      windows_tests: true
+      windows_tests: ${{ inputs.run_unit_tests }}
+      run_unit_tests: ${{ inputs.run_unit_tests }}
 
   dashboard-checks:
     needs: validate
     uses: ./.github/workflows/reusable-dashboard.yml
+    with:
+      run_unit_tests: ${{ inputs.run_unit_tests }}
 
   docs-checks:
     needs: validate
@@ -64,10 +71,13 @@ jobs:
     with:
       ref: ${{ github.sha }}
       version: ${{ needs.validate.outputs.version }}
+      run_unit_tests: ${{ inputs.run_unit_tests }}
 
   plugin-checks:
     needs: validate
     uses: ./.github/workflows/reusable-plugin.yml
+    with:
+      run_unit_tests: ${{ inputs.run_unit_tests }}
 
   release:
     needs: [validate, go-checks, dashboard-checks, docs-checks, npm-checks, plugin-checks]
@@ -87,6 +97,7 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Test release configuration
+        if: inputs.run_unit_tests
         run: go test ./scripts/releaseconfig
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:

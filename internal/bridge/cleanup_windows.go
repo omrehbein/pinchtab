@@ -4,7 +4,6 @@ package bridge
 
 import (
 	"bytes"
-	"fmt"
 	"log/slog"
 	"os"
 	"os/exec"
@@ -58,12 +57,16 @@ func taskkillPIDs(pids []int) int {
 // Test seam: overridden in tests.
 var findChromePIDsByProfileDirFunc = findChromePIDsByProfileDir
 
-func findChromePIDsByProfileDir(profileDir string) []int {
-	return findPIDsByPowerShell(fmt.Sprintf("--user-data-dir=%s", profileDir))
+func findChromePIDsByProfileDir(profileDir string) ([]int, error) {
+	return exactChromeProfilePIDs(profileDir)
 }
 
 func killChromeByProfileDir(profileDir string) int {
-	pids := findChromePIDsByProfileDirFunc(profileDir)
+	pids, err := findChromePIDsByProfileDirFunc(profileDir)
+	if err != nil {
+		slog.Warn("cannot verify browser processes; refusing termination", "profile", profileDir, "err", err)
+		return 0
+	}
 	if len(pids) == 0 {
 		return 0
 	}
@@ -72,7 +75,11 @@ func killChromeByProfileDir(profileDir string) int {
 
 // taskkill without /F (no SIGKILL escalation).
 func terminateChromeByProfileDir(profileDir string) int {
-	pids := findChromePIDsByProfileDirFunc(profileDir)
+	pids, err := findChromePIDsByProfileDirFunc(profileDir)
+	if err != nil {
+		slog.Warn("cannot verify browser processes; refusing termination", "profile", profileDir, "err", err)
+		return 0
+	}
 	if len(pids) == 0 {
 		return 0
 	}
@@ -109,11 +116,13 @@ func KillAllPinchtabChrome() int {
 }
 
 func CleanupOrphanedChromeProcesses(profileDir string) {
-	if profileDir == "" {
+	if strings.TrimSpace(profileDir) == "" {
 		return
 	}
-	killed := killChromeByProfileDir(profileDir)
-	if killed > 0 {
-		slog.Info("cleanup: killed orphaned chrome processes", "count", killed, "profileDir", profileDir)
+	if err := WithUnusedProfile(profileDir, func(path string) error {
+		_, err := clearStaleProfileLocks(path, "")
+		return err
+	}); err != nil {
+		slog.Warn("preserving browser profile during cleanup", "profile", profileDir, "err", err)
 	}
 }

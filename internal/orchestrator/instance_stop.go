@@ -12,8 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pinchtab/pinchtab/internal/browsers/providerhooks"
-	"github.com/pinchtab/pinchtab/internal/config"
+	"github.com/pinchtab/pinchtab/internal/bridge"
 )
 
 var (
@@ -236,32 +235,16 @@ func (o *Orchestrator) removeInstanceFromManager(id string) {
 	}
 }
 
-func (o *Orchestrator) cleanupStoppedProfile(profileName, browser string) {
+func (o *Orchestrator) cleanupStoppedProfile(profileName, _ string) {
+	if !strings.HasPrefix(profileName, "instance-") {
+		return
+	}
 	profilePath := filepath.Join(o.baseDir, profileName)
-	if cfg := o.cfg(); browser == "" && cfg != nil {
-		browser = config.NormalizeBrowser(cfg.DefaultBrowser)
+	if err := bridge.WithUnusedProfile(profilePath, os.RemoveAll); err != nil {
+		slog.Warn("preserving temporary profile after stop", "name", profileName, "err", err)
+		return
 	}
-	if browser == "" {
-		// Every provider's cleanup hook is the same chrome-process sweep;
-		// skipping orphan cleanup entirely (no hook registered under "") is
-		// strictly worse than a chrome-targeted one.
-		browser = config.BrowserChrome
-	}
-	providerhooks.CleanupProfile(browser, profilePath)
-
-	if strings.HasPrefix(profileName, "instance-") {
-		if err := os.RemoveAll(profilePath); err != nil {
-			slog.Warn("failed to delete temporary profile directory", "name", profileName, "err", err)
-		} else {
-			slog.Info("deleted temporary profile", "name", profileName)
-		}
-
-		if o.profiles != nil {
-			if err := o.profiles.Delete(profileName); err != nil {
-				slog.Warn("failed to delete profile metadata", "name", profileName, "err", err)
-			}
-		}
-	}
+	slog.Info("deleted unused temporary profile", "name", profileName)
 }
 
 func (o *Orchestrator) setStopError(id, msg string) {

@@ -21,7 +21,7 @@ func withMockedProcessLookup(t *testing.T, pidsFor func() []int) (termCount, kil
 	var term atomic.Int32
 	var kill atomic.Int32
 
-	findChromePIDsByProfileDirFunc = func(string) []int { return pidsFor() }
+	findChromePIDsByProfileDirFunc = func(string) ([]int, error) { return pidsFor(), nil }
 	terminateChromeByProfileDirFunc = func(string) int {
 		term.Add(1)
 		return len(pidsFor())
@@ -165,7 +165,7 @@ func TestCleanup_CloakTermBeforeKill(t *testing.T) {
 	})
 	chromeExitPollInterval = 5 * time.Millisecond
 
-	findChromePIDsByProfileDirFunc = func(string) []int { return []int{42} }
+	findChromePIDsByProfileDirFunc = func(string) ([]int, error) { return []int{42}, nil }
 	terminateChromeByProfileDirFunc = func(string) int {
 		termOrder.Store(step.Add(1))
 		return 1
