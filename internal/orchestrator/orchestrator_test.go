@@ -1335,8 +1335,8 @@ func TestCleanupStoppedProfile_EmptyBrowserStillRunsCleanupHook(t *testing.T) {
 
 	o := &Orchestrator{baseDir: t.TempDir()}
 	o.cleanupStoppedProfile("prof-x", "")
-	if len(swept) != 1 {
-		t.Fatalf("cleanup hook not invoked for empty browser + nil runtimeCfg: %v", swept)
+	if len(swept) != 0 {
+		t.Fatalf("persistent profile must not invoke process discovery cleanup: %v", swept)
 	}
 }
 

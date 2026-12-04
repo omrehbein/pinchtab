@@ -50,8 +50,15 @@ func TestCleanup_RemovesTempProfileDir(t *testing.T) {
 	}
 
 	ctx := context.TODO()
-	b := New(ctx, ctx, &config.RuntimeConfig{})
+	b := New(ctx, nil, &config.RuntimeConfig{ProfileDir: profileDir})
 	b.tempProfileDir = profileDir
+	lease, err := acquireProfileLease(b.Config.ProfileDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lease.release)
+	b.profileLease = lease
+	b.ownedBrowserStarted = true
 
 	b.Cleanup()
 
@@ -97,7 +104,15 @@ func TestCleanup_WaitsForChromeExit_BeforeSIGKILL(t *testing.T) {
 	})
 
 	ctx := context.TODO()
-	b := New(ctx, ctx, &config.RuntimeConfig{ProfileDir: "/tmp/pinchtab-test-profile"})
+	b := New(ctx, nil, &config.RuntimeConfig{ProfileDir: t.TempDir()})
+	lease, err := acquireProfileLease(b.Config.ProfileDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lease.release)
+	b.profileLease = lease
+	b.ownedBrowserStarted = true
+
 	b.Cleanup()
 
 	if got := termCount.Load(); got != 0 {
@@ -116,14 +131,25 @@ func TestCleanup_FallsBackToSIGKILL_WhenChromeWontDie(t *testing.T) {
 	})
 
 	ctx := context.TODO()
-	b := New(ctx, ctx, &config.RuntimeConfig{ProfileDir: "/tmp/pinchtab-test-profile"})
+	b := New(ctx, nil, &config.RuntimeConfig{ProfileDir: t.TempDir()})
+	lease, err := acquireProfileLease(b.Config.ProfileDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lease.release)
+	b.profileLease = lease
+	b.ownedBrowserStarted = true
+
 	b.Cleanup()
 
-	if got := termCount.Load(); got == 0 {
-		t.Errorf("expected SIGTERM escalation for persistent chrome profile, got 0")
+	if got := termCount.Load(); got != 0 {
+		t.Errorf("must not terminate profile-discovered processes")
 	}
-	if got := killCount.Load(); got == 0 {
-		t.Errorf("expected SIGKILL escalation when chrome never exits, got 0")
+	if got := killCount.Load(); got != 0 {
+		t.Errorf("must not kill profile-discovered processes")
+	}
+	if b.profileLease == nil || !b.ownedBrowserStarted {
+		t.Fatal("uncertain exit must preserve ownership")
 	}
 }
 
@@ -135,15 +161,26 @@ func TestCleanup_TempProfileUsesFastKill(t *testing.T) {
 
 	profileDir := t.TempDir()
 	ctx := context.TODO()
-	b := New(ctx, ctx, &config.RuntimeConfig{ProfileDir: "/tmp/pinchtab-test-profile"})
+	b := New(ctx, nil, &config.RuntimeConfig{ProfileDir: t.TempDir()})
 	b.tempProfileDir = profileDir
+	lease, err := acquireProfileLease(b.Config.ProfileDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lease.release)
+	b.profileLease = lease
+	b.ownedBrowserStarted = true
+
 	b.Cleanup()
 
 	if got := termCount.Load(); got != 0 {
 		t.Errorf("temp profile cleanup must not SIGTERM, got %d", got)
 	}
-	if got := killCount.Load(); got == 0 {
-		t.Errorf("expected SIGKILL escalation for temp profile when chrome never exits, got 0")
+	if got := killCount.Load(); got != 0 {
+		t.Errorf("must preserve profile-discovered processes")
+	}
+	if _, err := os.Stat(profileDir); err != nil {
+		t.Fatalf("uncertain exit must preserve profile: %v", err)
 	}
 }
 
@@ -176,22 +213,25 @@ func TestCleanup_CloakTermBeforeKill(t *testing.T) {
 	}
 
 	ctx := context.TODO()
-	b := New(ctx, ctx, &config.RuntimeConfig{
+	b := New(ctx, nil, &config.RuntimeConfig{
 		DefaultBrowser: config.BrowserCloak,
-		ProfileDir:     "/tmp/pinchtab-test-profile",
+		ProfileDir:     t.TempDir(),
 	})
+	lease, err := acquireProfileLease(b.Config.ProfileDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(lease.release)
+	b.profileLease = lease
+	b.ownedBrowserStarted = true
+
 	b.Cleanup()
 
-	to := termOrder.Load()
-	ko := killOrder.Load()
-	if to == 0 {
-		t.Fatalf("expected SIGTERM to be called, but it was not")
+	if termOrder.Load() != 0 || killOrder.Load() != 0 {
+		t.Fatal("cleanup must not signal processes discovered by profile")
 	}
-	if ko == 0 {
-		t.Fatalf("expected SIGKILL to be called, but it was not")
-	}
-	if to >= ko {
-		t.Errorf("expected SIGTERM before SIGKILL, got term=%d kill=%d", to, ko)
+	if b.profileLease == nil {
+		t.Fatal("uncertain exit must retain lease")
 	}
 }
 

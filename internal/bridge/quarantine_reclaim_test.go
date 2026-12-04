@@ -287,7 +287,7 @@ var directoryRemovers = []directoryRemover{
 	},
 	{
 		path:              "internal/orchestrator/instance_stop.go",
-		funcs:             []string{"cleanupStoppedProfile", "markStopped"},
+		funcs:             []string{"markStopped"},
 		underProfilesBase: true,
 		quarantineGated:   false,
 		route:             "instance stop",
@@ -299,13 +299,6 @@ var directoryRemovers = []directoryRemover{
 		underProfilesBase: false,
 		route:             "bridge shutdown and browser restart",
 		why:               "removes b.tempProfileDir, a temp-dir path this process created; never under the configured profiles base",
-	},
-	{
-		path:              "internal/bridge/cleanup.go",
-		funcs:             []string{"CleanupOrphanedChromeProcesses"},
-		underProfilesBase: false,
-		route:             "startup",
-		why:               "sweeps os.TempDir() for pinchtab-profile-* leftovers; reads the temp dir, not the profiles base",
 	},
 	{
 		path:              "internal/handlers/upload.go",

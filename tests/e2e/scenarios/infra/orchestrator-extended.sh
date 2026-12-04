@@ -113,10 +113,10 @@ BLANK_CLOSE_TAB="${TAB_ID}"
 
 pt_get "/instances/${TRANSIENT_INST_ID}/tabs"
 assert_ok "list second instance tabs"
-if echo "$RESULT" | jq -e --arg a "$BLANK_NAV_TAB" --arg b "$BLANK_CLOSE_TAB" 'map(select(.id == $a or .id == $b)) | length == 0' >/dev/null 2>&1; then
-  pass_assert "GET /instances/{id}/tabs omits the about:blank tabs"
+if echo "$RESULT" | jq -e --arg a "$BLANK_NAV_TAB" --arg b "$BLANK_CLOSE_TAB" 'map(select(.id == $a or .id == $b)) | length == 2' >/dev/null 2>&1; then
+  pass_assert "GET /instances/{id}/tabs includes the about:blank tabs"
 else
-  fail_assert "GET /instances/{id}/tabs omits the about:blank tabs (got $RESULT)"
+  fail_assert "GET /instances/{id}/tabs includes the about:blank tabs (got $RESULT)"
 fi
 
 pt_post "/tabs/${BLANK_NAV_TAB}/navigate" "{\"url\":\"${FIXTURES_URL}/buttons.html\"}"
@@ -142,10 +142,10 @@ DEFAULT_BLANK_TAB="${TAB_ID}"
 for TABS_QUERY in "" "?includeTransient=1"; do
   pt_get "/tabs${TABS_QUERY}"
   assert_ok "public GET /tabs${TABS_QUERY}"
-  if echo "$RESULT" | jq -e --arg id "$DEFAULT_BLANK_TAB" '(.tabs | type == "array") and (.tabs | map(select(.id == $id)) | length == 0)' >/dev/null 2>&1; then
-    pass_assert "public GET /tabs${TABS_QUERY} omits the about:blank tab"
+  if echo "$RESULT" | jq -e --arg id "$DEFAULT_BLANK_TAB" '(.tabs | type == "array") and (.tabs | map(select(.id == $id)) | length == 1)' >/dev/null 2>&1; then
+    pass_assert "public GET /tabs${TABS_QUERY} includes the about:blank tab"
   else
-    fail_assert "public GET /tabs${TABS_QUERY} omits the about:blank tab (got $RESULT)"
+    fail_assert "public GET /tabs${TABS_QUERY} includes the about:blank tab (got $RESULT)"
   fi
 done
 pt_post "/tabs/${DEFAULT_BLANK_TAB}/close" '{}'

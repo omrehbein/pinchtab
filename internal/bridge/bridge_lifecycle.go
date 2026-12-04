@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto"
+	"github.com/chromedp/cdproto/browser"
+	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/debugger"
 	"github.com/chromedp/cdproto/page"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
@@ -268,9 +270,8 @@ func (b *Bridge) EnsureBrowser(cfg *config.RuntimeConfig) error {
 	slog.Debug("ensure browser called", "headless", cfg.Headless, "profile", cfg.ProfileDir)
 
 	slog.Info("starting browser with confirmed profile", "headless", cfg.Headless, "profile", cfg.ProfileDir)
-	// Chrome reopens the previous session's tabs on launch. They arrive untracked,
-	// and once they fill maxTabs the first new tab cannot open.
-	if b.profileLease != nil {
+	// Discard native session state only when restoration is explicitly disabled.
+	if b.profileLease != nil && cfg.NoRestore {
 		ClearChromeSessions(cfg.ProfileDir)
 	}
 	b.ensureStealthBundle()
@@ -347,6 +348,9 @@ func (b *Bridge) RestartBrowser(cfg *config.RuntimeConfig) error {
 		b.clearAttachIndicators()
 	}
 
+	if !externalAttach && b.profileLease != nil && b.ownedBrowserStarted {
+		b.closeOwnedBrowser()
+	}
 	if b.BrowserCancel != nil {
 		b.BrowserCancel()
 		slog.Info("browser soft restart: cancelled browser context")
@@ -364,18 +368,18 @@ func (b *Bridge) RestartBrowser(cfg *config.RuntimeConfig) error {
 			profileDir = cfg.ProfileDir
 		}
 		if profileDir != "" {
-			time.Sleep(200 * time.Millisecond)
-			killed := killChromeByProfileDirFunc(profileDir)
-			if killed > 0 {
-				slog.Info("browser soft restart: killed surviving chrome processes", "count", killed, "profileDir", profileDir)
-			}
 			if !waitForChromeExit(profileDir, bridgeShutdownTermGrace) {
 				b.initMu.Unlock()
 				return fmt.Errorf("cannot confirm browser exit; preserving profile %s", profileDir)
 			}
-			ClearChromeSessions(profileDir)
+			if cfg.NoRestore {
+				ClearChromeSessions(profileDir)
+			}
 		}
-		b.ClearSavedState()
+		b.ownedBrowserStarted = false
+		if cfg.NoRestore {
+			b.ClearSavedState()
+		}
 
 		if b.tempProfileDir != "" {
 			if err := os.RemoveAll(b.tempProfileDir); err != nil {
@@ -432,7 +436,11 @@ func (b *Bridge) Cleanup() {
 	}
 	b.initMu.Lock()
 	defer b.initMu.Unlock()
-	defer b.releaseProfileLocked()
+	defer func() {
+		if !b.ownedBrowserStarted {
+			b.releaseProfileLocked()
+		}
+	}()
 	b.draining = true
 	if b != nil && b.externalAttachMode() {
 		b.clearAttachIndicators()
@@ -456,86 +464,32 @@ func (b *Bridge) Cleanup() {
 	if b.profileLease == nil || !b.ownedBrowserStarted {
 		return
 	}
-	b.ownedBrowserStarted = false
 
 	if b.TabManager != nil && b.tempProfileDir == "" {
 		b.SaveState()
 	}
 
-	// Mark a clean exit so Chrome doesn't show a crash recovery bar
-	if b.Config != nil && b.tempProfileDir == "" {
-		MarkCleanExit(b.Config.ProfileDir)
-	}
-
-	gracefulOwnedChrome := b.requiresGracefulChromeCleanup()
-	if gracefulOwnedChrome {
-		// chromedp.Cancel issues Browser.close (graceful); plain CancelFunc
-		// only tears down the WebSocket, so Chromium may not flush leveldb-backed
-		// Local Storage, IndexedDB, service workers, or cookies before process
-		// teardown. Use the slower path for owned persistent profiles.
-		if b.BrowserCtx != nil && b.BrowserCtx.Err() == nil {
-			cancelCtx, cancel := context.WithTimeout(b.BrowserCtx, bridgeShutdownTermGrace)
-			if err := chromedp.Cancel(cancelCtx); err != nil {
-				slog.Warn("chromedp.Cancel during cleanup failed", "err", err)
-			}
-			cancel()
-			// Ensure the direct-launch fallback's killAndReap runs (its
-			// BrowserCancel bundles it); idempotent for allocator-owned browsers.
-			if b.BrowserCancel != nil {
-				b.BrowserCancel()
-			}
-			slog.Debug("chrome closed via chromedp.Cancel (Browser.close)")
-		} else if b.BrowserCancel != nil {
-			b.BrowserCancel()
-			slog.Debug("chrome browser context cancelled (already errored)")
-		}
-	} else if b.BrowserCancel != nil {
+	b.closeOwnedBrowser()
+	if b.BrowserCancel != nil {
 		b.BrowserCancel()
-		slog.Debug("chrome browser context cancelled")
 	}
 	if b.AllocCancel != nil {
 		b.AllocCancel()
 		slog.Debug("chrome allocator context cancelled")
 	}
 
-	// Chrome spawns helpers (GPU, renderer) in their own process groups.
-	// Context cancellation only kills the main process. Kill survivors
-	// by scanning for processes using our profile directory.
+	// Discovery only confirms availability; matching a profile does not grant ownership.
 	profileDir := ""
 	if b.tempProfileDir != "" {
 		profileDir = b.tempProfileDir
 	} else if b.Config != nil {
 		profileDir = b.Config.ProfileDir
 	}
-	if profileDir != "" {
-		if gracefulOwnedChrome {
-			if !waitForChromeExit(profileDir, BridgeShutdownGracePeriod) {
-				slog.Info("cleanup: chrome did not exit within grace, sending SIGTERM",
-					"grace", BridgeShutdownGracePeriod, "profileDir", profileDir)
-				terminateChromeByProfileDirFunc(profileDir)
-				if !waitForChromeExit(profileDir, bridgeShutdownTermGrace) {
-					slog.Warn("cleanup: chrome still alive after SIGTERM, escalating to SIGKILL",
-						"profileDir", profileDir)
-					killed := killChromeByProfileDirFunc(profileDir)
-					if killed > 0 {
-						slog.Info("cleanup: SIGKILL'd surviving chrome processes",
-							"count", killed, "profileDir", profileDir)
-					}
-				}
-			}
-		} else if !waitForChromeExit(profileDir, bridgeFastShutdownGrace) {
-			killed := killChromeByProfileDirFunc(profileDir)
-			if killed > 0 {
-				slog.Info("cleanup: SIGKILL'd surviving chrome processes",
-					"count", killed, "profileDir", profileDir)
-			}
-		}
-	}
-
 	if profileDir != "" && !waitForChromeExit(profileDir, bridgeShutdownTermGrace) {
 		slog.Warn("browser exit not confirmed; preserving profile files", "profile", profileDir)
 		return
 	}
+	b.ownedBrowserStarted = false
 	if b.tempProfileDir != "" {
 		if err := os.RemoveAll(b.tempProfileDir); err != nil {
 			slog.Warn("failed to remove temp profile dir", "path", b.tempProfileDir, "err", err)
@@ -543,6 +497,28 @@ func (b *Bridge) Cleanup() {
 			slog.Info("removed temp profile dir", "path", b.tempProfileDir)
 		}
 		b.tempProfileDir = ""
+	}
+}
+
+func (b *Bridge) closeOwnedBrowser() {
+	if b.BrowserCtx == nil || b.BrowserCtx.Err() != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(b.BrowserCtx, bridgeShutdownTermGrace)
+	defer cancel()
+	var err error
+	if b.stealthLaunchMode == stealth.LaunchModeDirectFallback {
+		// A remote allocator owns only its connection, even when we launched Chrome.
+		state := chromedp.FromContext(ctx)
+		if state == nil || state.Browser == nil {
+			return
+		}
+		err = browser.Close().Do(cdp.WithExecutor(ctx, state.Browser))
+	} else {
+		err = chromedp.Cancel(ctx)
+	}
+	if err != nil {
+		slog.Warn("owned browser graceful close failed", "err", err)
 	}
 }
 

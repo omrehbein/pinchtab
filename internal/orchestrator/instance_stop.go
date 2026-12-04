@@ -59,8 +59,8 @@ func (o *Orchestrator) Stop(id string) error {
 	return nil
 }
 
-// stopChildProcess runs the child shutdown escalation: ask the bridge to shut
-// down, then SIGTERM, SIGKILL, and finally cancel the command context. It
+// stopChildProcess requests graceful bridge shutdown, then cancels only the
+// command that owns the launched process. It
 // reports whether the process is gone. Stop and the detached failed-attempt
 // teardown share it; they differ only in the bookkeeping around it.
 func (o *Orchestrator) stopChildProcess(id string, inst *InstanceInternal) bool {
@@ -72,16 +72,7 @@ func (o *Orchestrator) stopChildProcess(id string, inst *InstanceInternal) bool 
 			return true
 		}
 
-		if err := killProcessGroup(pid, sigTERM); err != nil {
-			slog.Warn("failed to send SIGTERM to instance", "id", id, "pid", pid, "err", err)
-		}
-		if waitForProcessExit(pid, termProcessStopTimeout) {
-			return true
-		}
-
-		if err := killProcessGroup(pid, sigKILL); err != nil {
-			slog.Warn("failed to send SIGKILL to instance", "id", id, "pid", pid, "err", err)
-		}
+		// The command owns the process handle; a PID lookup cannot prove ownership.
 	}
 
 	inst.cmd.Cancel()

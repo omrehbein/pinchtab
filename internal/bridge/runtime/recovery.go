@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/chromedp/chromedp"
@@ -200,10 +201,21 @@ func startBrowserWithRemoteAllocator(parentCtx context.Context, cfg *config.Runt
 		return nil, nil, stealth.LaunchModeUninitialized, fmt.Errorf("failed to connect/inject via remote: %w", err)
 	}
 
+	var stopOnce sync.Once
 	return browserCtx, func() {
-		browserCancel()
-		remoteAllocCancel()
-		killAndReap()
+		stopOnce.Do(func() {
+			// Let Browser.close finish flushing the profile before forced teardown.
+			const gracefulExitTimeout = 2 * time.Second
+			timer := time.NewTimer(gracefulExitTimeout)
+			defer timer.Stop()
+			select {
+			case <-waitDone:
+			case <-timer.C:
+				killAndReap()
+			}
+			browserCancel()
+			remoteAllocCancel()
+		})
 	}, stealth.LaunchModeDirectFallback, nil
 }
 

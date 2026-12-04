@@ -140,7 +140,7 @@ func TestHandleTabUnlockByID_Mismatch(t *testing.T) {
 func TestHandleShutdown_CallsFunc(t *testing.T) {
 	called := make(chan bool, 1)
 	doShutdown := func() { called <- true }
-	h := New(&mockBridge{}, &config.RuntimeConfig{}, nil, nil, nil)
+	h := New(&mockBridge{}, &config.RuntimeConfig{ProfileDir: t.TempDir()}, nil, nil, nil)
 	handler := h.HandleShutdown(doShutdown)
 	req := httptest.NewRequest("POST", "/shutdown", nil)
 	w := httptest.NewRecorder()

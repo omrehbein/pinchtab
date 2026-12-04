@@ -123,16 +123,12 @@ func TestClearStaleProfileLocksRemovesSingletonFiles(t *testing.T) {
 	})
 
 	removed, err := clearStaleProfileLocks(profileDir, "")
-	if err != nil {
-		t.Fatalf("clearStaleProfileLocks() error = %v", err)
+	if err == nil || removed {
+		t.Fatalf("native singleton must be preserved: removed=%v err=%v", removed, err)
 	}
-	if !removed {
-		t.Fatal("expected singleton files to be removed")
-	}
-
 	for _, name := range chromeSingletonFiles {
-		if _, err := os.Lstat(filepath.Join(profileDir, name)); !os.IsNotExist(err) {
-			t.Fatalf("expected %s to be removed, got err=%v", name, err)
+		if _, err := os.Lstat(filepath.Join(profileDir, name)); err != nil {
+			t.Fatalf("expected %s to remain, got err=%v", name, err)
 		}
 	}
 }
@@ -203,14 +199,11 @@ func TestClearStaleProfileLocksFallsBackToPIDProbe(t *testing.T) {
 	})
 
 	removed, err := clearStaleProfileLocks(profileDir, "another Chromium process (36)")
-	if err != nil {
-		t.Fatalf("clearStaleProfileLocks() error = %v", err)
+	if err == nil || removed {
+		t.Fatalf("inconclusive inspection must preserve native singleton: removed=%v err=%v", removed, err)
 	}
-	if !removed {
-		t.Fatal("expected singleton file to be removed after stale pid probe")
-	}
-	if _, err := os.Lstat(lockPath); !os.IsNotExist(err) {
-		t.Fatalf("expected lock file to be removed, got err=%v", err)
+	if _, err := os.Lstat(lockPath); err != nil {
+		t.Fatalf("expected lock file to remain, got err=%v", err)
 	}
 }
 
