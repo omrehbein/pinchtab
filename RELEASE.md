@@ -8,12 +8,6 @@ Use Actions > Release on main; a tag push alone does not start this workflow.
    0.15.3); commit and merge it into main through normal review before releasing.
 2. Run Release on main with the same version. Version validation, Go (including
    Windows), dashboard, docs, npm and plugin checks must pass before publication.
-   Unit tests run by default. For an explicitly authorized fork release without
-   unit tests, set `run_unit_tests` to false. Builds, vet, lint, package checks,
-   asset checksums and binary version verification remain required. This option
-   does not disable ordinary push or pull-request CI. When that same authorization
-   prohibits unit tests on the publication commit, use `[skip ci]` on that commit
-   and dispatch Release manually; branch protection requirements still apply.
 3. The workflow builds six complete binaries with the dashboard and verifies
    their SHA-256 checksums and the Linux binary version before creating a tag.
 4. It confirms main has not moved, creates the annotated vMAJOR.MINOR.PATCH tag

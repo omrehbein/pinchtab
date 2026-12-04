@@ -3,10 +3,6 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      run_unit_tests:
-        description: Execute unit tests (disable only for an explicitly authorized release)
-        type: boolean
-        default: true
       version:
         description: 'Release version (e.g. 0.8.0, without v prefix)'
         required: true
@@ -27,7 +23,6 @@ jobs:
     uses: ./.github/workflows/reusable-fork-release.yml
     with:
       version: ${{ inputs.version }}
-      run_unit_tests: ${{ inputs.run_unit_tests }}
 
   validate:
     if: github.repository == 'pinchtab/pinchtab'

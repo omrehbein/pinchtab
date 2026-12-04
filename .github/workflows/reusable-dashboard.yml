@@ -2,11 +2,6 @@ name: Reusable / Dashboard
 
 on:
   workflow_call:
-    inputs:
-      run_unit_tests:
-        description: Execute unit tests (disable only for an explicitly authorized release)
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -54,7 +49,6 @@ jobs:
         run: bun run format:check
 
       - name: Run tests
-        if: inputs.run_unit_tests
         run: bun run test:run
 
   build:

@@ -2,11 +2,6 @@ name: Reusable / Plugin
 
 on:
   workflow_call:
-    inputs:
-      run_unit_tests:
-        description: Execute unit tests (disable only for an explicitly authorized release)
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -62,7 +57,6 @@ jobs:
         run: bash scripts/check-plugin.sh grok --check-skills
 
   test:
-    if: inputs.run_unit_tests
     name: Test OpenClaw Plugin
     runs-on: ubuntu-latest
     steps:
