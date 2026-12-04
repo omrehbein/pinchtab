@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"strings"
 	"syscall"
-	"time"
 )
 
 func isChromePIDRunning(pid int) (bool, error) {
@@ -26,23 +25,6 @@ func isChromePIDRunning(pid int) (bool, error) {
 		return true, nil
 	}
 	return false, err
-}
-
-func killProcesses(processes []chromeProfileProcess) error {
-	for _, proc := range processes {
-		var pid int
-		if _, err := fmt.Sscanf(proc.PID, "%d", &pid); err != nil {
-			continue
-		}
-		if pid <= 0 {
-			continue
-		}
-		// Straight to SIGKILL: in this stale-recovery path, being aggressive
-		// is better to ensure the next startup succeeds.
-		_ = syscall.Kill(pid, syscall.SIGKILL)
-	}
-	time.Sleep(100 * time.Millisecond)
-	return nil
 }
 
 func isPinchTabProcess(pid int) bool {

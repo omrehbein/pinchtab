@@ -151,7 +151,11 @@ func profileLeaseHeld(profileDir string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	defer file.Close()
+	defer func() {
+		if err := file.Close(); err != nil {
+			slog.Warn("close profile lease probe", "err", err)
+		}
+	}()
 	if err := lockProfileFile(file); err != nil {
 		return true, nil
 	}

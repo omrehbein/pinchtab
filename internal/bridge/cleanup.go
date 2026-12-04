@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -102,35 +101,6 @@ func findPIDsViaProc(needle string) []int {
 	return pids
 }
 
-func findChromePIDsByUserDataDirViaProc(profileDir string) []int {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return nil // /proc not available (macOS, some BSDs)
-	}
-
-	want := "--user-data-dir=" + profileDir
-	var pids []int
-	self := os.Getpid()
-
-	for _, e := range entries {
-		if !e.IsDir() {
-			continue
-		}
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil || pid <= 0 || pid == self {
-			continue
-		}
-		cmdline, err := os.ReadFile(filepath.Join("/proc", e.Name(), "cmdline"))
-		if err != nil {
-			continue
-		}
-		if cmdlineHasExactArg(bytes.Split(bytes.TrimRight(cmdline, "\x00"), []byte{0}), want) {
-			pids = append(pids, pid)
-		}
-	}
-	return pids
-}
-
 func cmdlineHasExactArg(args [][]byte, want string) bool {
 	for _, arg := range args {
 		if string(arg) == want {
@@ -138,34 +108,6 @@ func cmdlineHasExactArg(args [][]byte, want string) bool {
 		}
 	}
 	return false
-}
-
-func findChromePIDsByUserDataDirViaPS(profileDir string) []int {
-	cmd := exec.Command("ps", "-axo", "pid=,args=")
-	out, err := cmd.Output()
-	if err != nil {
-		return nil
-	}
-
-	pattern := regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta("--user-data-dir="+profileDir) + `(?:\s|$)`)
-	lines := bytes.Split(out, []byte{'\n'})
-	var pids []int
-	for _, rawLine := range lines {
-		line := strings.TrimSpace(string(rawLine))
-		if line == "" || !pattern.MatchString(line) {
-			continue
-		}
-		fields := strings.Fields(line)
-		if len(fields) < 2 {
-			continue
-		}
-		pid, err := strconv.Atoi(fields[0])
-		if err != nil || pid <= 0 {
-			continue
-		}
-		pids = append(pids, pid)
-	}
-	return pids
 }
 
 func findPIDsViaPS(needle string) []int {

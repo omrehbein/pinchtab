@@ -228,7 +228,7 @@ func (b *Bridge) wireTabManager(browserCtx context.Context) {
 	b.TabManager = NewTabManager(browserCtx, b.Config, b.IdMgr, b.LogStore, b.tabSetup)
 	if !b.externalAttachMode() {
 		if ctx := chromedp.FromContext(browserCtx); ctx != nil && ctx.Target != nil {
-			b.TabManager.initialTarget = ctx.Target.TargetID
+			b.initialTarget = ctx.Target.TargetID
 		}
 	}
 	b.SetOnAfterClose(func() { go b.SaveState() })

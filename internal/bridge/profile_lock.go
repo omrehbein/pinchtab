@@ -29,7 +29,6 @@ import (
 
 var chromeProfileProcessLister = findChromeProfileProcesses
 var chromePIDIsRunning = isChromePIDRunning
-var killChromeProfileProcesses = killProcesses
 var isProfileOwnedByRunningPinchtabMock = isProfileOwnedByRunningPinchtab
 var isPinchTabProcessFunc = isPinchTabProcess
 

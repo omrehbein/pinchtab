@@ -7,11 +7,6 @@ func isChromePIDRunning(pid int) (bool, error) {
 	return false, nil
 }
 
-func killProcesses(processes []chromeProfileProcess) error {
-	_ = processes
-	return nil
-}
-
 func isPinchTabProcess(pid int) bool {
 	_ = pid
 	return true // Better to assume true on Windows for now to avoid accidental deletions
