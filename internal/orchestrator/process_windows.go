@@ -3,21 +3,12 @@
 package orchestrator
 
 import (
-	"os"
 	"os/exec"
 	"syscall"
 	"unsafe"
 )
 
 func setProcGroup(cmd *exec.Cmd) {}
-
-func killProcessGroup(pid int, _ syscall.Signal) error {
-	p, err := os.FindProcess(pid)
-	if err != nil {
-		return err
-	}
-	return p.Kill()
-}
 
 var (
 	modkernel32            = syscall.NewLazyDLL("kernel32.dll")
@@ -55,7 +46,3 @@ func processAlive(pid int) bool {
 	}
 	return exitCode == stillActive
 }
-
-const sigTERM = syscall.Signal(0xf)
-
-const sigKILL = syscall.Signal(0x9)

@@ -119,12 +119,12 @@ func (h *Handlers) HandleClearCookies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.ensureBrowser(h.Config); err != nil {
+	ctx, cancel, err := h.browserOperationContext(r)
+	if err != nil {
 		httpx.Error(w, http.StatusServiceUnavailable, err)
 		return
 	}
-
-	ctx := h.Bridge.BrowserContext()
+	defer cancel()
 	if err := h.Bridge.ClearCookies(ctx); err != nil {
 		if h.writeBridgeUnavailable(w, err) {
 			return

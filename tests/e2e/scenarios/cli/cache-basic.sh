@@ -7,7 +7,6 @@ source "${GROUP_DIR}/../../helpers/cli.sh"
 # ─────────────────────────────────────────────────────────────────
 start_test "pinchtab cache clear"
 
-pt_ok nav "${FIXTURES_URL}/form.html"
 pt_ok cache clear
 assert_output_contains "OK" "cache clear response"
 

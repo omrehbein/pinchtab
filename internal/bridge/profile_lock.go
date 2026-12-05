@@ -7,10 +7,9 @@
 // to launch with
 // "The profile appears to be in use by another Chromium process".
 //
-// This code detects that error, checks whether the owning process is actually
-// still running (via PID probe and process listing), and removes the stale
-// lock files if it's safe to do so. It retries browser startup once after
-// clearing the locks.
+// This code detects that error and checks process presence conservatively.
+// Native singleton files remain Chromium's responsibility; an inconclusive
+// owner or surviving native lock prevents destructive recovery.
 
 package bridge
 
@@ -97,7 +96,7 @@ func clearStaleProfileLocks(profileDir, errMsg string) (bool, error) {
 		return false, fmt.Errorf("browser profile is still in use: %s", profileDir)
 	}
 
-	removed := false
+	// Chromium alone can validate its native singleton across hosts and launchers.
 	for _, name := range chromeSingletonFiles {
 		path := filepath.Join(profileDir, name)
 		if _, err := os.Lstat(path); err != nil {
@@ -106,13 +105,10 @@ func clearStaleProfileLocks(profileDir, errMsg string) (bool, error) {
 			}
 			return false, fmt.Errorf("inspect %s: %w", path, err)
 		}
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return removed, fmt.Errorf("remove %s: %w", path, err)
-		}
-		removed = true
+		return false, fmt.Errorf("native browser lock remains; preserving %s", path)
 	}
 
-	return removed, nil
+	return false, nil
 }
 
 // quarantineExitWait bounds how long quarantine waits for the dying browser
@@ -382,12 +378,9 @@ func quarantineCorruptedProfile(profileDir string, keep int) (string, error) {
 		}
 		return "", fmt.Errorf("stat profile dir: %w", err)
 	}
-	// The caller cancels chromedp contexts without waiting for the process to
-	// exit; renaming under a still-running browser fails on Windows and lets
-	// the old process keep writing into the quarantined dir on POSIX. On
-	// timeout, proceed anyway — refusing entirely would block recovery.
+	// An uncertain exit cannot authorize moving data a browser may still own.
 	if !waitForChromeExit(profileDir, quarantineExitWait) {
-		slog.Warn("quarantining profile while a browser process may still hold it", "profile", profileDir)
+		return "", fmt.Errorf("cannot confirm browser exit; preserving profile %s", profileDir)
 	}
 	quarantinePath := fmt.Sprintf("%s%s%d", profileDir, quarantineSuffix, time.Now().Unix())
 	if err := os.Rename(profileDir, quarantinePath); err != nil {

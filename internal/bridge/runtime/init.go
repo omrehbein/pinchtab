@@ -246,7 +246,6 @@ func setupAllocator(cfg *config.RuntimeConfig, binary string, bundle *stealth.Bu
 		opts = appendExecAllocatorFlag(opts, flag)
 	}
 
-	opts = append(opts, chromedp.CombinedOutput(newPrefixedLogWriter(os.Stdout, "browser")))
 	opts = append(opts, chromedp.ModifyCmdFunc(func(cmd *exec.Cmd) {
 		if len(plan.env) > 0 || len(geoAlignment.env) > 0 {
 			if cmd.Env == nil {

@@ -38,7 +38,6 @@ func TestStopReapsOwnedBridgeProcessGroup(t *testing.T) {
 		t.Fatalf("start helper bridge process: %v", err)
 	}
 	t.Cleanup(func() {
-		_ = killProcessGroup(cmd.PID(), sigKILL)
 		cmd.Cancel()
 	})
 	waited := make(chan struct{})

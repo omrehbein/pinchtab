@@ -123,16 +123,12 @@ func TestClearStaleProfileLocksRemovesSingletonFiles(t *testing.T) {
 	})
 
 	removed, err := clearStaleProfileLocks(profileDir, "")
-	if err != nil {
-		t.Fatalf("clearStaleProfileLocks() error = %v", err)
+	if err == nil || removed {
+		t.Fatalf("native singleton must be preserved: removed=%v err=%v", removed, err)
 	}
-	if !removed {
-		t.Fatal("expected singleton files to be removed")
-	}
-
 	for _, name := range chromeSingletonFiles {
-		if _, err := os.Lstat(filepath.Join(profileDir, name)); !os.IsNotExist(err) {
-			t.Fatalf("expected %s to be removed, got err=%v", name, err)
+		if _, err := os.Lstat(filepath.Join(profileDir, name)); err != nil {
+			t.Fatalf("expected %s to remain, got err=%v", name, err)
 		}
 	}
 }
@@ -203,14 +199,11 @@ func TestClearStaleProfileLocksFallsBackToPIDProbe(t *testing.T) {
 	})
 
 	removed, err := clearStaleProfileLocks(profileDir, "another Chromium process (36)")
-	if err != nil {
-		t.Fatalf("clearStaleProfileLocks() error = %v", err)
+	if err == nil || removed {
+		t.Fatalf("inconclusive inspection must preserve native singleton: removed=%v err=%v", removed, err)
 	}
-	if !removed {
-		t.Fatal("expected singleton file to be removed after stale pid probe")
-	}
-	if _, err := os.Lstat(lockPath); !os.IsNotExist(err) {
-		t.Fatalf("expected lock file to be removed, got err=%v", err)
+	if _, err := os.Lstat(lockPath); err != nil {
+		t.Fatalf("expected lock file to remain, got err=%v", err)
 	}
 }
 
@@ -345,7 +338,7 @@ func TestQuarantineCorruptedProfile_WaitsForBrowserExit(t *testing.T) {
 	}
 }
 
-func TestQuarantineCorruptedProfile_ProceedsAfterWaitTimeout(t *testing.T) {
+func TestQuarantineCorruptedProfile_PreservesProfileAfterWaitTimeout(t *testing.T) {
 	profileDir := filepath.Join(t.TempDir(), "profile")
 	if err := os.MkdirAll(profileDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -364,11 +357,14 @@ func TestQuarantineCorruptedProfile_ProceedsAfterWaitTimeout(t *testing.T) {
 	})
 
 	quarantinePath, err := quarantineCorruptedProfile(profileDir, KeepAllQuarantinedProfiles)
-	if err != nil {
-		t.Fatalf("quarantine should proceed (with a warning) after the wait times out: %v", err)
+	if err == nil {
+		t.Fatal("quarantine must refuse an unconfirmed browser exit")
 	}
-	if quarantinePath == "" {
-		t.Fatal("expected a quarantine path despite the timed-out wait")
+	if quarantinePath != "" {
+		t.Fatalf("unexpected quarantine path: %s", quarantinePath)
+	}
+	if _, err := os.Stat(profileDir); err != nil {
+		t.Fatalf("original profile must remain: %v", err)
 	}
 }
 

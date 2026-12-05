@@ -458,13 +458,34 @@ func runServerStop() error {
 		return nil
 	}
 
-	_ = forceKillProcess(pid)
+	if err := verifyServerPIDInfo(info); err != nil {
+		return err
+	}
+	if err := forceKillProcess(pid); err != nil {
+		return fmt.Errorf("force stop pid %d: %w", pid, err)
+	}
 	if waitForExit(pid, 2*time.Second) {
 		_ = os.Remove(serverPIDFilePath(stateDir))
 		fmt.Printf("Force-stopped background server (pid %d) after %s grace\n", pid, grace)
 		return nil
 	}
 	return fmt.Errorf("background server (pid %d) did not exit after SIGTERM+SIGKILL; pid file left at %s", pid, serverPIDFilePath(stateDir))
+}
+
+func stopProcess(pid int) error {
+	cfg := loadConfig()
+	info, ok := readServerPID(stateDirForConfig(cfg))
+	if !ok || info.PID != pid {
+		return fmt.Errorf("background server identity changed; refusing to stop pid %d", pid)
+	}
+	if err := verifyServerPIDInfo(info); err != nil {
+		return err
+	}
+	expectedURL := fmt.Sprintf("http://127.0.0.1:%s", cfg.Port)
+	if info.URL != expectedURL || !isBackgroundServerReady(info.URL, info.Marker) {
+		return fmt.Errorf("background server endpoint identity is unconfirmed; refusing to stop pid %d", pid)
+	}
+	return server.RequestShutdown(cfg.Port, cfg.Token)
 }
 
 func gracefulStopTimeout(cfg *config.RuntimeConfig) time.Duration {
@@ -572,13 +593,5 @@ func serverPIDCommandMatches(command string, info serverPIDInfo) bool {
 }
 
 func defaultReadProcessCommand(pid int) (string, error) {
-	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil && len(data) > 0 {
-		parts := strings.Split(strings.TrimRight(string(data), "\x00"), "\x00")
-		return strings.TrimSpace(strings.Join(parts, " ")), nil
-	}
-	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "command=").Output() // #nosec G204 -- pid is an int argument to a static ps command, no shell expansion
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(string(out)), nil
+	return readNativeProcessCommand(pid)
 }

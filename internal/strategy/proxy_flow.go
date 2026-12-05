@@ -50,7 +50,7 @@ func ProxyTabsToFirst(o *orchestrator.Orchestrator, w http.ResponseWriter, r *ht
 
 func withoutIncludeTransientTabs(r *http.Request) *http.Request {
 	query := r.URL.Query()
-	if !query.Has(handlers.IncludeTransientTabsQuery) {
+	if !query.Has(handlers.IncludeTransientTabsQuery) || query.Get(handlers.IncludeTransientTabsQuery) == "0" {
 		return r
 	}
 	query.Del(handlers.IncludeTransientTabsQuery)

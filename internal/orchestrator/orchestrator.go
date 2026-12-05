@@ -75,16 +75,26 @@ type Orchestrator struct {
 
 	// tabsCache stores per-instance snapshots of /tabs results to absorb
 	// repeated dashboard visibility queries. Routing never reads it.
-	tabsCache        *TabsCache
-	portAllocator    *PortAllocator
-	idMgr            *ids.Manager
-	eventHandlers    []EventHandler
-	instanceMgr      *instance.Manager
-	live             config.Live
-	fallbackLauncher Launcher
+	tabsCache             *TabsCache
+	portAllocator         *PortAllocator
+	idMgr                 *ids.Manager
+	eventHandlers         []EventHandler
+	stopRequestHandler    func(*bridge.Instance) (bool, error)
+	launchAcceptedHandler func(*bridge.Instance)
+	instanceMgr           *instance.Manager
+	live                  config.Live
+	fallbackLauncher      Launcher
 
 	// attachHealthCheckTimeout overrides the default health-check timeout in tests.
 	attachHealthCheckTimeout time.Duration
+}
+
+// OnLaunchAccepted observes the accepted generation before its monitor starts.
+// The handler runs under the orchestrator lock and must not call the orchestrator.
+func (o *Orchestrator) OnLaunchAccepted(handler func(*bridge.Instance)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.launchAcceptedHandler = handler
 }
 
 func (o *Orchestrator) OnEvent(handler EventHandler) {
@@ -94,11 +104,11 @@ func (o *Orchestrator) OnEvent(handler EventHandler) {
 }
 
 func (o *Orchestrator) emitEvent(eventType string, inst *bridge.Instance) {
+	evt := InstanceEvent{Type: eventType, Instance: inst}
 	o.mu.RLock()
 	handlers := make([]EventHandler, len(o.eventHandlers))
 	copy(handlers, o.eventHandlers)
 	o.mu.RUnlock()
-	evt := InstanceEvent{Type: eventType, Instance: inst}
 	for _, handler := range handlers {
 		handler(evt)
 	}

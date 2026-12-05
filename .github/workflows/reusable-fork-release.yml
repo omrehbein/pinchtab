@@ -69,8 +69,27 @@ jobs:
     needs: validate
     uses: ./.github/workflows/reusable-plugin.yml
 
+  e2e-checks:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [api, cli, infra, api-extended, cli-extended, infra-extended]
+    uses: ./.github/workflows/reusable-e2e.yml
+    with:
+      ref: ${{ github.sha }}
+      suite: ${{ matrix.suite }}
+      summary_title: Release E2E ${{ matrix.suite }}
+      timeout_minutes: 30
+
+  smoke-checks:
+    needs: validate
+    uses: ./.github/workflows/reusable-smoke.yml
+    with:
+      ref: ${{ github.sha }}
+
   release:
-    needs: [validate, go-checks, dashboard-checks, docs-checks, npm-checks, plugin-checks]
+    needs: [validate, go-checks, dashboard-checks, docs-checks, npm-checks, plugin-checks, e2e-checks, smoke-checks]
     runs-on: ubuntu-latest
     permissions:
       contents: write

@@ -12,11 +12,17 @@ import (
 
 func (b *Bridge) GetCookies(ctx context.Context, urls []string) ([]CookieData, error) {
 	var cookies []*network.Cookie
-	err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+	read := chromedp.ActionFunc(func(ctx context.Context) error {
 		var err error
 		cookies, err = network.GetCookies().WithURLs(urls).Do(ctx)
 		return err
-	}))
+	})
+	var err error
+	if len(urls) > 0 && b.BrowserCtx != nil && chromedp.FromContext(ctx) == chromedp.FromContext(b.BrowserCtx) {
+		err = b.withBrowserSession(ctx, read)
+	} else {
+		err = chromedp.Run(ctx, read)
+	}
 	if err != nil {
 		return nil, err
 	}

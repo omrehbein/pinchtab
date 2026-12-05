@@ -8,7 +8,7 @@ import (
 var cookiesCmd = &cobra.Command{
 	Use:   "cookies",
 	Short: "Manage browser cookies",
-	Long:  "Read, set and clear browser cookies for the tab you are driving. Requires security.allowCookies.",
+	Long:  "Read and set cookies for the tab you are driving. Clearing removes cookies for all origins in the browser context. Requires security.allowCookies.",
 }
 
 var cookiesGetCmd = &cobra.Command{

@@ -11,8 +11,11 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/chromedp/cdproto"
+	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/browsers"
 	"github.com/pinchtab/pinchtab/internal/config"
@@ -24,6 +27,8 @@ func startBrowser(parentCtx context.Context, cfg *config.RuntimeConfig, bundle *
 }
 
 func startBrowserWithRecovery(parentCtx context.Context, cfg *config.RuntimeConfig, bundle *stealth.Bundle, opts []chromedp.ExecAllocatorOption, debugPort int, hooks Hooks, geoAlignment launchGeoAlignment, retriedProfileLock, retriedProfileCorruption bool) (context.Context, context.CancelFunc, stealth.LaunchMode, error) {
+	output := newPrefixedLogWriter(os.Stdout, "browser")
+	opts = append(opts, chromedp.CombinedOutput(output))
 	allocCtx, allocCancel := chromedp.NewExecAllocator(parentCtx, opts...)
 	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
 
@@ -113,6 +118,9 @@ func startBrowserWithRecovery(parentCtx context.Context, cfg *config.RuntimeConf
 		return nil, nil, stealth.LaunchModeUninitialized, fmt.Errorf("failed to inject stealth script: %w", err)
 	}
 
+	if endpoint := output.endpoint.Load(); endpoint != nil {
+		browserCtx = context.WithValue(browserCtx, browserEndpointKey{}, *endpoint)
+	}
 	return browserCtx, func() {
 		browserCancel()
 		allocCancel()
@@ -188,6 +196,7 @@ func startBrowserWithRemoteAllocator(parentCtx context.Context, cfg *config.Runt
 		return nil, nil, stealth.LaunchModeUninitialized, fmt.Errorf("browser devtools not ready on port %d: %w", debugPort, err)
 	}
 
+	parentCtx = context.WithValue(parentCtx, browserEndpointKey{}, wsURL)
 	remoteAllocCtx, remoteAllocCancel := chromedp.NewRemoteAllocator(parentCtx, wsURL)
 	browserCtx, browserCancel := chromedp.NewContext(remoteAllocCtx)
 
@@ -200,10 +209,39 @@ func startBrowserWithRemoteAllocator(parentCtx context.Context, cfg *config.Runt
 		return nil, nil, stealth.LaunchModeUninitialized, fmt.Errorf("failed to connect/inject via remote: %w", err)
 	}
 
+	var stopOnce sync.Once
 	return browserCtx, func() {
-		browserCancel()
-		remoteAllocCancel()
-		killAndReap()
+		stopOnce.Do(func() {
+			select {
+			case <-waitDone:
+			default:
+				// Use the exact endpoint captured at launch, not a reused debug port.
+				// Browser.Execute rejects Browser.close for remote allocators.
+				ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				conn, err := chromedp.DialContext(ctx, wsURL)
+				if err == nil {
+					stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+					err = conn.Write(ctx, &cdproto.Message{ID: 1, Method: browser.CommandClose})
+					stop()
+					_ = conn.Close()
+				}
+				cancel()
+				if err != nil {
+					slog.Warn("owned browser graceful close failed", "err", err)
+				}
+			}
+			// Let Browser.close finish flushing the profile before forced teardown.
+			const gracefulExitTimeout = 2 * time.Second
+			timer := time.NewTimer(gracefulExitTimeout)
+			defer timer.Stop()
+			select {
+			case <-waitDone:
+			case <-timer.C:
+				killAndReap()
+			}
+			browserCancel()
+			remoteAllocCancel()
+		})
 	}, stealth.LaunchModeDirectFallback, nil
 }
 

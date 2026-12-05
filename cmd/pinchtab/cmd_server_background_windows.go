@@ -3,9 +3,15 @@
 package main
 
 import (
-	"os"
+	"errors"
+	"fmt"
+	"strings"
 	"syscall"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
+
+	"github.com/shirou/gopsutil/v4/process"
 )
 
 var (
@@ -25,36 +31,55 @@ const (
 // iff the exit code is STILL_ACTIVE. Mirrors
 // internal/orchestrator/process_windows.go.
 func processAlive(pid int) bool {
-	handle, _, _ := procOpenProcess.Call(uintptr(processQueryLimitedInfo), 0, uintptr(pid))
+	handle, _, err := procOpenProcess.Call(uintptr(processQueryLimitedInfo), 0, uintptr(pid))
 	if handle == 0 {
-		// Cannot open the process — it doesn't exist (or access denied). Assume
-		// dead: for managing our own spawned server PID this won't arise, and
-		// "dead when we can't confirm alive" is the safe default for the
-		// stop/cleanup loops (avoids spinning on a PID we can't probe).
-		return false
+		// Only a missing PID proves exit; access failures remain inconclusive.
+		return !errors.Is(err, windows.ERROR_INVALID_PARAMETER)
 	}
 	defer func() { _ = syscall.CloseHandle(syscall.Handle(handle)) }()
 
 	var exitCode uint32
 	ret, _, _ := procGetExitCodeProcess.Call(handle, uintptr(unsafe.Pointer(&exitCode)))
 	if ret == 0 {
-		return false // API call failed
+		return true // Inconclusive observation must not authorize replacement.
 	}
 	return exitCode == stillActive
 }
 
-func stopProcess(pid int) error {
-	proc, err := os.FindProcess(pid)
+func readNativeProcessCommand(pid int) (string, error) {
+	proc, err := process.NewProcess(int32(pid))
 	if err != nil {
-		return err
+		return "", err
 	}
-	return proc.Kill()
+	args, err := proc.CmdlineSlice()
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(args, " "), nil
 }
 
 func forceKillProcess(pid int) error {
-	proc, err := os.FindProcess(pid)
+	handle, err := windows.OpenProcess(windows.PROCESS_TERMINATE|windows.SYNCHRONIZE|windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
 	if err != nil {
 		return err
 	}
-	return proc.Kill()
+	defer windows.CloseHandle(handle)
+	info, ok := readServerPID(stateDirForConfig(loadConfig()))
+	if !ok || info.PID != pid {
+		return fmt.Errorf("background server identity changed; refusing force stop")
+	}
+	if err := verifyServerPIDInfo(info); err != nil {
+		return err
+	}
+	state, err := windows.WaitForSingleObject(handle, 0)
+	if err != nil {
+		return err
+	}
+	if state == windows.WAIT_OBJECT_0 {
+		return nil
+	}
+	if state != uint32(windows.WAIT_TIMEOUT) {
+		return fmt.Errorf("background process state is inconclusive: %d", state)
+	}
+	return windows.TerminateProcess(handle, 1)
 }

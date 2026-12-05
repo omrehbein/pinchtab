@@ -33,7 +33,7 @@ func acquireProfileLease(profileDir string) (*profileLease, error) {
 	if err := os.MkdirAll(absolute, 0755); err != nil {
 		return nil, fmt.Errorf("create profile directory: %w", err)
 	}
-	resolved, err := filepath.EvalSymlinks(absolute)
+	resolved, err := resolveProfileDirectory(absolute)
 	if err != nil {
 		return nil, fmt.Errorf("resolve profile links: %w", err)
 	}
@@ -44,6 +44,15 @@ func acquireProfileLease(profileDir string) (*profileLease, error) {
 	if err := lockProfileFile(file); err != nil {
 		_ = file.Close()
 		return nil, fmt.Errorf("profile %s is unavailable; refusing a duplicate launch: %w", resolved, err)
+	}
+	processes, err := chromeProfileProcessLister(resolved)
+	if err != nil {
+		_ = file.Close()
+		return nil, fmt.Errorf("inspect browser profile before reservation: %w", err)
+	}
+	if len(processes) != 0 {
+		_ = file.Close()
+		return nil, fmt.Errorf("browser profile is still in use: %s", resolved)
 	}
 	lease := &profileLease{file: file, profileDir: resolved}
 	if err := AcquireProfileLock(resolved); err != nil {
@@ -86,7 +95,7 @@ func (b *Bridge) reserveProfileLocked(cfg *config.RuntimeConfig) error {
 		return nil
 	}
 	if b.profileLease != nil {
-		resolved, err := filepath.EvalSymlinks(cfg.ProfileDir)
+		resolved, err := resolveProfileDirectory(cfg.ProfileDir)
 		if err != nil {
 			return fmt.Errorf("resolve reserved profile: %w", err)
 		}
@@ -94,7 +103,7 @@ func (b *Bridge) reserveProfileLocked(cfg *config.RuntimeConfig) error {
 		if err != nil {
 			return err
 		}
-		if absolute != b.profileLease.profileDir {
+		if !sameProfilePath(absolute, b.profileLease.profileDir) {
 			return fmt.Errorf("cannot change a reserved browser profile")
 		}
 		return nil
@@ -108,8 +117,6 @@ func (b *Bridge) reserveProfileLocked(cfg *config.RuntimeConfig) error {
 	return nil
 }
 
-// profileLeaseHeld checks native ownership without modifying PID metadata.
-// Inspection errors fail closed; legacy profiles without a lease use PID checks.
 // WithUnusedProfile serializes profile maintenance with managed browser owners.
 // A live browser is preserved even when its launcher no longer holds a lease.
 func WithUnusedProfile(profileDir string, operation func(string) error) error {
@@ -133,10 +140,12 @@ func WithUnusedProfile(profileDir string, operation func(string) error) error {
 	return operation(lease.profileDir)
 }
 
+// profileLeaseHeld checks native ownership without modifying PID metadata.
+// Inspection errors fail closed; legacy profiles without a lease use PID checks.
 func profileLeaseHeld(profileDir string) (bool, error) {
-	resolved, err := filepath.EvalSymlinks(profileDir)
+	resolved, err := resolveProfileDirectory(profileDir)
 	if os.IsNotExist(err) {
-		parent, parentErr := filepath.EvalSymlinks(filepath.Dir(profileDir))
+		parent, parentErr := resolveProfileDirectory(filepath.Dir(profileDir))
 		if parentErr != nil {
 			return false, parentErr
 		}
