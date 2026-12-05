@@ -267,12 +267,6 @@ func shouldUseRequestedDevToolsHost(host string) bool {
 	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
 }
 
-func validateAndResolveCDPHost(parsed *url.URL, allowedHosts []string) (netip.Addr, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	return validateAndResolveCDPHostWithContext(ctx, parsed, allowedHosts)
-}
-
 func validateAndResolveCDPHostWithContext(ctx context.Context, parsed *url.URL, allowedHosts []string) (netip.Addr, error) {
 	host := strings.TrimSpace(parsed.Hostname())
 	if host == "" {

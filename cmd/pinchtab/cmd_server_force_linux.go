@@ -13,7 +13,7 @@ func forceKillProcess(pid int) error {
 	if err != nil {
 		return fmt.Errorf("acquire stable server process reference: %w", err)
 	}
-	defer unix.Close(fd)
+	defer func() { _ = unix.Close(fd) }()
 	info, ok := readServerPID(stateDirForConfig(loadConfig()))
 	if !ok || info.PID != pid {
 		return fmt.Errorf("background server identity changed; refusing force stop")
