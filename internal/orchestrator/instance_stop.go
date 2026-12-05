@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,12 +24,42 @@ var (
 	killProcessStopTimeout      = 2 * time.Second
 )
 
+// OnStopRequest coordinates explicit stop with the active recovery strategy.
+func (o *Orchestrator) OnStopRequest(handler func(*bridge.Instance) (bool, error)) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.stopRequestHandler = handler
+}
+
 func (o *Orchestrator) Stop(id string) error {
+	return o.stop(id, true)
+}
+
+// StopForRestart releases a failed instance without requesting a stopped profile.
+func (o *Orchestrator) StopForRestart(id string) error {
+	return o.stop(id, false)
+}
+
+func (o *Orchestrator) stop(id string, requested bool) (stopErr error) {
 	o.mu.Lock()
 	inst, ok := o.instances[id]
 	if !ok {
+		handler := o.stopRequestHandler
 		o.mu.Unlock()
+		if requested && handler != nil {
+			if handled, err := handler(&bridge.Instance{ID: id}); handled || err != nil {
+				return err
+			}
+		}
 		return fmt.Errorf("instance %q not found", id)
+	}
+	if requested && o.stopRequestHandler != nil {
+		snapshot := inst.Instance
+		handler := o.stopRequestHandler
+		o.mu.Unlock()
+		_, requestErr := handler(&snapshot)
+		defer func() { stopErr = errors.Join(stopErr, requestErr) }()
+		o.mu.Lock()
 	}
 	if inst.Status == "stopped" && !instanceIsActive(inst) {
 		o.mu.Unlock()
@@ -151,6 +182,14 @@ func (o *Orchestrator) waitForBridgeEndpointExit(inst *InstanceInternal, timeout
 
 func (o *Orchestrator) StopProfile(name string) error {
 	o.mu.RLock()
+	handler := o.stopRequestHandler
+	o.mu.RUnlock()
+	handled := false
+	var requestErr error
+	if handler != nil {
+		handled, requestErr = handler(&bridge.Instance{ProfileName: name})
+	}
+	o.mu.RLock()
 	ids := make([]string, 0, 1)
 	for id, inst := range o.instances {
 		if inst.ProfileName == name && instanceIsActive(inst) {
@@ -160,10 +199,16 @@ func (o *Orchestrator) StopProfile(name string) error {
 	o.mu.RUnlock()
 
 	if len(ids) == 0 {
+		if handled || requestErr != nil {
+			return requestErr
+		}
 		return fmt.Errorf("no active instance for profile %q", name)
 	}
 
 	var errs []string
+	if requestErr != nil {
+		errs = append(errs, requestErr.Error())
+	}
 	for _, id := range ids {
 		if err := o.Stop(id); err != nil {
 			errs = append(errs, err.Error())

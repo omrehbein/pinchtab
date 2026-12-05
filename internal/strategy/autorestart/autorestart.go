@@ -65,12 +65,14 @@ type Strategy struct {
 	orch   *orchestrator.Orchestrator
 	config AutorestartConfig
 
+	recoveryMu   sync.Mutex // Serializes recovery launch with explicit stop requests.
 	mu           sync.Mutex
 	instanceID   string    // Currently managed instance ID
 	headless     bool      // Headless mode of the managed instance
 	restartCount int       // Consecutive restart count
 	lastCrash    time.Time // Last crash timestamp
 	lastStart    time.Time // Last successful start timestamp
+	stopped      bool      // Explicit instance stop; cleared by a matching start event.
 	deliberate   bool      // True if stop was deliberate (not a crash)
 	restarting   bool      // True while a restart is in progress (prevents re-entrancy)
 	ctx          context.Context
@@ -147,6 +149,8 @@ func (s *Strategy) Start(ctx context.Context) error {
 	s.ctx, s.cancel = context.WithCancel(ctx)
 	s.mu.Unlock()
 
+	s.orch.OnStopRequest(s.handleStopRequest)
+	s.orch.OnLaunchAccepted(s.handleLaunchAccepted)
 	s.orch.OnEvent(func(evt orchestrator.InstanceEvent) {
 		s.handleEvent(evt)
 	})
@@ -174,7 +178,9 @@ func (s *Strategy) State() RestartState {
 	defer s.mu.Unlock()
 
 	status := "running"
-	if s.hasRestartLimit() && s.restartCount >= s.config.MaxRestarts {
+	if s.stopped || s.deliberate {
+		status = "stopped"
+	} else if s.hasRestartLimit() && s.restartCount >= s.config.MaxRestarts {
 		status = "crashed"
 	} else if s.restarting {
 		status = "restarting"

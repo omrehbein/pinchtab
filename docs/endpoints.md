@@ -670,6 +670,9 @@ Notes:
 
 - download and upload endpoints are gated by `security.allowDownload` and `security.allowUpload`
 - cookie endpoints (`GET/POST/DELETE /cookies`, plus tab-scoped variants) are gated by `security.allowCookies`
+- `DELETE /cookies` and `DELETE /tabs/{id}/cookies` remove cookies for every origin in the instance's browser context. The tab variant validates the tab but does not restrict deletion to its origin. Neither route needs a surviving startup tab.
+- `POST /cache/clear` clears the HTTP disk cache without clearing cookies, localStorage, IndexedDB or CacheStorage. PinchTab prepares and releases an internal hidden session; callers need not open a maintenance tab.
+- `GET /cache/status` returns `canClear`, a protocol capability indicator, not cache contents or a browser health check. Transport failures return an error. Cache and cookie clearing use the configured action timeout and request cancellation; uncertain destructive operations are not retried automatically.
 - download automatically decompresses `.gz` files and returns the decompressed content
 - `security.downloadAllowedDomains` can whitelist specific domains (bypasses SSRF checks for matching domains). Setting `["*"]` matches every host and disables private-IP protection for this endpoint, including loopback. Naming a loopback host (`127.0.0.1`, `localhost`) or using `"*"` lets the download endpoint reach services on the server's own machine, including PinchTab's own local endpoints. A host that is neither matched nor public is refused with code `download_host_blocked`, and the response carries the `config set` line that names it.
 - clipboard endpoints are gated by `security.allowClipboard`

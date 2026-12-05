@@ -25,20 +25,34 @@ func (s *Strategy) launchInitial() {
 		return
 	}
 
+	slog.Info(s.logPrefix("instance launched"), "id", inst.ID, "profile", s.config.ProfileName)
+}
+
+// handleLaunchAccepted rearms only on a new launch, not a delayed readiness event.
+func (s *Strategy) handleLaunchAccepted(inst *bridge.Instance) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.deliberate || inst.ID == s.instanceID || inst.ProfileName != s.config.ProfileName {
+		return
+	}
+	if s.stopped {
+		s.restartCount = 0
+	}
 	s.instanceID = inst.ID
 	s.headless = inst.Headless
 	s.lastStart = time.Now()
-	s.mu.Unlock()
-
-	slog.Info(s.logPrefix("instance launched"), "id", inst.ID, "profile", s.config.ProfileName)
+	s.restarting = false
+	s.stopped = false
 }
 
 // handleEvent processes orchestrator lifecycle events.
 func (s *Strategy) handleEvent(evt orchestrator.InstanceEvent) {
+	if evt.Instance == nil {
+		return
+	}
 	s.mu.Lock()
 	managedID := s.instanceID
-	deliberate := s.deliberate
+	deliberate := s.deliberate || s.stopped
 	restarting := s.restarting
 	ctx := s.ctx
 	s.mu.Unlock()
@@ -71,6 +85,28 @@ func (s *Strategy) handleEvent(evt orchestrator.InstanceEvent) {
 	}
 }
 
+// handleStopRequest orders explicit stop after any recovery launch already in flight.
+func (s *Strategy) handleStopRequest(inst *bridge.Instance) (bool, error) {
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	s.mu.Lock()
+	if inst.ProfileName != s.config.ProfileName && (inst.ProfileName != "" || inst.ID == "" || inst.ID != s.instanceID) {
+		s.mu.Unlock()
+		return false, nil
+	}
+	s.stopped = true
+	managedID := s.instanceID
+	s.mu.Unlock()
+	if managedID != "" && managedID != inst.ID {
+		for _, current := range s.orch.List() {
+			if current.ID == managedID {
+				return true, s.orch.StopForRestart(managedID)
+			}
+		}
+	}
+	return true, nil
+}
+
 // handleCrash decides whether to restart the crashed instance.
 func (s *Strategy) handleCrash(ctx context.Context, crashedID string) {
 	if ctx == nil || ctx.Err() != nil {
@@ -78,6 +114,10 @@ func (s *Strategy) handleCrash(ctx context.Context, crashedID string) {
 	}
 
 	s.mu.Lock()
+	if s.stopped || s.deliberate || s.restarting || s.instanceID != crashedID {
+		s.mu.Unlock()
+		return
+	}
 	s.restarting = true
 	s.restartCount++
 	s.lastCrash = time.Now()
@@ -130,12 +170,30 @@ func (s *Strategy) handleCrash(ctx context.Context, crashedID string) {
 		return
 	}
 
-	s.restartInstance()
+	s.restartInstanceFor(crashedID)
 }
 
 // restartInstance launches a new instance to replace the crashed one.
 func (s *Strategy) restartInstance() {
 	s.mu.Lock()
+	crashedID := s.instanceID
+	s.mu.Unlock()
+	s.restartInstanceFor(crashedID)
+}
+
+func (s *Strategy) restartInstanceFor(crashedID string) {
+	s.recoveryMu.Lock()
+	defer s.recoveryMu.Unlock()
+	s.mu.Lock()
+	if s.instanceID != crashedID {
+		s.mu.Unlock()
+		return
+	}
+	if s.stopped || s.deliberate {
+		s.restarting = false
+		s.mu.Unlock()
+		return
+	}
 	ctx := s.ctx
 	oldID := s.instanceID
 	headless := s.headless
@@ -151,7 +209,7 @@ func (s *Strategy) restartInstance() {
 	// Clean up the old crashed instance so the orchestrator releases the
 	// profile slot and allocated port before we attempt a new launch.
 	if oldID != "" {
-		if err := s.orch.Stop(oldID); err != nil {
+		if err := s.orch.StopForRestart(oldID); err != nil {
 			slog.Debug(s.logPrefix("stop old instance (may already be gone)"), "id", oldID, "err", err)
 		}
 	}
@@ -169,11 +227,7 @@ func (s *Strategy) restartInstance() {
 	}
 
 	s.mu.Lock()
-	s.instanceID = inst.ID
-	s.headless = inst.Headless
-	s.lastStart = time.Now()
 	count := s.restartCount
-	s.restarting = false
 	s.mu.Unlock()
 
 	slog.Info(s.logPrefix("instance restarted"),

@@ -51,6 +51,13 @@ func NormalizeCDPURLWithAllowedHosts(raw string, allowedHosts []string) (string,
 // NormalizeCDPURLWithAllowlist resolves and pins the endpoint host while
 // enforcing the caller's attach host and input-scheme allowlists.
 func NormalizeCDPURLWithAllowlist(raw string, allowedHosts, allowedSchemes []string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return NormalizeCDPURLWithContext(ctx, raw, allowedHosts, allowedSchemes)
+}
+
+// NormalizeCDPURLWithContext preserves the caller deadline while resolving the endpoint.
+func NormalizeCDPURLWithContext(ctx context.Context, raw string, allowedHosts, allowedSchemes []string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
 		return "", fmt.Errorf("cdpUrl is required")
@@ -79,28 +86,28 @@ func NormalizeCDPURLWithAllowlist(raw string, allowedHosts, allowedSchemes []str
 		if !strings.Contains(parsed.Path, "/devtools/browser/") {
 			return "", fmt.Errorf("expected browser-level CDP path (/devtools/browser/<id>) in %q", trimmed)
 		}
-		pinned, err := validateAndResolveCDPHost(parsed, allowedHosts)
+		resolveCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		defer cancel()
+		pinned, err := validateAndResolveCDPHostWithContext(resolveCtx, parsed, allowedHosts)
 		if err != nil {
 			return "", err
 		}
 		parsed.Host = urlHostForAddr(pinned, parsed.Port())
 		return parsed.String(), nil
 	case "http", "https":
-		return resolveDevToolsURL(parsed, allowedHosts, allowedSchemes)
+		return resolveDevToolsURL(ctx, parsed, allowedHosts, allowedSchemes)
 	default:
 		return "", fmt.Errorf("unsupported cdpUrl scheme %q", parsed.Scheme)
 	}
 }
 
-func resolveDevToolsURL(parsed *url.URL, allowedHosts, allowedSchemes []string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+func resolveDevToolsURL(ctx context.Context, parsed *url.URL, allowedHosts, allowedSchemes []string) (string, error) {
 	probe, pinned, err := probeCDPVersionParsed(ctx, parsed, allowedHosts, allowedSchemes)
 	if err != nil {
 		return "", err
 	}
 
-	return normalizeResolvedDevToolsURL(probe.WebSocketDebuggerURL, parsed, pinned, allowedHosts)
+	return normalizeResolvedDevToolsURLWithContext(ctx, probe.WebSocketDebuggerURL, parsed, pinned, allowedHosts)
 }
 
 func ProbeCDPVersion(ctx context.Context, raw string, allowedHosts []string) (CDPVersionProbe, error) {
@@ -200,6 +207,10 @@ func fetchCDPVersion(ctx context.Context, target string, pinned netip.Addr, port
 }
 
 func normalizeResolvedDevToolsURL(raw string, requested *url.URL, requestedPinned netip.Addr, allowedHosts []string) (string, error) {
+	return normalizeResolvedDevToolsURLWithContext(context.Background(), raw, requested, requestedPinned, allowedHosts)
+}
+
+func normalizeResolvedDevToolsURLWithContext(ctx context.Context, raw string, requested *url.URL, requestedPinned netip.Addr, allowedHosts []string) (string, error) {
 	wsURL, err := url.Parse(raw)
 	if err != nil {
 		return "", fmt.Errorf("invalid webSocketDebuggerUrl %q: %w", raw, err)
@@ -227,7 +238,7 @@ func normalizeResolvedDevToolsURL(raw string, requested *url.URL, requestedPinne
 	}
 
 	if requestedPinned.IsValid() {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 		addrs, err := resolveCDPHostAddrs(ctx, wsURL.Hostname())
 		cancel()
 		if err == nil {

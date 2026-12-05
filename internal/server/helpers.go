@@ -125,8 +125,8 @@ func RegisterDefaultProxyRoutes(mux *http.ServeMux, orch *orchestrator.Orchestra
 	}
 }
 
-// ShutdownServer sends POST /shutdown to a running server and waits for it to exit.
-func ShutdownServer(port, token string) error {
+// RequestShutdown asks the authenticated server to stop without inferring process exit from its port.
+func RequestShutdown(port, token string) error {
 	client := &http.Client{Timeout: 5 * time.Second}
 	url := fmt.Sprintf("http://127.0.0.1:%s/shutdown", port)
 	req, err := http.NewRequest("POST", url, nil)
@@ -141,10 +141,17 @@ func ShutdownServer(port, token string) error {
 		return fmt.Errorf("shutdown request: %w", err)
 	}
 	_ = resp.Body.Close()
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("shutdown returned HTTP %d", resp.StatusCode)
 	}
+	return nil
+}
 
+// ShutdownServer sends POST /shutdown to a running server and waits for it to exit.
+func ShutdownServer(port, token string) error {
+	if err := RequestShutdown(port, token); err != nil {
+		return err
+	}
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		time.Sleep(300 * time.Millisecond)

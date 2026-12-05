@@ -5,13 +5,15 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"strconv"
 	"strings"
 	"syscall"
 )
 
 func processAlive(pid int) bool {
-	if syscall.Kill(pid, 0) != nil {
-		return false
+	if err := syscall.Kill(pid, 0); err != nil {
+		return err != syscall.ESRCH
 	}
 	// A zombie (defunct) process still answers kill(pid, 0) because its PID
 	// lingers in the table until the parent reaps it, but it is not running. In
@@ -42,10 +44,14 @@ func processIsZombie(pid int) bool {
 	return s[close+2] == 'Z'
 }
 
-func stopProcess(pid int) error {
-	return syscall.Kill(pid, syscall.SIGTERM)
-}
-
-func forceKillProcess(pid int) error {
-	return syscall.Kill(pid, syscall.SIGKILL)
+func readNativeProcessCommand(pid int) (string, error) {
+	if data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid)); err == nil && len(data) > 0 {
+		parts := strings.Split(strings.TrimRight(string(data), "\x00"), "\x00")
+		return strings.TrimSpace(strings.Join(parts, " ")), nil
+	}
+	out, err := exec.Command("ps", "-p", strconv.Itoa(pid), "-o", "command=").Output() // #nosec G204 -- pid is an int argument to a static ps command, no shell expansion
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }

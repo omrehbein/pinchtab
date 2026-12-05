@@ -13,8 +13,6 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto"
-	"github.com/chromedp/cdproto/browser"
-	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/debugger"
 	"github.com/chromedp/cdproto/page"
 	cdpruntime "github.com/chromedp/cdproto/runtime"
@@ -500,23 +498,13 @@ func (b *Bridge) Cleanup() {
 }
 
 func (b *Bridge) closeOwnedBrowser() {
-	if b.BrowserCtx == nil || b.BrowserCtx.Err() != nil {
+	// The direct-launch owner closes its exact endpoint before waiting for exit.
+	if b.stealthLaunchMode == stealth.LaunchModeDirectFallback || b.BrowserCtx == nil || b.BrowserCtx.Err() != nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(b.BrowserCtx, bridgeShutdownTermGrace)
 	defer cancel()
-	var err error
-	if b.stealthLaunchMode == stealth.LaunchModeDirectFallback {
-		// A remote allocator owns only its connection, even when we launched Chrome.
-		state := chromedp.FromContext(ctx)
-		if state == nil || state.Browser == nil {
-			return
-		}
-		err = browser.Close().Do(cdp.WithExecutor(ctx, state.Browser))
-	} else {
-		err = chromedp.Cancel(ctx)
-	}
-	if err != nil {
+	if err := chromedp.Cancel(ctx); err != nil {
 		slog.Warn("owned browser graceful close failed", "err", err)
 	}
 }

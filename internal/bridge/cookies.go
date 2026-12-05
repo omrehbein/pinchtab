@@ -3,13 +3,20 @@ package bridge
 import (
 	"context"
 
+	"github.com/chromedp/cdproto/storage"
 	"github.com/chromedp/chromedp"
 )
 
-// ClearCookies clears all browser cookies.
+// ClearCookies clears all cookies in the browser context.
 // This affects all origins and does not require an active tab.
 func (b *Bridge) ClearCookies(ctx context.Context) error {
-	return chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
-		return chromedp.FromContext(ctx).Target.Execute(ctx, "Network.clearBrowserCookies", nil, nil)
-	}))
+	execCtx, err := browserExecutorContext(ctx)
+	if err != nil {
+		return err
+	}
+	params := storage.ClearCookies()
+	if id := chromedp.FromContext(ctx).BrowserContextID; id != "" {
+		params = params.WithBrowserContextID(id)
+	}
+	return params.Do(execCtx)
 }

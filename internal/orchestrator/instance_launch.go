@@ -240,6 +240,9 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 	o.mu.Lock()
 	o.instances[instanceID] = inst
 	snapshot := inst.Instance
+	if o.launchAcceptedHandler != nil {
+		o.launchAcceptedHandler(&snapshot)
+	}
 	o.mu.Unlock()
 	reservedPorts = nil
 

@@ -7,6 +7,14 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 )
 
+type browserEndpointKey struct{}
+
+// BrowserEndpoint returns the exact endpoint retained by this connection lifecycle.
+func BrowserEndpoint(ctx context.Context) string {
+	endpoint, _ := ctx.Value(browserEndpointKey{}).(string)
+	return endpoint
+}
+
 // normalizeAttachURL applies the attach allowlist (loopback always allowed;
 // non-loopback hosts must be in security.attach.allowHosts) and host-pins the
 // URL to the resolved IP so the dial can't be re-routed by a second DNS answer.
@@ -23,6 +31,7 @@ func newRemoteCDPContexts(ctx context.Context, normalizedURL string) (
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	ctx = context.WithValue(ctx, browserEndpointKey{}, normalizedURL)
 	allocCtx, allocCancel = chromedp.NewRemoteAllocator(ctx, normalizedURL)
 	browserCtx, browserCancel = chromedp.NewContext(allocCtx)
 	return

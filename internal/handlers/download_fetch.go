@@ -16,7 +16,14 @@ import (
 // fetchDirectWithCookies performs a Go HTTP fetch with browser cookies.
 // Fallback for when Chrome navigation aborts (e.g. .gz files).
 func (h *Handlers) fetchDirectWithCookies(ctx context.Context, browserCtx context.Context, dlURL string, validator *downloadURLGuard, maxBytes int) (body []byte, contentType string, statusCode int, err error) {
-	browserCookies, fetchErr := h.Bridge.GetCookies(browserCtx, []string{dlURL})
+	cookieCtx, cancelCookies := context.WithCancel(browserCtx)
+	stop := context.AfterFunc(ctx, cancelCookies)
+	defer stop()
+	defer cancelCookies()
+	if err := ctx.Err(); err != nil {
+		return nil, "", 0, err
+	}
+	browserCookies, fetchErr := h.Bridge.GetCookies(cookieCtx, []string{dlURL})
 	if fetchErr != nil {
 		slog.Debug("download fallback: failed to get browser cookies", "err", fetchErr)
 	}

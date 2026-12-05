@@ -35,6 +35,7 @@ func InitRemoteCDP(ctx context.Context, cfg *config.RuntimeConfig, cdpURL string
 		ctx = context.Background()
 	}
 
+	ctx = context.WithValue(ctx, browserEndpointKey{}, normalized)
 	allocCtx, allocCancel := chromedp.NewRemoteAllocator(ctx, normalized)
 	probeCtx, probeCancel := context.WithTimeout(ctx, 10*time.Second)
 	// Probe the ORIGINAL URL, not the normalized one: normalization pins the
@@ -51,6 +52,19 @@ func InitRemoteCDP(ctx context.Context, cfg *config.RuntimeConfig, cdpURL string
 	}
 
 	browserCtx, browserCancel := chromedp.NewContext(allocCtx)
+	// Allocate the browser connection without adopting an external page. Cache
+	// and cookie operations require it before the first tab-scoped command.
+	// Bound initialization only; successful shared connections keep no deadline.
+	initTimer := time.AfterFunc(cfg.ActionTimeout, allocCancel)
+	_, err = chromedp.Targets(browserCtx)
+	if !initTimer.Stop() {
+		err = context.DeadlineExceeded
+	}
+	if err != nil {
+		browserCancel()
+		allocCancel()
+		return nil, nil, nil, nil, stealth.LaunchModeUninitialized, fmt.Errorf("initialize remote CDP browser: %w", err)
+	}
 	if ProxyAuthEnabled(cfg.Proxy) {
 		auditRemoteProxyAuthForward(normalized, cfg)
 		if err := EnableProxyAuth(browserCtx, cfg.Proxy, nil); err != nil {
