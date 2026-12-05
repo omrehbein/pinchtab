@@ -538,6 +538,7 @@ func TestStrategy_LaunchInitial_TracksLaunchedMode(t *testing.T) {
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	defer s.cancel()
 
+	orch.OnLaunchAccepted(s.handleLaunchAccepted)
 	s.launchInitial()
 
 	s.mu.Lock()

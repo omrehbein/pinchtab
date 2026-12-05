@@ -117,7 +117,30 @@ if [ -z "$DEFAULT_INST_ID" ]; then
   fail_assert "find the default instance owning tab ${DEFAULT_TAB}"
 else
   pass_assert "default instance: ${DEFAULT_INST_ID:0:12}..."
-  check_instance_navigate "$DEFAULT_INST_ID"
+  # The shared default instance may be at maxTabs=10 after earlier scenarios.
+  # Reserve two slots for the baseline and navigation without changing assertions.
+  TARGETS=$(navigate_instance_targets "$DEFAULT_TAB")
+  PREPARED=true
+  if ! jq -e 'type == "array"' <<< "$TARGETS" >/dev/null 2>&1; then
+    PREPARED=false
+  else
+    CLOSE_COUNT=$(jq '[length - 8, 0] | max' <<< "$TARGETS")
+    while IFS= read -r target; do
+      if ! e2e_curl -fsS -X POST "${E2E_SERVER}/tabs/${target}/close" >/dev/null; then
+        PREPARED=false
+        break
+      fi
+    done < <(jq -r --arg keep "$DEFAULT_TAB" --argjson count "$CLOSE_COUNT" '[.[] | select(.id != $keep)] | .[:$count][] | .id' <<< "$TARGETS")
+    TARGETS=$(navigate_instance_targets "$DEFAULT_TAB")
+    if ! jq -e 'type == "array" and length <= 8' <<< "$TARGETS" >/dev/null 2>&1; then
+      PREPARED=false
+    fi
+  fi
+  if [ "$PREPARED" = true ]; then
+    check_instance_navigate "$DEFAULT_INST_ID"
+  else
+    fail_assert "reserve two target slots on the default instance"
+  fi
 fi
 e2e_curl -s -X POST "${E2E_SERVER}/tabs/${DEFAULT_TAB}/close" >/dev/null 2>&1 || true
 

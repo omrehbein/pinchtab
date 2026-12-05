@@ -161,9 +161,7 @@ type cookieClearMockBridge struct {
 }
 
 func (m *cookieClearMockBridge) BrowserContext() context.Context {
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	return ctx
+	return context.Background()
 }
 
 func (m *cookieClearMockBridge) ClearCookies(ctx context.Context) error {
@@ -173,7 +171,7 @@ func (m *cookieClearMockBridge) ClearCookies(ctx context.Context) error {
 
 func TestHandleClearCookies_Success(t *testing.T) {
 	b := &cookieClearMockBridge{}
-	h := New(b, &config.RuntimeConfig{AllowCookies: true}, nil, nil, nil)
+	h := New(b, &config.RuntimeConfig{AllowCookies: true, ActionTimeout: time.Second}, nil, nil, nil)
 
 	req := httptest.NewRequest("DELETE", "/cookies", nil)
 	w := httptest.NewRecorder()
@@ -197,7 +195,7 @@ func TestHandleClearCookies_Success(t *testing.T) {
 
 func TestHandleTabClearCookies_Success(t *testing.T) {
 	b := &cookieClearMockBridge{}
-	h := New(b, &config.RuntimeConfig{AllowCookies: true}, nil, nil, nil)
+	h := New(b, &config.RuntimeConfig{AllowCookies: true, ActionTimeout: time.Second}, nil, nil, nil)
 
 	req := httptest.NewRequest("DELETE", "/tabs/tab1/cookies", nil)
 	req.SetPathValue("id", "tab1")
@@ -266,7 +264,7 @@ func TestHandleTabClearCookies_NoTab(t *testing.T) {
 
 func TestHandleClearCookies_RouteRegistration(t *testing.T) {
 	b := &cookieClearMockBridge{}
-	h := New(b, &config.RuntimeConfig{AllowCookies: true}, nil, nil, nil)
+	h := New(b, &config.RuntimeConfig{AllowCookies: true, ActionTimeout: time.Second}, nil, nil, nil)
 	mux := http.NewServeMux()
 	h.RegisterRoutes(mux, nil)
 
