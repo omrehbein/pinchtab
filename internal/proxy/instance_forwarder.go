@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/activity"
+	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 )
 
@@ -81,7 +82,7 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 				if httpx.IsHopByHopHeader(name) || key == "authorization" || key == "cookie" ||
 					key == "forwarded" || key == "x-forwarded-for" || key == "x-forwarded-host" ||
 					key == "x-forwarded-proto" || key == "x-real-ip" || key == "x-request-id" ||
-					strings.HasPrefix(key, "x-pinchtab-") ||
+					strings.HasPrefix(key, strings.ToLower(types.HeaderPrefix)) ||
 					websocket && key != "origin" && key != "user-agent" &&
 						key != "sec-websocket-key" && key != "sec-websocket-version" &&
 						key != "sec-websocket-protocol" && key != "sec-websocket-extensions" {

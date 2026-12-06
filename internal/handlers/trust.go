@@ -5,6 +5,8 @@ import (
 	"crypto/subtle"
 	"net/http"
 	"strings"
+
+	"github.com/pinchtab/pinchtab/internal/api/types"
 )
 
 // InternalTokenHeader carries the shared secret on orchestrator → instance
@@ -66,7 +68,7 @@ func TrustedInternalProxyStripMiddleware(secret string) func(http.Handler) http.
 
 func stripPinchtabHeaders(h http.Header) {
 	for name := range h {
-		if strings.HasPrefix(http.CanonicalHeaderKey(name), "X-Pinchtab-") {
+		if strings.HasPrefix(http.CanonicalHeaderKey(name), types.HeaderPrefix) {
 			h.Del(name)
 		}
 	}

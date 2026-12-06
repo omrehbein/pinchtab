@@ -300,6 +300,8 @@ func (o *Orchestrator) applyInstanceAuth(req *http.Request, inst *InstanceIntern
 	if req == nil || inst == nil {
 		return
 	}
+	// Never preserve a caller-provided WebSocket proxy credential.
+	req.Header.Del("X-Pinchtab-Proxy-Authorization")
 	// The forwarder strips inbound credentials before applying this trusted token.
 	token := inst.authToken
 	if token == "" {
