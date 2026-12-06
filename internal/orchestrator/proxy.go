@@ -139,7 +139,7 @@ func (o *Orchestrator) proxyToURL(w http.ResponseWriter, r *http.Request, target
 		o.applyInstanceAuth(trusted, targetInst)
 	}
 	iproxy.ForwardToInstance(w, r, targetURL, iproxy.InstanceForwardOptions{
-		Transport: o.client.Transport,
+		Transport:      o.client.Transport,
 		RequestHeaders: headers,
 		AllowedURL: func(u *url.URL) bool {
 			return o.proxyTargetInstance(u) != nil

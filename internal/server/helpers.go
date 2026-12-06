@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"strings"
 	"time"
-
 )
 
 // ProbeHealth is the single transport for /health-style readiness probes: it
