@@ -25,18 +25,19 @@ const (
 // allows its one spelling to sit in the named file rather than in api/types. A new wire
 // header must go in headers.go instead of being added here.
 var exemptHeaders = map[string]string{
-	"X-PinchTab-Internal-Token":  "internal/handlers/trust.go: server-only trusted-hop token, never part of the CLI/MCP wire contract",
-	"X-PinchTab-Event":           "internal/scheduler/webhook.go: outbound event-webhook contract, separate from the wire headers",
-	"X-PinchTab-Task-ID":         "internal/scheduler/webhook.go: outbound event-webhook contract, separate from the wire headers",
-	"X-PinchTab-Session-Id":      "internal/activity/context.go: activity-only identity header, already single-homed",
-	"X-PinchTab-Instance-Id":     "internal/activity/context.go: activity-only identity header, already single-homed",
-	"X-PinchTab-Profile-Id":      "internal/activity/context.go: activity-only identity header, already single-homed",
-	"X-PinchTab-Profile-Name":    "internal/activity/context.go: activity-only identity header, already single-homed",
-	"X-PinchTab-Tab-Created":     "internal/activity/context.go: activity-only identity header, already single-homed",
-	"X-Pinchtab-Failure-Code":    "internal/httpx/httpx.go: failure reason stamped by an instance for the front door and stripped at the public boundary",
-	"X-Pinchtab-Failure-Message": "internal/httpx/httpx.go: failure reason stamped by an instance for the front door and stripped at the public boundary",
-	"x-pinchtab-enabled":         "internal/handlers/openapi.go: OpenAPI vendor extension key, not an HTTP header",
-	"x-pinchtab-security":        "internal/handlers/openapi.go: OpenAPI vendor extension key, not an HTTP header",
+	"X-PinchTab-Internal-Token":      "internal/handlers/trust.go: server-only trusted-hop token, never part of the CLI/MCP wire contract",
+	"X-PinchTab-Event":               "internal/scheduler/webhook.go: outbound event-webhook contract, separate from the wire headers",
+	"X-PinchTab-Task-ID":             "internal/scheduler/webhook.go: outbound event-webhook contract, separate from the wire headers",
+	"X-PinchTab-Session-Id":          "internal/activity/context.go: activity-only identity header, already single-homed",
+	"X-PinchTab-Instance-Id":         "internal/activity/context.go: activity-only identity header, already single-homed",
+	"X-PinchTab-Profile-Id":          "internal/activity/context.go: activity-only identity header, already single-homed",
+	"X-PinchTab-Profile-Name":        "internal/activity/context.go: activity-only identity header, already single-homed",
+	"X-PinchTab-Tab-Created":         "internal/activity/context.go: activity-only identity header, already single-homed",
+	"X-Pinchtab-Failure-Code":        "internal/httpx/httpx.go: failure reason stamped by an instance for the front door and stripped at the public boundary",
+	"X-Pinchtab-Failure-Message":     "internal/httpx/httpx.go: failure reason stamped by an instance for the front door and stripped at the public boundary",
+	"X-Pinchtab-Proxy-Authorization": "internal/orchestrator/proxy.go: removed legacy WebSocket credential, deleted before the trusted Authorization overlay; never a public wire header",
+	"x-pinchtab-enabled":             "internal/handlers/openapi.go: OpenAPI vendor extension key, not an HTTP header",
+	"x-pinchtab-security":            "internal/handlers/openapi.go: OpenAPI vendor extension key, not an HTTP header",
 }
 
 func headerKey(name string) string {

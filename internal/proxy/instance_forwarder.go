@@ -49,9 +49,18 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 
 	// Only registered SSE routes and WebSocket upgrades outlive the finite HTTP budget.
 	websocket := strings.EqualFold(upgrade, "websocket")
-	sse := request.Method == http.MethodGet &&
-		(request.URL.Path == "/network/stream" && targetURL.Path == "/network/stream" ||
-			request.URL.Path == "/network/export/stream" && targetURL.Path == "/network/export/stream")
+	streamPath := request.URL.Path
+	if strings.HasPrefix(streamPath, "/instances/") {
+		_, subpath, ok := strings.Cut(strings.TrimPrefix(streamPath, "/instances/"), "/")
+		if ok {
+			streamPath = "/" + subpath
+		}
+	}
+	sse := request.Method == http.MethodGet && streamPath == targetURL.Path &&
+		(streamPath == "/network/stream" || streamPath == "/network/export/stream" ||
+			strings.HasPrefix(streamPath, "/tabs/") &&
+				(strings.HasSuffix(streamPath, "/network/stream") ||
+					strings.HasSuffix(streamPath, "/network/export/stream")))
 	stream := websocket || sse
 	if sse {
 		// The upstream stream outlives the server-wide write timeout.
@@ -111,9 +120,6 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 		ModifyResponse: func(response *http.Response) error {
 			recordInstanceFailureReason(w, response)
 			enrichInstanceActivity(request, response.Header)
-			if options.OnResponseHeaders != nil {
-				options.OnResponseHeaders(request, response)
-			}
 			if request.Method != http.MethodHead && options.OnResponseBody != nil && isSmallInstanceJSON(response) {
 				body, err := io.ReadAll(io.LimitReader(response.Body, response.ContentLength))
 				if err != nil {
@@ -125,6 +131,9 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 				_ = response.Body.Close()
 				options.OnResponseBody(request, body)
 				response.Body = io.NopCloser(bytes.NewReader(body))
+			}
+			if options.OnResponseHeaders != nil {
+				options.OnResponseHeaders(request, response)
 			}
 			if response.StatusCode != http.StatusSwitchingProtocols {
 				for name := range response.Header {
