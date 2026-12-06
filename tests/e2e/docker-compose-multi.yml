@@ -157,10 +157,12 @@ services:
       context: ./nginx
     volumes:
       - ./fixtures:/usr/share/nginx/html:ro
+      - ./results:/var/log/nginx
     networks:
       default:
         aliases:
           - proxy-redirect-backend
+          - proxy-forbidden-backend
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/health"]
       interval: 1s
