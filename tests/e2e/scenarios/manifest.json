@@ -262,6 +262,11 @@
       "ready": ["E2E_SERVER"],
       "tags": ["proxy-stream-budget", "stream", "proxy"]
     },
+    "infra/proxy-finite-budget-extended.sh": {
+      "services": ["pinchtab", "fixtures", "proxy-redirect-backend"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["proxy-finite-budget", "timeout", "proxy"]
+    },
     "infra/proxy-websocket-budget-extended.sh": {
       "services": ["pinchtab", "pinchtab-full", "fixtures"],
       "ready": ["E2E_SERVER", "E2E_FULL_SERVER"],
