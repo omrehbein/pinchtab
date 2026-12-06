@@ -249,6 +249,9 @@
         "smoke"
       ]
     },
+    "cli/mcp-actions-extended.sh": {
+      "tags": ["mcp-actions", "mcp", "actions"]
+    },
     "infra/auth-extended.sh": {
       "services": [
         "pinchtab",
