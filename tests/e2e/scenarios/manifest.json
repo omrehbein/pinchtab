@@ -252,6 +252,11 @@
     "cli/mcp-actions-extended.sh": {
       "tags": ["mcp-actions", "mcp", "actions"]
     },
+    "infra/proxy-redirect-policy-extended.sh": {
+      "services": ["pinchtab", "fixtures", "proxy-redirect-backend"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["proxy-redirect-policy", "proxy", "redirect"]
+    },
     "infra/proxy-stream-budget-extended.sh": {
       "services": ["pinchtab", "fixtures"],
       "ready": ["E2E_SERVER"],

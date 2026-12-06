@@ -151,6 +151,22 @@ services:
       retries: 30
       start_period: 5s
 
+  # Controlled attached upstream for valid F07 GET /instances/{id}/metrics.
+  proxy-redirect-backend:
+    build:
+      context: ./nginx
+    volumes:
+      - ./fixtures:/usr/share/nginx/html:ro
+    networks:
+      default:
+        aliases:
+          - proxy-redirect-backend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/health"]
+      interval: 1s
+      timeout: 5s
+      retries: 10
+
   fixtures:
     # Custom image: nginx + baked-in default.conf with httpbin-compatible
     # /redirect/N, /redirect-to, and /get endpoints. Baking the config in

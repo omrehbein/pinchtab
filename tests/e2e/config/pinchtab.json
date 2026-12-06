@@ -60,7 +60,8 @@
         "127.0.0.1",
         "localhost",
         "::1",
-        "pinchtab-bridge"
+        "pinchtab-bridge",
+        "proxy-redirect-backend"
       ],
       "allowSchemes": [
         "ws",
