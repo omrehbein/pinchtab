@@ -68,7 +68,7 @@ TOOLS_RESPONSE=$(printf '%s\n%s\n' "$INIT_MSG" "$TOOLS_MSG" | docker exec -i -e 
   pinchtab mcp 2>/dev/null | tail -1)
 
 if echo "$TOOLS_RESPONSE" | grep -q '"tools"'; then
-  TOOL_COUNT=$(echo "$TOOLS_RESPONSE" | python3 -c "import sys,json; print(len(json.load(sys.stdin)['result']['tools']))" 2>/dev/null || echo "0")
+  TOOL_COUNT=$(echo "$TOOLS_RESPONSE" | node -e "let input='';process.stdin.on('data',chunk=>input+=chunk).on('end',()=>console.log(JSON.parse(input).result.tools.length))" 2>/dev/null || echo "0")
   if [ "$TOOL_COUNT" -gt 0 ]; then
     pass "tools/list returns $TOOL_COUNT tools"
   else
