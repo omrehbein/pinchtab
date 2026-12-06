@@ -252,6 +252,11 @@
     "cli/mcp-actions-extended.sh": {
       "tags": ["mcp-actions", "mcp", "actions"]
     },
+    "infra/proxy-stream-budget-extended.sh": {
+      "services": ["pinchtab", "fixtures"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["proxy-stream-budget", "stream", "proxy"]
+    },
     "infra/auth-extended.sh": {
       "services": [
         "pinchtab",
