@@ -14,7 +14,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/orchestrator"
-	"github.com/pinchtab/pinchtab/internal/proxy"
 	"github.com/pinchtab/pinchtab/internal/routes"
 )
 
@@ -53,57 +52,6 @@ func (m *mockRunner) Run(context.Context, string, []string, []string, io.Writer,
 
 func (m *mockRunner) InspectPort(string) orchestrator.PortInspection {
 	return orchestrator.PortInspection{Available: m.portAvail}
-}
-
-// fakeBridge creates a test server that mimics a bridge instance.
-func fakeBridge(t *testing.T) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"proxied": true, "path": r.URL.Path})
-	}))
-}
-
-func TestProxyHTTP_ForwardsRequest(t *testing.T) {
-	srv := fakeBridge(t)
-	defer srv.Close()
-
-	req := httptest.NewRequest("GET", "/snapshot", nil)
-	rec := httptest.NewRecorder()
-	proxy.HTTP(rec, req, srv.URL+"/snapshot")
-
-	if rec.Code != 200 {
-		t.Errorf("expected 200, got %d: %s", rec.Code, rec.Body.String())
-	}
-
-	var resp map[string]any
-	_ = json.Unmarshal(rec.Body.Bytes(), &resp)
-	if resp["path"] != "/snapshot" {
-		t.Errorf("expected path /snapshot, got %v", resp["path"])
-	}
-}
-
-func TestProxyHTTP_ForwardsQueryParams(t *testing.T) {
-	srv := fakeBridge(t)
-	defer srv.Close()
-
-	req := httptest.NewRequest("GET", "/screenshot?raw=true", nil)
-	rec := httptest.NewRecorder()
-	proxy.HTTP(rec, req, srv.URL+"/screenshot")
-
-	if rec.Code != 200 {
-		t.Errorf("expected 200, got %d", rec.Code)
-	}
-}
-
-func TestProxyHTTP_UnreachableReturns502(t *testing.T) {
-	req := httptest.NewRequest("GET", "/snapshot", nil)
-	rec := httptest.NewRecorder()
-	proxy.HTTP(rec, req, "http://localhost:1/snapshot")
-
-	if rec.Code != 502 {
-		t.Errorf("expected 502, got %d", rec.Code)
-	}
 }
 
 func TestStrategy_Name(t *testing.T) {
@@ -175,21 +123,6 @@ func TestStrategy_EnsureRunning_BrowserTargetAutoLaunchesRequestedTarget(t *test
 	}
 	if instances[0].ProfileName != "default-cloak" {
 		t.Fatalf("ProfileName = %q, want default-cloak", instances[0].ProfileName)
-	}
-}
-
-func TestStrategy_HandleTabs_NoInstances(t *testing.T) {
-	// handleTabs with nil orch would panic — test the empty-tabs path
-	// by checking the JSON response format of proxyHTTP fallback.
-	srv := fakeBridge(t)
-	defer srv.Close()
-
-	req := httptest.NewRequest("GET", "/tabs", nil)
-	rec := httptest.NewRecorder()
-	proxy.HTTP(rec, req, srv.URL+"/tabs")
-
-	if rec.Code != 200 {
-		t.Errorf("expected 200, got %d", rec.Code)
 	}
 }
 

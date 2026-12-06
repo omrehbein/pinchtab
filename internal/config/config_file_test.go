@@ -150,65 +150,6 @@ func TestDefaultFileConfigPrefersInstalledCloakBrowser(t *testing.T) {
 	}
 }
 
-func TestConfigSchemaURLFallsBackToLatestWhenNoPublishedSchemaMatches(t *testing.T) {
-	originalPublished := publishedConfigSchemaVersions
-	t.Cleanup(func() {
-		publishedConfigSchemaVersions = originalPublished
-		SetConfigSchemaVersion("dev")
-	})
-
-	publishedConfigSchemaVersions = nil
-
-	SetConfigSchemaVersion("1.2.3")
-	if got := CurrentConfigSchemaURL(); got != ConfigSchemaURL {
-		t.Fatalf("unpublished CurrentConfigSchemaURL() = %q, want latest %q", got, ConfigSchemaURL)
-	}
-	if fc := DefaultFileConfig(); fc.Schema != ConfigSchemaURL {
-		t.Fatalf("DefaultFileConfig().Schema = %q, want latest %q", fc.Schema, ConfigSchemaURL)
-	}
-
-	SetConfigSchemaVersion("dev")
-	if got := CurrentConfigSchemaURL(); got != ConfigSchemaURL {
-		t.Fatalf("dev CurrentConfigSchemaURL() = %q, want %q", got, ConfigSchemaURL)
-	}
-}
-
-func TestConfigSchemaURLUsesClosestOlderOrEqualPublishedSchema(t *testing.T) {
-	originalPublished := publishedConfigSchemaVersions
-	t.Cleanup(func() {
-		publishedConfigSchemaVersions = originalPublished
-		SetConfigSchemaVersion("dev")
-	})
-
-	publishedConfigSchemaVersions = []string{"1.2.3", "1.4.0", "2.0.0"}
-
-	SetConfigSchemaVersion("1.2.3")
-	wantReleaseURL := "https://raw.githubusercontent.com/pinchtab/pinchtab/v1.2.3/schema/config.json"
-	if got := CurrentConfigSchemaURL(); got != wantReleaseURL {
-		t.Fatalf("CurrentConfigSchemaURL() = %q, want %q", got, wantReleaseURL)
-	}
-	if fc := DefaultFileConfig(); fc.Schema != wantReleaseURL {
-		t.Fatalf("DefaultFileConfig().Schema = %q, want %q", fc.Schema, wantReleaseURL)
-	}
-
-	SetConfigSchemaVersion("1.3.0")
-	wantClosestOlderURL := "https://raw.githubusercontent.com/pinchtab/pinchtab/v1.2.3/schema/config.json"
-	if got := CurrentConfigSchemaURL(); got != wantClosestOlderURL {
-		t.Fatalf("closest older CurrentConfigSchemaURL() = %q, want %q", got, wantClosestOlderURL)
-	}
-
-	SetConfigSchemaVersion("1.1.0")
-	if got := CurrentConfigSchemaURL(); got != ConfigSchemaURL {
-		t.Fatalf("older than first published CurrentConfigSchemaURL() = %q, want latest %q", got, ConfigSchemaURL)
-	}
-
-	SetConfigSchemaVersion("2.1.0")
-	wantLatestPublishedURL := "https://raw.githubusercontent.com/pinchtab/pinchtab/v2.0.0/schema/config.json"
-	if got := CurrentConfigSchemaURL(); got != wantLatestPublishedURL {
-		t.Fatalf("newer than published CurrentConfigSchemaURL() = %q, want %q", got, wantLatestPublishedURL)
-	}
-}
-
 func TestFileConfigFromRuntime_PreservesBrowserTargets(t *testing.T) {
 	quota := 256
 	disableStealth := true

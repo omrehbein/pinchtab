@@ -311,7 +311,7 @@ func TestModeAndHumanizeRemainMutuallyExclusiveOnClick(t *testing.T) {
 func TestOnlyPointerToolsDeclareHumanize(t *testing.T) {
 	declaring := map[string]bool{}
 	for _, tool := range allTools() {
-		if _, ok := typedArgsOf(tool)["humanize"]; ok {
+		if _, ok := typedOnly(propertiesOf(tool))["humanize"]; ok {
 			declaring[tool.Name] = true
 		}
 	}

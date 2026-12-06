@@ -77,14 +77,14 @@ func TestEachGrantAdmitsItsOwnGroupAndRefusesTheOthers(t *testing.T) {
 			sess := &session.Session{Grants: []string{grant}}
 			own := grantRoutes[grant]
 
-			if !sessionRequestAllowed(requestFor(own.method, own.path), sess) {
+			if _, refused := sessionRequestRefusal(requestFor(own.method, own.path), sess); refused {
 				t.Errorf("a session granted %q was refused %s %s, inside its own group", grant, own.method, own.path)
 			}
 			for other, route := range grantRoutes {
 				if other == grant {
 					continue
 				}
-				if sessionRequestAllowed(requestFor(route.method, route.path), sess) {
+				if _, refused := sessionRequestRefusal(requestFor(route.method, route.path), sess); !refused {
 					t.Errorf("a session granted only %q reached %s %s, which belongs to %q", grant, route.method, route.path, other)
 				}
 			}
@@ -101,7 +101,7 @@ func TestAnUngrantedSessionIsNotNarrowed(t *testing.T) {
 		"wildcard plus": {Grants: []string{session.GrantBrowse, session.GrantAll}},
 	} {
 		for _, route := range grantRoutes {
-			if !sessionRequestAllowed(requestFor(route.method, route.path), sess) {
+			if _, refused := sessionRequestRefusal(requestFor(route.method, route.path), sess); refused {
 				t.Errorf("%s: %s %s was refused; an unscoped session is narrowed by nothing", name, route.method, route.path)
 			}
 		}
@@ -125,7 +125,7 @@ func TestNoGrantReachesAnAdminRoute(t *testing.T) {
 	for _, route := range admin {
 		for _, grant := range all {
 			sess := &session.Session{Grants: []string{grant}}
-			if sessionRequestAllowed(requestFor(route.method, route.path), sess) {
+			if _, refused := sessionRequestRefusal(requestFor(route.method, route.path), sess); !refused {
 				t.Errorf("grant %q reached the admin route %s %s", grant, route.method, route.path)
 			}
 		}

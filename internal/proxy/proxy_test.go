@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -23,13 +24,22 @@ func fakeBridge(t *testing.T) *httptest.Server {
 	}))
 }
 
+func forwardToBridge(w http.ResponseWriter, r *http.Request, target string) {
+	destination, err := url.Parse(target)
+	if err != nil {
+		httpx.Error(w, http.StatusBadGateway, err)
+		return
+	}
+	ForwardToInstance(w, r, destination, InstanceForwardOptions{})
+}
+
 func TestHTTP_ForwardsRequest(t *testing.T) {
 	srv := fakeBridge(t)
 	defer srv.Close()
 
 	req := httptest.NewRequest("GET", "/snapshot", nil)
 	rec := httptest.NewRecorder()
-	HTTP(rec, req, srv.URL+"/snapshot")
+	forwardToBridge(rec, req, srv.URL+"/snapshot")
 
 	if rec.Code != 200 {
 		t.Errorf("expected 200, got %d: %s", rec.Code, rec.Body.String())
@@ -48,7 +58,7 @@ func TestHTTP_ForwardsQueryParams(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/screenshot?raw=true", nil)
 	rec := httptest.NewRecorder()
-	HTTP(rec, req, srv.URL+"/screenshot")
+	forwardToBridge(rec, req, srv.URL+"/screenshot?"+req.URL.RawQuery)
 
 	if rec.Code != 200 {
 		t.Errorf("expected 200, got %d", rec.Code)
@@ -64,7 +74,7 @@ func TestHTTP_ForwardsQueryParams(t *testing.T) {
 func TestHTTP_UnreachableReturns502(t *testing.T) {
 	req := httptest.NewRequest("GET", "/snapshot", nil)
 	rec := httptest.NewRecorder()
-	HTTP(rec, req, "http://localhost:1/snapshot")
+	forwardToBridge(rec, req, "http://localhost:1/snapshot")
 
 	if rec.Code != 502 {
 		t.Errorf("expected 502, got %d", rec.Code)
@@ -80,7 +90,7 @@ func TestHTTP_CopiesResponseHeaders(t *testing.T) {
 
 	req := httptest.NewRequest("GET", "/test", nil)
 	rec := httptest.NewRecorder()
-	HTTP(rec, req, srv.URL+"/test")
+	forwardToBridge(rec, req, srv.URL+"/test")
 
 	if rec.Code != 201 {
 		t.Errorf("expected 201, got %d", rec.Code)
@@ -116,7 +126,7 @@ func TestHTTP_StripsSensitiveRequestHeaders(t *testing.T) {
 	req.Header.Set("X-Request-Id", "req-123")
 
 	rec := httptest.NewRecorder()
-	HTTP(rec, req, srv.URL+"/snapshot")
+	forwardToBridge(rec, req, srv.URL+"/snapshot")
 
 	if rec.Code != 200 {
 		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
@@ -126,8 +136,8 @@ func TestHTTP_StripsSensitiveRequestHeaders(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode response: %v", err)
 	}
-	if resp["authorization"] != "Bearer user-token" {
-		t.Fatalf("authorization = %v, want preserved bearer token", resp["authorization"])
+	if resp["authorization"] != "" {
+		t.Fatalf("inbound authorization leaked: %v", resp["authorization"])
 	}
 	for _, field := range []string{"cookie", "xForwardedFor", "xForwardedHost", "xForwardedProto", "forwarded", "xRealIP"} {
 		if got := resp[field]; got != "" {
@@ -147,37 +157,6 @@ func TestHTTP_StripsSensitiveRequestHeaders(t *testing.T) {
 	}
 }
 
-func TestHTTP_UsesSharedClient(t *testing.T) {
-	if DefaultClient == nil {
-		t.Fatal("DefaultClient should not be nil")
-	}
-	if DefaultClient.Timeout != httpx.MaxNavigationHTTPDuration {
-		t.Errorf("timeout = %s, want %s", DefaultClient.Timeout, httpx.MaxNavigationHTTPDuration)
-	}
-}
-
-func TestIsWebSocketUpgrade(t *testing.T) {
-	tests := []struct {
-		name   string
-		header http.Header
-		want   bool
-	}{
-		{"no upgrade", http.Header{}, false},
-		{"websocket", http.Header{"Upgrade": {"websocket"}}, true},
-		{"WebSocket", http.Header{"Upgrade": {"WebSocket"}}, true},
-		{"other", http.Header{"Upgrade": {"h2c"}}, false},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := httptest.NewRequest("GET", "/", nil)
-			r.Header = tt.header
-			if got := isWebSocketUpgrade(r); got != tt.want {
-				t.Errorf("isWebSocketUpgrade() = %v, want %v", got, tt.want)
-			}
-		})
-	}
-}
-
 func TestHTTP_DoesNotDoubleTheOuterChainsResponseHeaders(t *testing.T) {
 	owned := httpx.OuterChainResponseHeaders()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -194,7 +173,7 @@ func TestHTTP_DoesNotDoubleTheOuterChainsResponseHeaders(t *testing.T) {
 		rec.Header().Set(name, "outer-"+name)
 	}
 
-	HTTP(rec, req, srv.URL+"/tabs")
+	forwardToBridge(rec, req, srv.URL+"/tabs")
 
 	if rec.Code != 200 {
 		t.Fatalf("expected 200, got %d", rec.Code)
@@ -233,7 +212,7 @@ func TestHTTP_ForwardsABodyWithItsLength(t *testing.T) {
 	const body = `{"pattern":"api"}`
 
 	req := httptest.NewRequest(http.MethodDelete, "/network/route", strings.NewReader(body))
-	HTTP(httptest.NewRecorder(), req, srv.URL+"/network/route")
+	forwardToBridge(httptest.NewRecorder(), req, srv.URL+"/network/route")
 
 	if got.contentLength != int64(len(body)) || got.body != body || len(got.transferEncoding) != 0 {
 		t.Fatalf("instance received length %d, encoding %v, body %q; want length %d, no chunking, %q", got.contentLength, got.transferEncoding, got.body, len(body), body)
@@ -245,7 +224,7 @@ func TestHTTP_ForwardsAnEmptyBodyUnchunked(t *testing.T) {
 	srv := bodyEchoBridge(t, &got)
 
 	req := httptest.NewRequest(http.MethodPost, "/close", strings.NewReader(""))
-	HTTP(httptest.NewRecorder(), req, srv.URL+"/close")
+	forwardToBridge(httptest.NewRecorder(), req, srv.URL+"/close")
 
 	if got.contentLength != 0 || len(got.transferEncoding) != 0 || got.body != "" {
 		t.Fatalf("instance received length %d, encoding %v, body %q; want an empty unchunked request", got.contentLength, got.transferEncoding, got.body)

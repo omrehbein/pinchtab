@@ -220,7 +220,7 @@ func TestNonStreamRequestSpawnsNoStreamGoroutine(t *testing.T) {
 }
 
 // streamSiteFloor is every production site that opens a long-lived response — the
-// four SSE endpoints, the screencast websocket, and the websocket proxy tunnel.
+// four SSE endpoints and the screencast websocket behind the instance forwarder.
 // Each is served through the front door's AuthMiddlewareWithSessions (directly or
 // via the proxy it fronts), so the stream-aware credential re-check reaches them
 // all. A new site must be added here deliberately, which is where its routing
@@ -231,7 +231,6 @@ var streamSiteFloor = []string{
 	"handlers/network_export_stream.go",
 	"orchestrator/handlers_instances.go",
 	"handlers/screencast.go",
-	"proxy/proxy_ws.go",
 }
 
 // streamSitePlumbing are the ResponseWriter Hijack forwarders: they relay Hijack

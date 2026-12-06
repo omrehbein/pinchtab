@@ -35,7 +35,6 @@ var exemptHeaders = map[string]string{
 	"X-PinchTab-Tab-Created":         "internal/activity/context.go: activity-only identity header, already single-homed",
 	"X-Pinchtab-Failure-Code":        "internal/httpx/httpx.go: failure reason stamped by an instance for the front door and stripped at the public boundary",
 	"X-Pinchtab-Failure-Message":     "internal/httpx/httpx.go: failure reason stamped by an instance for the front door and stripped at the public boundary",
-	"X-Pinchtab-Proxy-Authorization": "internal/proxy/proxy_ws.go: backend credential on the server-only websocket proxy hop",
 	"X-Pinchtab-":                    "internal/handlers/trust.go: the prefix the ingress strip matches, not a header name; a second copy is a header assembled from parts",
 	"x-pinchtab-enabled":             "internal/handlers/openapi.go: OpenAPI vendor extension key, not an HTTP header",
 	"x-pinchtab-security":            "internal/handlers/openapi.go: OpenAPI vendor extension key, not an HTTP header",

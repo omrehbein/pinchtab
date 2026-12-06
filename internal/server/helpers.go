@@ -8,9 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/pinchtab/pinchtab/internal/httpx"
-	"github.com/pinchtab/pinchtab/internal/orchestrator"
-	"github.com/pinchtab/pinchtab/internal/proxy"
 )
 
 // ProbeHealth is the single transport for /health-style readiness probes: it
@@ -84,45 +81,6 @@ func AuthorizationHeaderValue(token string) string {
 func CheckPinchTabRunning(port, token string) bool {
 	probe := ProbeHealthWithToken(fmt.Sprintf("http://localhost:%s/health", port), 500*time.Millisecond, token)
 	return probe.Reachable && probe.StatusCode == 200
-}
-
-// DefaultProxyShorthands is the curated subset of bridge shorthand routes the
-// no-instance/default landing proxy forwards to the first running instance. It
-// is deliberately narrow (not the full shorthand surface); every entry must be a
-// real catalog route, enforced by TestDefaultProxyShorthandsAreCatalogRoutes.
-var DefaultProxyShorthands = []string{
-	"GET /snapshot", "GET /screenshot", "GET /annotate", "GET /text",
-	"POST /navigate", "POST /action", "POST /actions", "POST /evaluate",
-	"POST /tab", "POST /lock", "POST /unlock",
-	"GET /cookies", "POST /cookies", "DELETE /cookies",
-	"GET /download", "POST /upload",
-	"GET /stealth/status", "POST /fingerprint/rotate",
-	"GET /screencast", "GET /screencast/tabs",
-	"POST /find", "POST /macro",
-}
-
-func RegisterDefaultProxyRoutes(mux *http.ServeMux, orch *orchestrator.Orchestrator) {
-	mux.HandleFunc("GET /tabs", func(w http.ResponseWriter, r *http.Request) {
-		target := orch.FirstRunningURL()
-		if target == "" {
-			httpx.JSON(w, 200, map[string]any{"tabs": []any{}})
-			return
-		}
-		proxy.HTTP(w, r, target+"/tabs")
-	})
-
-	for _, ep := range DefaultProxyShorthands {
-		endpoint := ep
-		mux.HandleFunc(endpoint, func(w http.ResponseWriter, r *http.Request) {
-			target := orch.FirstRunningURL()
-			if target == "" {
-				httpx.Error(w, 503, fmt.Errorf("no running instances — launch one from the Profiles tab"))
-				return
-			}
-			path := r.URL.Path
-			proxy.HTTP(w, r, target+path)
-		})
-	}
 }
 
 // RequestShutdown asks the authenticated server to stop without inferring process exit from its port.
