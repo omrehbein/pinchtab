@@ -1,7 +1,7 @@
 # PinchTab simplification: functional evidence (candidate)
 
 ## Identity and configuration
-- Production-source revision: `c3118b92ff2b99981b9809c58c17dceba7d0f167`; later task evidence commits include `642c75ea`, `8c34687d` and `4d65e17a` (the latest recorded tested candidate before F07 fixture changes). The recorded local executable was built during earlier candidate validation and is not a published artifact. Branch `refactor/simplify-instance-forwarding-release`. Local Windows executable SHA-256: `6EF27AE442637B070D697D915B6D1024F519E4FEE72719E52DCE8B89BF5088EC`; its `--version` says `pinchtab dev`, not a release asset. VERSION: `0.15.9`.
+- Production-source revision: `c3118b92ff2b99981b9809c58c17dceba7d0f167`; later task evidence commits culminate in `eef4b036` (F07/F08 controlled source-built acceptance); this revision does not alter the production Go source. The recorded local executable was built during earlier candidate validation and is not a published artifact. Branch `refactor/simplify-instance-forwarding-release`. Local Windows executable SHA-256: `6EF27AE442637B070D697D915B6D1024F519E4FEE72719E52DCE8B89BF5088EC`; its `--version` says `pinchtab dev`, not a release asset. VERSION: `0.15.9`.
 - Dates: 2026-12-05 Etc/GMT+3. Suite timestamps below are UTC. Standard `PINCHTAB_CONFIG=tests/e2e/config/pinchtab.json`, SHA-256 `D4B217C77B8DCB128528EA35EA18722959DDC6DB485089040CD0CE59223E64F1`, `GOPROXY=off`, `GOTOOLCHAIN=local` were recorded for earlier local source validation; later Docker runs use the runner configuration. Synthetic Docker fixtures; no human profiles.
 - Expected: preserve HTTP, WebSocket, browser, activity, auth, session and MCP behavior while consolidating forwarding in the standard reverse proxy.
 
