@@ -2,6 +2,8 @@
 
 This is the canonical contributor and development guide for PinchTab.
 
+Functional test Runs follow the [shared configuration contract](../../tests/e2e/CONFIGURATION.md) and [scenario template](../../tests/e2e/TEST_TEMPLATE.md). Ordinary E2E Runs use the standard config unchanged; exceptional platform/lifecycle scenarios require a dedicated named Run and explicit config.
+
 ## System Requirements
 
 ### Minimum Requirements

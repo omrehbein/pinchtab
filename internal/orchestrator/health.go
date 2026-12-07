@@ -167,7 +167,7 @@ func (o *Orchestrator) applyStartupOutcome(inst *InstanceInternal, p startupProb
 	o.syncInstanceToManager(&inst.Instance)
 	instCopy := inst.Instance
 	o.mu.Unlock()
-	if eventType != "" {
+	if eventType != "" && !errors.Is(p.waitErr, ErrOwnedCohortUnreaped) {
 		o.emitEvent(eventType, &instCopy)
 	}
 }
@@ -178,12 +178,17 @@ func (o *Orchestrator) finalizeInstanceExit(inst *InstanceInternal, p startupPro
 		// for a process that never exits is forever. Shutdown waits on the
 		// monitors, so a bare receive here makes shutdown unbounded. Stop has
 		// already signalled the process by the time shutdownCh closes; the state
-		// transition below still runs.
+		// transition below runs only after Wait confirms cohort cleanup.
 		select {
-		case exitErr := <-p.waitCh:
-			_ = exitErr
+		case p.waitErr = <-p.waitCh:
 		case <-o.shutdownCh:
+			// No replacement is possible while the orchestrator shuts down.
+			return
 		}
+	}
+	if errors.Is(p.waitErr, ErrOwnedCohortUnreaped) {
+		slog.Error("managed browser cohort could not be reaped; restart suppressed", "id", inst.ID, "err", p.waitErr)
+		return
 	}
 	o.mu.Lock()
 	wasStopped := false
@@ -194,7 +199,7 @@ func (o *Orchestrator) finalizeInstanceExit(inst *InstanceInternal, p startupPro
 	}
 	instCopy := inst.Instance
 	o.mu.Unlock()
-	if wasStopped {
+	if wasStopped && !errors.Is(p.waitErr, ErrOwnedCohortUnreaped) {
 		o.emitEvent("instance.stopped", &instCopy)
 	}
 	slog.Info("instance exited", "id", inst.ID)

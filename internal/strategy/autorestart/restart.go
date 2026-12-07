@@ -210,7 +210,11 @@ func (s *Strategy) restartInstanceFor(crashedID string) {
 	// profile slot and allocated port before we attempt a new launch.
 	if oldID != "" {
 		if err := s.orch.StopForRestart(oldID); err != nil {
-			slog.Debug(s.logPrefix("stop old instance (may already be gone)"), "id", oldID, "err", err)
+			slog.Error(s.logPrefix("restart blocked: predecessor not confirmed stopped"), "id", oldID, "err", err)
+			s.mu.Lock()
+			s.restarting = false
+			s.mu.Unlock()
+			return
 		}
 	}
 
@@ -259,14 +263,27 @@ func (s *Strategy) stabilityLoop() {
 			return
 		case <-ticker.C:
 			s.mu.Lock()
-			if s.restartCount > 0 && !s.lastStart.IsZero() && time.Since(s.lastStart) > s.config.StableAfter {
-				slog.Info(s.logPrefix("instance stable, resetting restart counter"),
-					"id", s.instanceID,
-					"stableFor", time.Since(s.lastStart).Round(time.Second),
-				)
-				s.restartCount = 0
-			}
+			id, started := s.instanceID, s.lastStart
+			candidate := s.restartCount > 0 && id != "" && !s.restarting && !s.stopped && !s.deliberate &&
+				!started.IsZero() && s.lastCrash.Before(started) && time.Since(started) > s.config.StableAfter
 			s.mu.Unlock()
+			if !candidate || s.orch == nil {
+				continue
+			}
+
+			s.orch.WithRunningInstance(id, func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if s.instanceID == id && s.lastStart.Equal(started) && s.restartCount > 0 &&
+					!s.restarting && !s.stopped && !s.deliberate && s.lastCrash.Before(started) &&
+					time.Since(started) > s.config.StableAfter {
+					slog.Info(s.logPrefix("instance stable, resetting restart counter"),
+						"id", id,
+						"stableFor", time.Since(started).Round(time.Second),
+					)
+					s.restartCount = 0
+				}
+			})
 		}
 	}
 }

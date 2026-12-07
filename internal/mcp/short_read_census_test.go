@@ -43,10 +43,9 @@ var cappedReads = map[string]string{
 	"internal/orchestrator/tab_extract.go::peekBodyStringField":   refusesOverTheCap,
 	"internal/bridge/runtime/cdp_url.go::readCDPVersionBody":      refusesOverTheCap,
 	"internal/activity/context.go::EnrichRouteActivity":           peeksWithoutTaking,
-	// Permanent: isSmallJSON gates the read on Content-Length >= 0 && <= 64 KB
-	// against the same 64 KB cap, so the limit is unreachable. That is a property
-	// of the input, not a promise about future behaviour.
-	"internal/proxy/proxy.go::Forward": unreachableCap,
+	// Permanent: isSmallInstanceJSON permits only known Content-Length <= 64 KB;
+	// the read is bounded to that declared length. The input guard makes the cap unreachable.
+	"internal/proxy/instance_forwarder.go::ForwardToInstance": unreachableCap,
 	// Loud but misattributed, and left as it is: a truncated config PUT does not
 	// parse, so it answers 400 rather than writing a partial config. The only cost
 	// is that bad_config_json blames the client for a truncation PinchTab performed.

@@ -249,6 +249,65 @@
         "smoke"
       ]
     },
+    "cli/mcp-actions-extended.sh": {
+      "tags": ["mcp-actions", "mcp", "actions"]
+    },
+    "cli/simplification-mcp-contract-extended.sh": {
+      "services": ["pinchtab", "fixtures"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["simplification-mcp-contract", "mcp"]
+    },
+    "cli/simplification-config-compat-extended.sh": {
+      "tags": ["simplification-config-compat", "config"]
+    },
+    "cli/simplification-config-persistence-extended.sh": {
+      "tags": ["simplification-config-persistence", "config"]
+    },
+    "cli/simplification-product-surface-extended.sh": {
+      "services": ["pinchtab", "fixtures"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["simplification-product-surface", "product"]
+    },
+    "infra/simplification-log-correlation-extended.sh": {
+      "services": ["pinchtab", "pinchtab-bridge", "fixtures"],
+      "ready": ["E2E_SERVER", "E2E_BRIDGE_URL|60|E2E_BRIDGE_TOKEN"],
+      "tags": ["simplification-log-correlation", "proxy", "request-id"]
+    },
+    "infra/simplification-websocket-fidelity-extended.sh": {
+      "services": ["pinchtab", "pinchtab-full", "fixtures", "wsprobe"],
+      "ready": ["E2E_SERVER", "E2E_FULL_SERVER"],
+      "tags": ["simplification-websocket-fidelity", "websocket", "proxy"]
+    },
+    "infra/simplification-distinct-tokens-extended.sh": {
+      "services": ["pinchtab", "fixtures", "proxy-redirect-backend"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["simplification-distinct-tokens", "proxy", "auth"]
+    },
+    "infra/proxy-redirect-policy-extended.sh": {
+      "services": ["pinchtab", "fixtures", "proxy-redirect-backend"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["proxy-redirect-policy", "proxy", "redirect"]
+    },
+    "infra/proxy-stream-budget-extended.sh": {
+      "services": ["pinchtab", "fixtures"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["proxy-stream-budget", "stream", "proxy"]
+    },
+    "infra/proxy-finite-budget-extended.sh": {
+      "services": ["pinchtab", "fixtures", "proxy-redirect-backend"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["proxy-finite-budget", "timeout", "proxy"]
+    },
+    "infra/proxy-client-cancel-extended.sh": {
+      "services": ["pinchtab", "fixtures", "proxy-redirect-backend"],
+      "ready": ["E2E_SERVER"],
+      "tags": ["proxy-client-cancel", "cancellation", "proxy"]
+    },
+    "infra/proxy-websocket-budget-extended.sh": {
+      "services": ["pinchtab", "pinchtab-full", "fixtures"],
+      "ready": ["E2E_SERVER", "E2E_FULL_SERVER"],
+      "tags": ["proxy-websocket-budget", "stream", "proxy", "screencast"]
+    },
     "infra/auth-extended.sh": {
       "services": [
         "pinchtab",
@@ -367,11 +426,13 @@
     "infra/orchestrator-extended.sh": {
       "services": [
         "pinchtab",
+        "pinchtab-simple",
         "pinchtab-bridge",
         "fixtures"
       ],
       "ready": [
         "E2E_SERVER",
+        "E2E_SIMPLE_SERVER",
         "E2E_BRIDGE_URL|60|E2E_BRIDGE_TOKEN"
       ],
       "tags": [

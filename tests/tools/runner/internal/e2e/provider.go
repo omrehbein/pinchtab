@@ -48,6 +48,11 @@ var pinchtabServiceTable = []struct {
 		},
 	},
 	{
+		name:       "pinchtab-simple",
+		configName: "pinchtab-simple.json",
+		subcommand: "server",
+	},
+	{
 		name:       "pinchtab-secure",
 		configName: "pinchtab-secure.json",
 		subcommand: "server",

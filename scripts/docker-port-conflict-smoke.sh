@@ -80,7 +80,7 @@ HTTP_CODE="$(docker exec "$NAME" sh -c \
     -d '{\"port\":\"9868\"}' \
     http://127.0.0.1:9867/instances/start" | tr -d '\r')"
 RESPONSE_BODY="$(mktemp)"
-docker cp "$NAME":/tmp/conflict_response "$RESPONSE_BODY" 2>/dev/null || true
+docker exec "$NAME" cat /tmp/conflict_response > "$RESPONSE_BODY"
 
 if [ "$HTTP_CODE" != "409" ]; then
   FAILED=1

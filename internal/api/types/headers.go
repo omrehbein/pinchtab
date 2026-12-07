@@ -7,6 +7,7 @@ package types
 // X-PinchTab-* headers from public clients; these are the response headers
 // (Vocab, Tab-Id) and the source tag the trusted hops set.
 const (
+	HeaderPrefix = "X-Pinchtab-"
 	HeaderVocab  = "X-PinchTab-Vocab"
 	HeaderTabID  = "X-PinchTab-Tab-Id"
 	HeaderSource = "X-PinchTab-Source"

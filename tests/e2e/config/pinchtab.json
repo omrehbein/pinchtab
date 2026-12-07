@@ -60,7 +60,10 @@
         "127.0.0.1",
         "localhost",
         "::1",
-        "pinchtab-bridge"
+        "pinchtab-bridge",
+        "wsprobe",
+        "proxy-redirect-backend",
+        "proxy-fidelity-backend"
       ],
       "allowSchemes": [
         "ws",

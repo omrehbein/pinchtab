@@ -98,7 +98,7 @@ func TestOuterChainResponseHeadersCannotBeMutatedByCallers(t *testing.T) {
 	}
 }
 
-// This reached three copy sites at once because each grew its own copy loop. The rule is
+// Generic proxy hops now use httputil.ReverseProxy and one manual tab hop remains. The rule is
 // therefore about the SHAPE: a response header added under a key the code does not name is
 // by construction republishing somebody else's header set, which is what makes the outer
 // chain's headers multi-valued. A literal key — Vary: Origin — is a deliberate append and
@@ -137,8 +137,8 @@ func TestNoProxyHopAddsResponseHeadersUnderAKeyItDoesNotName(t *testing.T) {
 		})
 	}
 
-	if helperCalls < 3 {
-		t.Fatalf("found %d call(s) to CopyProxiedResponseHeaders in the whole module, want at least the known proxy hops; the helper has been inlined again, or this census has stopped seeing the module", helperCalls)
+	if helperCalls < 1 {
+		t.Fatalf("found %d call(s) to CopyProxiedResponseHeaders in the whole module, want the remaining tab hop; the helper has been inlined again, or this census has stopped seeing the module", helperCalls)
 	}
 }
 

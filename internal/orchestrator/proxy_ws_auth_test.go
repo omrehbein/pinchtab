@@ -7,12 +7,9 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 )
 
-// The WebSocket header filter in internal/proxy promotes
-// X-Pinchtab-Proxy-Authorization into Authorization on the orchestrator →
-// instance connection. It is an internal channel, so a value arriving from the
-// client must never survive — including when the orchestrator has no token of
-// its own to overwrite it with. The /screencast path clears it unconditionally
-// before setting; applyInstanceAuth must do the same.
+// The legacy WebSocket proxy credential must never survive, including when
+// no instance token is configured. The forwarder now authenticates with
+// Authorization directly through the trusted overlay.
 func TestApplyInstanceAuthDropsClientSuppliedWSAuthorization(t *testing.T) {
 	const header = "X-Pinchtab-Proxy-Authorization"
 
@@ -40,8 +37,11 @@ func TestApplyInstanceAuthDropsClientSuppliedWSAuthorization(t *testing.T) {
 
 			o.applyInstanceAuth(req, inst)
 
-			if got := req.Header.Get(header); got != tt.want {
-				t.Errorf("%s = %q, want %q", header, got, tt.want)
+			if got := req.Header.Get(header); got != "" {
+				t.Errorf("%s = %q, want empty", header, got)
+			}
+			if got := req.Header.Get("Authorization"); got != tt.want {
+				t.Errorf("Authorization = %q, want %q", got, tt.want)
 			}
 		})
 	}

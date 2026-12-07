@@ -1,5 +1,7 @@
 # E2E Test Suite
 
+Functional test Runs must use the [standard configuration contract](CONFIGURATION.md) and [test template](TEST_TEMPLATE.md). Ordinary E2E Runs use the same [default configuration](config/pinchtab.json); atypical scenarios require a named Run paired with an explicit scenario configuration before execution.
+
 End-to-end tests for PinchTab that exercise the full stack including browser automation.
 
 ## Quick Start

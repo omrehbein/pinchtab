@@ -81,7 +81,7 @@ func (o *Orchestrator) proxyResolvedTab(w http.ResponseWriter, r *http.Request, 
 		httpx.Error(w, 502, buildErr)
 		return
 	}
-	o.proxyToURL(w, r, targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }
 
 func (o *Orchestrator) proxyToInstance(w http.ResponseWriter, r *http.Request) {
@@ -118,36 +118,66 @@ func (o *Orchestrator) proxyToInstance(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 502, err)
 		return
 	}
-	o.proxyToURL(w, r, targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }
 
 func (o *Orchestrator) proxyToURL(w http.ResponseWriter, r *http.Request, targetURL *url.URL) {
-	// Resolve the target instance once; RewriteRequest/OnResponseHeaders always
-	// act on targetURL, so they reuse this instead of re-scanning o.instances.
-	targetInst := o.proxyTargetInstance(targetURL)
-	iproxy.Forward(w, r, targetURL, iproxy.Options{
-		Client: o.client,
+	o.proxyToSelectedInstance(w, r, targetURL, "")
+}
+
+func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Request, targetURL *url.URL, instanceID string) {
+	// Copy the selected registration under the same lock used by reattach, so a
+	// concurrent URL/token update cannot send the new credential to the old URL.
+	var targetInst *InstanceInternal
+	if instanceID != "" {
+		o.mu.RLock()
+		if inst := o.instances[instanceID]; inst != nil {
+			snapshot := *inst
+			targetInst = &snapshot
+		}
+		o.mu.RUnlock()
+		if targetInst == nil {
+			httpx.Error(w, http.StatusNotFound, fmt.Errorf("instance %q not found", instanceID))
+			return
+		}
+		baseURL, err := o.parseHTTPInstanceURL(targetInst.URL, targetInst.Port)
+		if err != nil || !sameOrigin(baseURL, targetURL) {
+			httpx.Error(w, http.StatusBadGateway, fmt.Errorf("target does not match selected instance %q", instanceID))
+			return
+		}
+	} else {
+		targetInst = o.proxyTargetInstance(targetURL)
+		if targetInst == nil {
+			httpx.Error(w, http.StatusBadGateway, fmt.Errorf("target has no unique registered instance"))
+			return
+		}
+	}
+	headers := make(http.Header)
+	trusted := r.Clone(r.Context())
+	trusted.Header = headers
+	activity.PropagateHeaders(r.Context(), trusted)
+	if targetInst != nil {
+		headers.Set(activity.HeaderPTInstance, targetInst.ID)
+		if targetInst.ProfileID != "" {
+			headers.Set(activity.HeaderPTProfileID, targetInst.ProfileID)
+		}
+		if targetInst.ProfileName != "" {
+			headers.Set(activity.HeaderPTProfile, targetInst.ProfileName)
+		}
+		o.applyInstanceAuth(trusted, targetInst)
+	}
+	iproxy.ForwardToInstance(w, r, targetURL, iproxy.InstanceForwardOptions{
+		Transport:      o.client.Transport,
+		RequestHeaders: headers,
 		AllowedURL: func(u *url.URL) bool {
-			// Redirect targets are validated per-hop (instance/SSRF gate). A
-			// same-origin u maps to the already-resolved instance; only
-			// different-origin redirects need a fresh scan.
-			if sameOrigin(u, targetURL) {
-				return targetInst != nil
+			o.mu.RLock()
+			defer o.mu.RUnlock()
+			current := o.instances[targetInst.ID]
+			if current == nil || current.authToken != targetInst.authToken {
+				return false
 			}
-			return o.proxyTargetInstance(u) != nil
-		},
-		RewriteRequest: func(req *http.Request) {
-			activity.PropagateHeaders(r.Context(), req)
-			if targetInst != nil {
-				req.Header.Set(activity.HeaderPTInstance, targetInst.ID)
-				if targetInst.ProfileID != "" {
-					req.Header.Set(activity.HeaderPTProfileID, targetInst.ProfileID)
-				}
-				if targetInst.ProfileName != "" {
-					req.Header.Set(activity.HeaderPTProfile, targetInst.ProfileName)
-				}
-				o.applyInstanceAuth(req, targetInst)
-			}
+			baseURL, err := o.parseHTTPInstanceURL(current.URL, current.Port)
+			return err == nil && sameOrigin(baseURL, u) && sameOrigin(targetURL, u)
 		},
 		OnResponseHeaders: func(origReq *http.Request, resp *http.Response) {
 			var targetInstanceID string
@@ -156,7 +186,7 @@ func (o *Orchestrator) proxyToURL(w http.ResponseWriter, r *http.Request, target
 			}
 			o.handleProxyResponseHeaders(origReq, resp, targetInstanceID)
 		},
-		OnResponse: enrichActivityFromResponse,
+		OnResponseBody: enrichActivityFromResponse,
 	})
 }
 
@@ -220,19 +250,7 @@ func (o *Orchestrator) handleProxyScreencast(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	req := r.Clone(r.Context())
-	req.Header = r.Header.Clone()
-	activity.PropagateHeaders(r.Context(), req)
-	req.Header.Del("Authorization")
-	req.Header.Del("Cookie")
-	iproxy.SetProxyWSBackendAuthorization(req.Header, "")
-	if token := inst.authToken; token != "" {
-		iproxy.SetProxyWSBackendAuthorization(req.Header, "Bearer "+token)
-	} else if token := o.cfgToken(); token != "" {
-		iproxy.SetProxyWSBackendAuthorization(req.Header, "Bearer "+token)
-	}
-
-	iproxy.ProxyWebSocket(w, req, targetURL.String())
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }
 
 func (o *Orchestrator) buildInstancePathURL(rawURL, port, path, rawQuery string) (*url.URL, error) {
@@ -294,16 +312,19 @@ func (o *Orchestrator) proxyTargetInstance(targetURL *url.URL) *InstanceInternal
 	}
 	o.mu.RLock()
 	defer o.mu.RUnlock()
+	var selected *InstanceInternal
 	for _, inst := range o.instances {
 		baseURL, err := o.parseHTTPInstanceURL(inst.URL, inst.Port)
-		if err != nil {
+		if err != nil || !sameOrigin(baseURL, targetURL) {
 			continue
 		}
-		if sameOrigin(baseURL, targetURL) {
-			return inst
+		if selected != nil {
+			return nil // A URL alone cannot select one of two credential domains.
 		}
+		snapshot := *inst
+		selected = &snapshot
 	}
-	return nil
+	return selected
 }
 
 func sameOrigin(a, b *url.URL) bool {
@@ -317,19 +338,16 @@ func (o *Orchestrator) applyInstanceAuth(req *http.Request, inst *InstanceIntern
 	if req == nil || inst == nil {
 		return
 	}
-	// Clear before setting: the WebSocket header filter promotes
-	// X-Pinchtab-Proxy-Authorization into Authorization on the connection to the
-	// instance, so a client-supplied value must not survive when we have no
-	// token of our own to overwrite it with.
-	iproxy.SetProxyWSBackendAuthorization(req.Header, "")
+	// Never preserve a caller-provided WebSocket proxy credential.
+	req.Header.Del("X-Pinchtab-Proxy-Authorization")
+	// The forwarder strips inbound credentials before applying this trusted token.
 	token := inst.authToken
-	if token == "" {
+	if token == "" && !inst.Attached {
 		token = o.cfgToken()
 	}
 	if token != "" {
 		bearer := "Bearer " + token
 		req.Header.Set("Authorization", bearer)
-		iproxy.SetProxyWSBackendAuthorization(req.Header, bearer)
 	}
 	// Mark spawned-child hops as trusted-internal-proxy so the instance
 	// honors X-PinchTab-* identity headers we propagate. Attached external
@@ -341,7 +359,7 @@ func (o *Orchestrator) applyInstanceAuth(req *http.Request, inst *InstanceIntern
 }
 
 func (o *Orchestrator) hopIsTrusted(inst *InstanceInternal) bool {
-	return inst.authToken == "" && o.internalToken != ""
+	return !inst.Attached && inst.authToken == "" && o.internalToken != ""
 }
 
 // ResolveTabInstance returns the localhost port of the instance that owns tabID, so the

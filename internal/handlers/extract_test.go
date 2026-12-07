@@ -242,10 +242,10 @@ func TestExtractedStringsWalksNestedData(t *testing.T) {
 
 func TestExtractFallsUnderTheBrowseGrant(t *testing.T) {
 	for _, path := range []string{"/extract", "/tabs/tab1/extract"} {
-		if sessionRequestAllowed(requestFor(http.MethodPost, path), &session.Session{Grants: []string{session.GrantClipboard}}) {
+		if _, refused := sessionRequestRefusal(requestFor(http.MethodPost, path), &session.Session{Grants: []string{session.GrantClipboard}}); !refused {
 			t.Errorf("a session without browse reached POST %s", path)
 		}
-		if !sessionRequestAllowed(requestFor(http.MethodPost, path), &session.Session{Grants: []string{session.GrantBrowse}}) {
+		if _, refused := sessionRequestRefusal(requestFor(http.MethodPost, path), &session.Session{Grants: []string{session.GrantBrowse}}); refused {
 			t.Errorf("a browse session was refused on POST %s", path)
 		}
 	}

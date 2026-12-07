@@ -25,18 +25,19 @@ type InstanceEvent struct {
 type EventHandler func(InstanceEvent)
 
 type Orchestrator struct {
-	instances     map[string]*InstanceInternal
-	crashes       map[string]bridge.CrashSummary
-	refreshMu     sync.Mutex
-	refreshDone   chan struct{}
-	baseDir       string
-	binary        string
-	profiles      *profiles.ProfileManager
-	runner        HostRunner
-	mu            sync.RWMutex
-	client        *http.Client
-	internalToken string
-	bindings      *Bindings
+	instances         map[string]*InstanceInternal
+	launchingProfiles map[string]struct{}
+	crashes           map[string]bridge.CrashSummary
+	refreshMu         sync.Mutex
+	refreshDone       chan struct{}
+	baseDir           string
+	binary            string
+	profiles          *profiles.ProfileManager
+	runner            HostRunner
+	mu                sync.RWMutex
+	client            *http.Client
+	internalToken     string
+	bindings          *Bindings
 	// detachedStops tracks async failed-attempt teardowns so tests (and
 	// shutdown paths) can wait for them instead of leaking goroutines that
 	// race with stubbed package vars.
@@ -123,10 +124,11 @@ type InstanceInternal struct {
 	URL   string
 	Error string
 
-	authToken string
-	cdpPort   int
-	cmd       Cmd
-	logBuf    *ringBuffer
+	authToken     string
+	cdpPort       int
+	cmd           Cmd
+	pendingAttach bool
+	logBuf        *ringBuffer
 
 	requestedSecurityPolicy *bridge.SecurityPolicy
 

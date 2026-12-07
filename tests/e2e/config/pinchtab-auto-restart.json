@@ -1,0 +1,89 @@
+{
+  "configVersion": "0.8.0",
+  "server": {
+    "bind": "127.0.0.1",
+    "port": "19871",
+    "token": "e2e-token",
+    "stateDir": "../../../.tools/acceptance-autorestart-20261207/state"
+  },
+  "browser": {
+    "binary": "C:/Program Files/Google/Chrome/Application/chrome.exe",
+    "extensionPaths": [
+      "../fixtures/test-extension"
+    ]
+  },
+  "instanceDefaults": {
+    "maxTabs": 10,
+    "stealthLevel": "light",
+    "mode": "headless",
+    "noRestore": false
+  },
+  "multiInstance": {
+    "strategy": "simple-autorestart",
+    "allocationPolicy": "fcfs",
+    "restart": {
+      "maxRestarts": 5,
+      "initBackoffSec": 30,
+      "maxBackoffSec": 30,
+      "stableAfterSec": 300
+    }
+  },
+  "timeouts": {
+    "waitNavMs": 100
+  },
+  "scheduler": {
+    "enabled": true,
+    "strategy": "fair-fifo",
+    "maxQueueSize": 5,
+    "maxPerAgent": 3,
+    "maxInflight": 2,
+    "workerCount": 2,
+    "resultTTLSec": 120
+  },
+  "security": {
+    "allowEvaluate": true,
+    "allowDownload": true,
+    "allowScreencast": true,
+    "allowCookies": true,
+    "allowUpload": true,
+    "allowClipboard": true,
+    "allowStateExport": true,
+    "allowMemory": true,
+    "allowMacro": true,
+    "allowedDomains": [
+      "localhost",
+      "127.0.0.1",
+      "::1"
+    ],
+    "downloadAllowedDomains": [
+      "localhost",
+      "127.0.0.1",
+      "::1"
+    ],
+    "attach": {
+      "enabled": true,
+      "allowHosts": [
+        "localhost",
+        "127.0.0.1",
+        "::1"
+      ],
+      "allowSchemes": [
+        "ws",
+        "wss",
+        "http",
+        "https"
+      ]
+    },
+    "idpi": {
+      "enabled": true,
+      "strictMode": false,
+      "scanContent": true,
+      "wrapContent": false,
+      "shieldThreshold": 30
+    }
+  },
+  "profiles": {
+    "baseDir": "../../../.tools/acceptance-autorestart-20261207/state/profiles",
+    "defaultProfile": "acceptance-a"
+  }
+}

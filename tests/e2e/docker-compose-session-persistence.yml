@@ -1,0 +1,50 @@
+# F15 only: use a unique -p project; never combine with the shared Compose stack.
+# No host port mapping: internal 9999 is scoped to this isolated network.
+# The parent starts pinchtab-f15 with -p <unique>, inspects identity and PID,
+# then starts runner-api with E2E_F15_PROJECT, E2E_F15_CONTAINER_ID and
+# E2E_F15_INITIAL_PID. Only the parent restarts pinchtab-f15; the runner
+# remains running, holding its in-memory token across both restarts.
+services:
+  pinchtab-f15:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    environment:
+      PINCHTAB_CONFIG: /data/e2e-config/pinchtab.json
+    volumes:
+      - ./config/pinchtab-session-persistence.json:/fixture-config/pinchtab.json:ro
+      - ./fixtures/test-extension:/extensions/test-extension:ro
+      - f15-state:/data
+      - f15-coordination:/coord
+    command: ["/bin/sh", "-lc", "mkdir -p /data/e2e-config && cp /fixture-config/pinchtab.json /data/e2e-config/pinchtab.json && exec /usr/local/bin/docker-entrypoint.sh pinchtab server --log-level debug --verbose"]
+    shm_size: '2gb'
+    healthcheck:
+      test: ["CMD-SHELL", "wget --header='Authorization: Bearer e2e-token' -q -O /dev/null http://localhost:9999/health"]
+      interval: 1s
+      timeout: 10s
+      retries: 30
+      start_period: 5s
+
+  runner-api:
+    build:
+      context: ./runner-api
+    depends_on:
+      pinchtab-f15:
+        condition: service_healthy
+    environment:
+      E2E_SERVER: http://pinchtab-f15:9999
+      E2E_SERVER_TOKEN: e2e-token
+      # Empty on initial build/up, supplied by parent to the later runner launch.
+      E2E_F15_PROJECT: ${E2E_F15_PROJECT:-}
+      # Empty only during the initial service build/up, before identity exists.
+      # Scenario refuses missing values when runner-api is launched.
+      E2E_F15_CONTAINER_ID: ${E2E_F15_CONTAINER_ID:-}
+      E2E_F15_INITIAL_PID: ${E2E_F15_INITIAL_PID:-}
+    volumes:
+      - ./:/e2e:ro
+      - f15-state:/data:ro
+      - f15-coordination:/coord
+
+volumes:
+  f15-state:
+  f15-coordination:

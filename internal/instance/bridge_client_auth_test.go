@@ -67,16 +67,7 @@ func TestFetchTabsWithoutAnAuthorizerStillWorks(t *testing.T) {
 // call that happened to be reported. A unit test cannot say that about a method
 // nobody calls yet, so the rule is pinned over the source: each bc.client.Do goes
 // through bc.authorized.
-//
-// The two proxy methods are excluded with their reason rather than silently: they
-// forward a caller's request instead of building one, and each already has its own
-// header rule — ProxyToTab copies the caller's Authorization, ProxyWithTabID
-// deliberately forwards the request id and nothing else.
 func TestEveryRequestThisClientBuildsIsAuthorized(t *testing.T) {
-	exempt := map[string]string{
-		"proxyReq": "forwards a caller's request, which carries its own header rule",
-	}
-
 	source, err := os.ReadFile("bridge_client.go")
 	if err != nil {
 		t.Fatalf("read the source this rule is about: %v", err)
@@ -89,33 +80,17 @@ func TestEveryRequestThisClientBuildsIsAuthorized(t *testing.T) {
 			continue
 		}
 		dispatches++
-		switch {
-		case strings.Contains(trimmed, "bc.authorized("):
+		if strings.Contains(trimmed, "bc.authorized(") {
 			authorized++
-		case exemptedDispatch(trimmed, exempt):
-		default:
+		} else {
 			t.Errorf("%s dispatches without bc.authorized(); a request this client builds must carry the instance credential", trimmed)
 		}
 	}
 
-	if dispatches < len(exempt)+1 {
-		t.Fatalf("found %d dispatch site(s) against %d exemption(s); the scan matched almost nothing and would pass vacuously", dispatches, len(exempt))
+	if dispatches == 0 {
+		t.Fatal("found no dispatch sites; the scan would pass vacuously")
 	}
 	if authorized == 0 {
 		t.Error("no dispatch site is authorized, so this rule is guarding nothing")
 	}
-	for name, reason := range exempt {
-		if !strings.Contains(string(source), "bc.client.Do("+name+")") {
-			t.Errorf("%s is exempt (%s) but no longer dispatches, so the exemption is stale", name, reason)
-		}
-	}
-}
-
-func exemptedDispatch(line string, exempt map[string]string) bool {
-	for name := range exempt {
-		if strings.Contains(line, "bc.client.Do("+name+")") {
-			return true
-		}
-	}
-	return false
 }

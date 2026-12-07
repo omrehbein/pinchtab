@@ -247,7 +247,7 @@ func proxiedRun(t *testing.T, status int, code, message string) recordedRun {
 		t.Fatal(err)
 	}
 	chain := LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		proxy.Forward(w, r, target, proxy.Options{})
+		proxy.ForwardToInstance(w, r, target, proxy.InstanceForwardOptions{})
 	}))
 
 	req := httptest.NewRequest(http.MethodPost, "/tabs/tab1/actions", strings.NewReader(`{}`))

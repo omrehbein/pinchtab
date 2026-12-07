@@ -32,13 +32,11 @@ func forwardThroughFrontDoor(t *testing.T, upstream *httptest.Server, internalTo
 
 	rec := httptest.NewRecorder()
 	front := handlers.LoggingMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		Forward(w, r, targetURL, Options{
-			RewriteRequest: func(req *http.Request) {
-				if internalToken != "" {
-					req.Header.Set(handlers.InternalTokenHeader, internalToken)
-				}
-			},
-		})
+		headers := make(http.Header)
+		if internalToken != "" {
+			headers.Set(handlers.InternalTokenHeader, internalToken)
+		}
+		ForwardToInstance(w, r, targetURL, InstanceForwardOptions{RequestHeaders: headers})
 	}))
 	outer := &httpx.StatusWriter{ResponseWriter: rec, Code: 200}
 	front.ServeHTTP(outer, httptest.NewRequest("POST", "/tabs/tab1/action", nil))
