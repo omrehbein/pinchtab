@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -23,8 +24,12 @@ import (
 // bridge in place (upsert). Non-bridge duplicates still return an error.
 func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance, authToken string) (*bridge.Instance, bool, error) {
 	o.mu.Lock()
+	if _, launching := o.launchingProfiles[name]; launching {
+		o.mu.Unlock()
+		return nil, false, fmt.Errorf("profile %q already has a launch in progress", name)
+	}
 	for _, existing := range o.instances {
-		if existing.ProfileName == name && instanceIsActive(existing) {
+		if existing.ProfileName == name && (instanceIsActive(existing) || existing.cmd != nil) {
 			if existing.Attached && inst.AttachType == "bridge" && existing.AttachType == "bridge" {
 				if existing.authToken != "" && subtle.ConstantTimeCompare([]byte(existing.authToken), []byte(authToken)) != 1 {
 					o.mu.Unlock()
@@ -112,8 +117,12 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 	instanceID := o.idMgr.InstanceID(profileID, name)
 
 	o.mu.Lock()
+	if _, launching := o.launchingProfiles[name]; launching {
+		o.mu.Unlock()
+		return nil, fmt.Errorf("profile %q already has a launch in progress", name)
+	}
 	for _, existing := range o.instances {
-		if existing.ProfileName == name && instanceIsActive(existing) {
+		if existing.ProfileName == name && (instanceIsActive(existing) || existing.cmd != nil) {
 			o.mu.Unlock()
 			return nil, fmt.Errorf("instance with name %q already exists", name)
 		}
@@ -122,7 +131,8 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 	// a concurrent same-name attach would otherwise pass the scan above too
 	// and start a second child process against the same external browser.
 	// instanceIsActive treats cmd-less "starting" records as active.
-	o.instances[instanceID] = &InstanceInternal{
+	pending := &InstanceInternal{
+		pendingAttach: true,
 		Instance: bridge.Instance{
 			ID:          instanceID,
 			ProfileID:   profileID,
@@ -131,12 +141,15 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 			Attached:    true,
 		},
 	}
+	o.instances[instanceID] = pending
 	o.mu.Unlock()
 	reserved := true
 	defer func() {
 		if reserved {
 			o.mu.Lock()
-			delete(o.instances, instanceID)
+			if o.instances[instanceID] == pending && pending.cmd == nil {
+				delete(o.instances, instanceID)
+			}
 			o.mu.Unlock()
 		}
 	}()
@@ -176,6 +189,20 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 	)
 	cmd, err := o.runner.Run(context.Background(), o.binary, args, env, logBuf, logBuf)
 	if err != nil {
+		if cmd != nil && errors.Is(err, ErrOwnedCohortUnreaped) {
+			// The bridge child exited, but the owned job remains. Preserve the
+			// reservation and command until Stop verifies the cohort is gone.
+			o.mu.Lock()
+			pending.Port = portStr
+			pending.Status = "error"
+			pending.Error = err.Error()
+			pending.AttachType = "cdp-bridge"
+			pending.cmd = cmd
+			pending.pendingAttach = false
+			o.mu.Unlock()
+			reserved = false
+			released = true
+		}
 		return nil, fmt.Errorf("failed to start CDP attach bridge: %w", err)
 	}
 
@@ -205,6 +232,7 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 
 	o.mu.Lock()
 	o.instances[instanceID] = internal
+	pending.pendingAttach = false
 	o.mu.Unlock()
 	reserved = false
 	released = true

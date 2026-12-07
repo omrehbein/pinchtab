@@ -65,6 +65,15 @@ services:
       - "127.0.0.1:9999:9999"
     healthcheck: *pinchtab-healthcheck
 
+  pinchtab-simple:
+    <<: *pinchtab-base
+    environment:
+      PINCHTAB_CONFIG: /data/e2e-config/pinchtab-simple.json
+    volumes:
+      - ./config/pinchtab-simple.json:/fixture-config/pinchtab-simple.json:ro
+    command: ["/bin/sh", "-lc", "mkdir -p /data/e2e-config && cp /fixture-config/pinchtab-simple.json /data/e2e-config/pinchtab-simple.json && exec /usr/local/bin/docker-entrypoint.sh pinchtab server --log-level debug --verbose"]
+    healthcheck: *pinchtab-healthcheck
+
   pinchtab-secure:
     <<: *pinchtab-base
     environment:
@@ -162,6 +171,7 @@ services:
       default:
         aliases:
           - proxy-redirect-backend
+          - proxy-fidelity-backend
           - proxy-forbidden-backend
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost/health"]
@@ -202,11 +212,29 @@ services:
       timeout: 5s
       retries: 10
 
+  wsprobe:
+    image: e2e-runner-api-wsprobe:latest
+    pull_policy: never
+    build: &wsprobe-build
+      context: ../..
+      dockerfile: tests/e2e/runner-api/Dockerfile
+      target: wsprobe-enabled
+      additional_contexts:
+        wsprobe: ./wsprobe
+    command: ["wsprobe", "serve"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 1s
+      timeout: 5s
+      retries: 10
+
   runner-api:
-    build:
-      context: ./runner-api
+    image: e2e-runner-api-wsprobe:latest
+    build: *wsprobe-build
     depends_on:
       pinchtab:
+        condition: service_healthy
+      pinchtab-simple:
         condition: service_healthy
       pinchtab-secure:
         condition: service_healthy
@@ -226,6 +254,7 @@ services:
         condition: service_healthy
     environment:
       - E2E_SERVER=http://pinchtab:9999
+      - E2E_SIMPLE_SERVER=http://pinchtab-simple:9999
       - E2E_SECURE_SERVER=http://pinchtab-secure:9999
       - E2E_AUTOCLOSE_SERVER=http://pinchtab-autoclose:9999
       - E2E_MEDIUM_SERVER=http://pinchtab-medium:9999

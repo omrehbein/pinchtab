@@ -152,6 +152,9 @@ func (p LaunchPlanner) LaunchWithFallback(
 		if launchErr != nil {
 			reason := ClassifyLaunchFailure(launchErr)
 			recordAttempt(i, candidate, reason)
+			if errors.Is(launchErr, ErrOwnedCohortUnreaped) {
+				return nil, fallbackExhaustedError(attempts, launchErr)
+			}
 			if !IsRecoverable(reason) {
 				return nil, fallbackExhaustedError(attempts, fmt.Errorf(
 					"launch with fallback: candidate %q failed non-recoverably (%s): %w",
@@ -172,7 +175,9 @@ func (p LaunchPlanner) LaunchWithFallback(
 		if waitErr != nil {
 			reason := ClassifyLaunchFailure(waitErr)
 			recordAttempt(i, candidate, reason)
-			p.Launcher.TearDownFailedAttempt(inst.ID)
+			if stopErr := tearDownFallbackAttempt(p.Launcher, inst.ID); stopErr != nil {
+				return nil, fallbackExhaustedError(attempts, errors.Join(waitErr, stopErr))
+			}
 			if !IsRecoverable(reason) {
 				return nil, fallbackExhaustedError(attempts, fmt.Errorf(
 					"launch with fallback: wait for %q: %w", candidate, waitErr,
@@ -193,14 +198,18 @@ func (p LaunchPlanner) LaunchWithFallback(
 		recordAttempt(i, candidate, outcome.Reason)
 
 		if !IsRecoverable(outcome.Reason) {
-			p.Launcher.TearDownFailedAttempt(inst.ID)
+			if stopErr := tearDownFallbackAttempt(p.Launcher, inst.ID); stopErr != nil {
+				return nil, fallbackExhaustedError(attempts, errors.Join(fmt.Errorf("launch with fallback: candidate %q failed (%s)", candidate, outcome.Reason), stopErr))
+			}
 			return nil, fallbackExhaustedError(attempts, fmt.Errorf(
 				"launch with fallback: candidate %q failed non-recoverably (%s)",
 				candidate, string(outcome.Reason),
 			))
 		}
 
-		p.Launcher.TearDownFailedAttempt(inst.ID)
+		if stopErr := tearDownFallbackAttempt(p.Launcher, inst.ID); stopErr != nil {
+			return nil, fallbackExhaustedError(attempts, errors.Join(fmt.Errorf("launch with fallback: candidate %q failed (%s)", candidate, outcome.Reason), stopErr))
+		}
 	}
 
 	return nil, fallbackExhaustedError(attempts, nil)
@@ -251,7 +260,19 @@ func (l orchestratorFallbackLauncher) WaitForLaunchOutcome(instanceID string, ti
 }
 
 func (l orchestratorFallbackLauncher) TearDownFailedAttempt(instanceID string) {
-	l.orch.tearDownFailedAttempt(instanceID)
+	_ = l.TearDownFailedAttemptErr(instanceID)
+}
+
+func (l orchestratorFallbackLauncher) TearDownFailedAttemptErr(instanceID string) error {
+	return l.orch.tearDownFailedAttempt(instanceID)
+}
+
+func tearDownFallbackAttempt(launcher Launcher, instanceID string) error {
+	if reporting, ok := launcher.(interface{ TearDownFailedAttemptErr(string) error }); ok {
+		return reporting.TearDownFailedAttemptErr(instanceID)
+	}
+	launcher.TearDownFailedAttempt(instanceID)
+	return nil
 }
 
 func (o *Orchestrator) snapshotWithFallbackMetadata(planned *PlannedLaunch) *bridge.Instance {
@@ -329,77 +350,14 @@ func (o *Orchestrator) waitForLaunchOutcome(instanceID string, timeout time.Dura
 	}
 }
 
-// failedAttemptExitWait bounds how long fallback waits for a failed attempt's
-// process to exit before launching the next candidate. Var so tests can shrink it.
-var failedAttemptExitWait = 3 * time.Second
-
-// tearDownFailedAttempt logs but does not propagate errors so teardown never
-// blocks fallback indefinitely. It does wait (bounded) for the failed process
-// to exit: the next candidate reuses the same profile name/dir, and a
-// still-dying browser holding Chrome's SingletonLock would poison the retry.
-func (o *Orchestrator) tearDownFailedAttempt(instanceID string) {
-	inst := o.detachFailedAttempt(instanceID)
-	if inst == nil {
-		return
+// tearDownFailedAttempt keeps the profile reserved until the owned cohort exits.
+// A failed stop leaves its record in place so the next launch fails closed.
+func (o *Orchestrator) tearDownFailedAttempt(instanceID string) error {
+	if err := o.StopForRestart(instanceID); err != nil {
+		slog.Error("failed fallback attempt cohort not confirmed stopped; profile reserved", "id", instanceID, "err", err)
+		return err
 	}
-	o.detachedStops.Add(1)
-	go func() {
-		defer o.detachedStops.Done()
-		o.stopDetachedFailedAttempt(instanceID, inst)
-	}()
-	if inst.cmd != nil {
-		if pid := inst.cmd.PID(); pid > 0 && !waitForProcessExit(pid, failedAttemptExitWait) {
-			slog.Warn("failed fallback attempt still running; next candidate may hit a locked profile", "id", instanceID, "pid", pid)
-		}
-	}
-}
-
-func (o *Orchestrator) detachFailedAttempt(instanceID string) *InstanceInternal {
-	o.mu.Lock()
-	inst, ok := o.instances[instanceID]
-	if !ok {
-		o.mu.Unlock()
-		return nil
-	}
-	inst.Status = "stopping"
-	delete(o.instances, instanceID)
-	o.mu.Unlock()
-
-	o.removeInstanceFromManager(instanceID)
-	o.releaseInstancePorts(instanceID, inst)
-	return inst
-}
-
-func (o *Orchestrator) stopDetachedFailedAttempt(instanceID string, inst *InstanceInternal) {
-	if inst == nil {
-		return
-	}
-	defer func() {
-		o.cleanupDetachedFailedAttemptProfile(inst.ProfileName, inst.browser)
-	}()
-
-	if inst.cmd == nil {
-		if inst.AttachType == "bridge" {
-			o.requestChildShutdown(inst)
-		}
-		return
-	}
-
-	if !o.stopChildProcess(instanceID, inst) {
-		slog.Warn("failed fallback attempt still running after teardown", "id", instanceID, "pid", inst.cmd.PID())
-	}
-}
-
-func (o *Orchestrator) cleanupDetachedFailedAttemptProfile(profileName, browser string) {
-	o.mu.RLock()
-	for _, inst := range o.instances {
-		if inst != nil && inst.ProfileName == profileName && instanceIsActive(inst) {
-			o.mu.RUnlock()
-			return
-		}
-	}
-	o.mu.RUnlock()
-	o.cleanupStoppedProfile(profileName, browser)
+	return nil
 }
 
 func dedupCandidates(in []string) []string {

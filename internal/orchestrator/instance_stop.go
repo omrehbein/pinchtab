@@ -53,6 +53,10 @@ func (o *Orchestrator) stop(id string, requested bool) (stopErr error) {
 		}
 		return fmt.Errorf("instance %q not found", id)
 	}
+	if inst.pendingAttach {
+		o.mu.Unlock()
+		return fmt.Errorf("instance %q attachment is still starting", id)
+	}
 	if requested && o.stopRequestHandler != nil {
 		snapshot := inst.Instance
 		handler := o.stopRequestHandler
@@ -61,7 +65,7 @@ func (o *Orchestrator) stop(id string, requested bool) (stopErr error) {
 		defer func() { stopErr = errors.Join(stopErr, requestErr) }()
 		o.mu.Lock()
 	}
-	if inst.Status == "stopped" && !instanceIsActive(inst) {
+	if inst.Status == "stopped" && inst.cmd == nil && !instanceIsActive(inst) {
 		o.mu.Unlock()
 		o.markStopped(id)
 		return nil
@@ -81,7 +85,15 @@ func (o *Orchestrator) stop(id string, requested bool) (stopErr error) {
 	}
 
 	pid := inst.cmd.PID()
-	if !o.stopChildProcess(id, inst) {
+	bridgeExited := o.stopChildProcess(id, inst)
+	if owned, ok := inst.cmd.(interface{ WaitOwnedExit(context.Context) error }); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), killProcessStopTimeout+jobReapGrace)
+		defer cancel()
+		if err := owned.WaitOwnedExit(ctx); err != nil {
+			o.setStopError(id, fmt.Sprintf("managed browser cohort not confirmed stopped: %v", err))
+			return fmt.Errorf("failed to stop instance %q cohort: %w", id, err)
+		}
+	} else if !bridgeExited {
 		o.setStopError(id, fmt.Sprintf("failed to stop process %d; still running", pid))
 		return fmt.Errorf("failed to stop instance %q gracefully", id)
 	}
@@ -297,7 +309,7 @@ func (o *Orchestrator) Shutdown() {
 	o.mu.RLock()
 	ids := make([]string, 0, len(o.instances))
 	for id, inst := range o.instances {
-		if instanceIsActive(inst) {
+		if instanceIsActive(inst) || inst.cmd != nil {
 			ids = append(ids, id)
 		}
 	}
@@ -380,7 +392,7 @@ func (o *Orchestrator) ForceShutdown() {
 	o.mu.RLock()
 	instances := make([]*InstanceInternal, 0, len(o.instances))
 	for _, inst := range o.instances {
-		if instanceIsActive(inst) {
+		if instanceIsActive(inst) || inst.cmd != nil {
 			instances = append(instances, inst)
 		}
 	}
@@ -389,6 +401,7 @@ func (o *Orchestrator) ForceShutdown() {
 	for _, inst := range instances {
 		if inst.cmd != nil {
 			inst.cmd.Cancel()
+			continue
 		}
 		o.markStopped(inst.ID)
 	}

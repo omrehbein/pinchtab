@@ -81,7 +81,7 @@ func (o *Orchestrator) proxyResolvedTab(w http.ResponseWriter, r *http.Request, 
 		httpx.Error(w, 502, buildErr)
 		return
 	}
-	o.proxyToURL(w, r, targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }
 
 func (o *Orchestrator) proxyToInstance(w http.ResponseWriter, r *http.Request) {
@@ -118,12 +118,40 @@ func (o *Orchestrator) proxyToInstance(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 502, err)
 		return
 	}
-	o.proxyToURL(w, r, targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }
 
 func (o *Orchestrator) proxyToURL(w http.ResponseWriter, r *http.Request, targetURL *url.URL) {
-	// Resolve once before handing the final destination to the transport.
-	targetInst := o.proxyTargetInstance(targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, "")
+}
+
+func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Request, targetURL *url.URL, instanceID string) {
+	// Copy the selected registration under the same lock used by reattach, so a
+	// concurrent URL/token update cannot send the new credential to the old URL.
+	var targetInst *InstanceInternal
+	if instanceID != "" {
+		o.mu.RLock()
+		if inst := o.instances[instanceID]; inst != nil {
+			snapshot := *inst
+			targetInst = &snapshot
+		}
+		o.mu.RUnlock()
+		if targetInst == nil {
+			httpx.Error(w, http.StatusNotFound, fmt.Errorf("instance %q not found", instanceID))
+			return
+		}
+		baseURL, err := o.parseHTTPInstanceURL(targetInst.URL, targetInst.Port)
+		if err != nil || !sameOrigin(baseURL, targetURL) {
+			httpx.Error(w, http.StatusBadGateway, fmt.Errorf("target does not match selected instance %q", instanceID))
+			return
+		}
+	} else {
+		targetInst = o.proxyTargetInstance(targetURL)
+		if targetInst == nil {
+			httpx.Error(w, http.StatusBadGateway, fmt.Errorf("target has no unique registered instance"))
+			return
+		}
+	}
 	headers := make(http.Header)
 	trusted := r.Clone(r.Context())
 	trusted.Header = headers
@@ -142,7 +170,14 @@ func (o *Orchestrator) proxyToURL(w http.ResponseWriter, r *http.Request, target
 		Transport:      o.client.Transport,
 		RequestHeaders: headers,
 		AllowedURL: func(u *url.URL) bool {
-			return o.proxyTargetInstance(u) != nil
+			o.mu.RLock()
+			defer o.mu.RUnlock()
+			current := o.instances[targetInst.ID]
+			if current == nil || current.authToken != targetInst.authToken {
+				return false
+			}
+			baseURL, err := o.parseHTTPInstanceURL(current.URL, current.Port)
+			return err == nil && sameOrigin(baseURL, u) && sameOrigin(targetURL, u)
 		},
 		OnResponseHeaders: func(origReq *http.Request, resp *http.Response) {
 			var targetInstanceID string
@@ -215,7 +250,7 @@ func (o *Orchestrator) handleProxyScreencast(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	o.proxyToURL(w, r, targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }
 
 func (o *Orchestrator) buildInstancePathURL(rawURL, port, path, rawQuery string) (*url.URL, error) {
@@ -277,16 +312,19 @@ func (o *Orchestrator) proxyTargetInstance(targetURL *url.URL) *InstanceInternal
 	}
 	o.mu.RLock()
 	defer o.mu.RUnlock()
+	var selected *InstanceInternal
 	for _, inst := range o.instances {
 		baseURL, err := o.parseHTTPInstanceURL(inst.URL, inst.Port)
-		if err != nil {
+		if err != nil || !sameOrigin(baseURL, targetURL) {
 			continue
 		}
-		if sameOrigin(baseURL, targetURL) {
-			return inst
+		if selected != nil {
+			return nil // A URL alone cannot select one of two credential domains.
 		}
+		snapshot := *inst
+		selected = &snapshot
 	}
-	return nil
+	return selected
 }
 
 func sameOrigin(a, b *url.URL) bool {
@@ -304,7 +342,7 @@ func (o *Orchestrator) applyInstanceAuth(req *http.Request, inst *InstanceIntern
 	req.Header.Del("X-Pinchtab-Proxy-Authorization")
 	// The forwarder strips inbound credentials before applying this trusted token.
 	token := inst.authToken
-	if token == "" {
+	if token == "" && !inst.Attached {
 		token = o.cfgToken()
 	}
 	if token != "" {
@@ -321,7 +359,7 @@ func (o *Orchestrator) applyInstanceAuth(req *http.Request, inst *InstanceIntern
 }
 
 func (o *Orchestrator) hopIsTrusted(inst *InstanceInternal) bool {
-	return inst.authToken == "" && o.internalToken != ""
+	return !inst.Attached && inst.authToken == "" && o.internalToken != ""
 }
 
 // ResolveTabInstance returns the localhost port of the instance that owns tabID, so the

@@ -97,7 +97,7 @@ func (o *Orchestrator) handleRestartByInstanceID(w http.ResponseWriter, r *http.
 		httpx.Error(w, 502, err)
 		return
 	}
-	o.proxyToURL(w, r, targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }
 
 func (o *Orchestrator) handleStartByInstanceID(w http.ResponseWriter, r *http.Request) {
@@ -127,7 +127,7 @@ func (o *Orchestrator) handleStartByInstanceID(w http.ResponseWriter, r *http.Re
 			httpx.Error(w, 502, targetErr)
 			return
 		}
-		o.proxyToURL(w, r, targetURL)
+		o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 		return
 	}
 
@@ -501,7 +501,7 @@ func (o *Orchestrator) probeAttachBridge(baseURL, token string) error {
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
-	resp, err := o.client.Do(req)
+	resp, err := o.healthClientWithoutRedirect().Do(req)
 	if err != nil {
 		return fmt.Errorf("bridge health check failed: %w", err)
 	}

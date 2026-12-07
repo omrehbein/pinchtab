@@ -20,6 +20,7 @@ const (
 
 var composeServiceOrder = []string{
 	"pinchtab",
+	"pinchtab-simple",
 	"pinchtab-secure",
 	"pinchtab-autoclose",
 	"pinchtab-medium",
@@ -32,6 +33,7 @@ var composeServiceOrder = []string{
 
 var readyTargetOrder = []string{
 	"E2E_SERVER",
+	"E2E_SIMPLE_SERVER",
 	"E2E_SECURE_SERVER",
 	"E2E_AUTOCLOSE_SERVER",
 	"E2E_MEDIUM_SERVER",

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"sync"
 	"time"
 
 	"github.com/gobwas/ws"
@@ -61,16 +60,27 @@ func (h *Handlers) HandleScreencast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var once sync.Once
-	done := make(chan struct{})
+	controls := make(chan wsutil.Message)
+	stop := make(chan struct{})
+	defer close(stop)
 
 	slog.Info("screencast started", "tab", resolvedTabID, "quality", quality, "maxWidth", maxWidth)
 
 	go func() {
+		defer close(controls)
 		for {
-			_, _, err := wsutil.ReadClientData(conn)
+			messages, err := wsutil.ReadClientMessage(conn, nil)
+			for _, message := range messages {
+				if !message.OpCode.IsControl() {
+					continue
+				}
+				select {
+				case controls <- message:
+				case <-stop:
+					return
+				}
+			}
 			if err != nil {
-				once.Do(func() { close(done) })
 				return
 			}
 		}
@@ -89,18 +99,55 @@ func (h *Handlers) HandleScreencast(w http.ResponseWriter, r *http.Request) {
 	}
 	defer stream.Close()
 
+	closeScreencast := func() {
+		// Bound both the Close write and the wait for its peer acknowledgement.
+		if err := conn.SetDeadline(time.Now().Add(time.Second)); err != nil {
+			return
+		}
+		if err := wsutil.WriteServerMessage(conn, ws.OpClose, ws.NewCloseFrameBody(ws.StatusGoingAway, "tab-closed")); err != nil {
+			return
+		}
+		for message := range controls {
+			if message.OpCode == ws.OpClose {
+				return
+			}
+		}
+	}
+
 	for {
 		select {
 		case frame, ok := <-stream.Frames:
 			if !ok {
+				closeScreencast()
 				return
 			}
 			if err := wsutil.WriteServerBinary(conn, frame); err != nil {
 				return
 			}
-		case <-done:
-			return
+		case message, ok := <-controls:
+			if !ok {
+				return
+			}
+			switch message.OpCode {
+			case ws.OpPing:
+				if err := wsutil.WriteServerMessage(conn, ws.OpPong, message.Payload); err != nil {
+					return
+				}
+			case ws.OpClose:
+				if len(message.Payload) == 1 {
+					return
+				}
+				if len(message.Payload) > 0 {
+					code, reason := ws.ParseCloseFrameData(message.Payload)
+					if err := ws.CheckCloseFrameData(code, reason); err != nil {
+						return
+					}
+				}
+				_ = wsutil.WriteServerMessage(conn, ws.OpClose, message.Payload)
+				return
+			}
 		case <-r.Context().Done():
+			closeScreencast()
 			return
 		case <-time.After(10 * time.Second):
 			if err := wsutil.WriteServerMessage(conn, ws.OpPing, nil); err != nil {

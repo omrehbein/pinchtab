@@ -5,6 +5,15 @@ BACKEND_URL="http://proxy-redirect-backend:80"
 pt_post /instances/attach-bridge "$(jq -nc --arg name proxy-cancel-e2e --arg baseUrl "$BACKEND_URL" '{name:$name,baseUrl:$baseUrl}')"
 assert_http_status "201" "attach controlled slow backend"
 PROXY_ID=$(echo "$RESULT" | jq -r '.id // empty')
+# An attached bridge with no token must not receive the orchestrator credential.
+NO_TOKEN_BODY=$(mktemp)
+NO_TOKEN_STATUS=$(e2e_curl -sS -o "$NO_TOKEN_BODY" -w "%{http_code}" "${E2E_SERVER}/instances/${PROXY_ID}/metrics?case=echo" -H "Cookie: client=forbidden" -H "X-Forwarded-For: 192.0.2.3" -H "X-PinchTab-Agent-Id: forged-agent" -H "X-PinchTab-Proxy-Authorization: Bearer forged-client" -H "X-Request-Id: proxy-no-token-e2e")
+if [ "$NO_TOKEN_STATUS" = "200" ] && jq -e '.authorization == "" and .proxyAuthorization == "" and .cookie == "" and .forwarded == "" and .agent == "" and .requestId == "proxy-no-token-e2e"' "$NO_TOKEN_BODY" >/dev/null 2>&1; then
+  pass_assert "uncredentialed attached bridge receives no global token or forged metadata and keeps outer request ID"
+else
+  fail_assert "empty instance token mismatch: status=$NO_TOKEN_STATUS body=$(head -c 350 "$NO_TOKEN_BODY")"
+fi
+rm -f "$NO_TOKEN_BODY"
 UPSTREAM_LOG=/results/proxy-slow.log
 SLOW_BODY=$(mktemp)
 START_EPOCH=$(date +%s)

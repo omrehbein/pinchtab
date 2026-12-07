@@ -38,6 +38,9 @@ Examples:
     --browser cloak --remote-browser-name cloak-manager-profile
 `,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := awaitManagedBridgeStart(); err != nil {
+			return err
+		}
 		cfg, loadDiags := loadConfigDeferringDiagnostics()
 		resolveLogLevel(cfg, bridgeLogLevel, false)
 		config.EmitLoadDiagnostics(loadDiags)

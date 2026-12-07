@@ -538,7 +538,16 @@ func (r *Runner) runSinglePlanWithCompose(plan suitePlan, composeFile string) in
 	if !r.args.DryRun {
 		probe = r.startMemorySampler(composeFile)
 	}
+	stopLogCapture := r.startCorrelationLogCapture(composeFile, def, plan.scenarios)
+	defer func() { _ = stopLogCapture() }()
 	code := r.runLoggedCommand("running "+def.Name+" suite", def.Output, command)
+	if err := stopLogCapture(); err != nil {
+		_, _ = fmt.Fprintln(r.stderr, "e2e:", err)
+		if appendErr := r.appendSuiteResult(def, "failed", time.Since(started), "bounded Compose log capture failed"); appendErr != nil {
+			_, _ = fmt.Fprintln(r.stderr, "e2e: failed to record capture result:", appendErr)
+		}
+		code = 1
+	}
 	if probe != nil {
 		r.applyMemoryResult(probe.finish())
 	}

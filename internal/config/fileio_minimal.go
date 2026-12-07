@@ -61,7 +61,7 @@ func parseJSONObject(data []byte) []jsonMember {
 // Existing members are rewritten unconditionally so an edit back to the default value
 // still lands; a pure difference-from-baseline render would omit that key and leave the
 // stale value in place, which is the one way writing less can lose data.
-func patchConfigObject(onDisk []jsonMember, full, shipped map[string]any) []jsonMember {
+func patchConfigObject(onDisk []jsonMember, full, shipped map[string]any, server bool) []jsonMember {
 	seen := make(map[string]bool, len(onDisk))
 	// The result often needs room for both collections, but adding their lengths
 	// can overflow int before make validates the capacity. Start with the known
@@ -72,12 +72,15 @@ func patchConfigObject(onDisk []jsonMember, full, shipped map[string]any) []json
 		seen[member.key] = true
 		value, known := full[member.key]
 		if !known {
-			// A key the struct does not model: preserved verbatim rather than
-			// dropped. A save must not delete what it merely failed to parse.
+			// Only this nullable server field has an explicit unset operation.
+			// Unknown keys still survive updates verbatim.
+			if server && member.key == "cookieSecure" {
+				continue
+			}
 			out = append(out, member)
 			continue
 		}
-		out = append(out, jsonMember{key: member.key, value: patchedValue(member.value, value, shipped[member.key])})
+		out = append(out, jsonMember{key: member.key, value: patchedValue(member.value, value, shipped[member.key], member.key == "server" && !server)})
 	}
 
 	// Deterministic order for additions, since map iteration is not.
@@ -93,7 +96,7 @@ func patchConfigObject(onDisk []jsonMember, full, shipped map[string]any) []json
 		value := full[key]
 		if nested, isObj := value.(map[string]any); isObj {
 			shippedObj, _ := shipped[key].(map[string]any)
-			members := patchConfigObject(nil, nested, shippedObj)
+			members := patchConfigObject(nil, nested, shippedObj, false)
 			if len(members) == 0 {
 				continue
 			}
@@ -114,7 +117,7 @@ func patchConfigObject(onDisk []jsonMember, full, shipped map[string]any) []json
 
 // patchedValue recurses into objects so a nested section keeps its own member order,
 // and replaces anything else with fc's value.
-func patchedValue(onDisk json.RawMessage, full, shipped any) json.RawMessage {
+func patchedValue(onDisk json.RawMessage, full, shipped any, server bool) json.RawMessage {
 	fullObj, isObj := full.(map[string]any)
 	if !isObj {
 		raw, err := json.Marshal(full)
@@ -124,7 +127,7 @@ func patchedValue(onDisk json.RawMessage, full, shipped any) json.RawMessage {
 		return raw
 	}
 	shippedObj, _ := shipped.(map[string]any)
-	return encodeJSONObject(patchConfigObject(parseJSONObject(onDisk), fullObj, shippedObj))
+	return encodeJSONObject(patchConfigObject(parseJSONObject(onDisk), fullObj, shippedObj, server))
 }
 
 // encodeJSONObject serialises members in order, compactly. renderMinimalConfig indents
@@ -163,7 +166,7 @@ func renderMinimalConfig(fc *FileConfig, existing []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	members := patchConfigObject(parseJSONObject(existing), full, shipped)
+	members := patchConfigObject(parseJSONObject(existing), full, shipped, false)
 	compact := encodeJSONObject(members)
 
 	var out bytes.Buffer

@@ -94,10 +94,7 @@ func (o *Orchestrator) launchAndWaitForRequestRoute(profileName, requestedTarget
 func (o *Orchestrator) waitForRequestRouteReady(inst *InstanceInternal, timeout time.Duration) (string, error) {
 	url := inst.URL
 	healthURL := strings.TrimRight(url, "/") + "/health"
-	client := o.client
-	if client == nil {
-		client = http.DefaultClient
-	}
+	client := o.healthClientWithoutRedirect()
 
 	result, err := readiness.WaitUntil(context.Background(), timeout, routeInstanceReadyPollInterval,
 		func() (string, bool, error) {
@@ -119,6 +116,21 @@ func (o *Orchestrator) waitForRequestRouteReady(inst *InstanceInternal, timeout 
 		return "", fmt.Errorf("instance launched but did not become ready in time")
 	}
 	return result, nil
+}
+
+// healthClientWithoutRedirect never forwards an instance credential to a
+// redirected endpoint while polling an authenticated health route.
+func (o *Orchestrator) healthClientWithoutRedirect() *http.Client {
+	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+	if o.client != nil {
+		client.Transport = o.client.Transport
+		if o.client.Timeout > 0 {
+			client.Timeout = o.client.Timeout
+		}
+	}
+	return client
 }
 
 func autoLaunchProfileName(target string) string {
@@ -367,5 +379,5 @@ func (o *Orchestrator) proxyToInstanceForRoute(w http.ResponseWriter, r *http.Re
 		httpx.Error(w, http.StatusBadGateway, err)
 		return
 	}
-	o.proxyToURL(w, r, targetURL)
+	o.proxyToSelectedInstance(w, r, targetURL, inst.ID)
 }

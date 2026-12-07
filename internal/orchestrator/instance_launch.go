@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -82,14 +83,18 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		o.mu.Lock()
 	}
 
+	if _, launching := o.launchingProfiles[name]; launching {
+		o.mu.Unlock()
+		return nil, fmt.Errorf("profile %q already has a launch in progress", name)
+	}
 	for _, inst := range o.instances {
-		if inst.Port == port && instanceIsActive(inst) {
+		if inst.Port == port && (instanceIsActive(inst) || inst.cmd != nil) {
 			o.mu.Unlock()
 			return nil, fmt.Errorf("port %s already in use by instance %q", port, inst.ProfileName)
 		}
-		if inst.ProfileName == name && instanceIsActive(inst) {
+		if inst.ProfileName == name && (instanceIsActive(inst) || inst.cmd != nil) {
 			o.mu.Unlock()
-			return nil, fmt.Errorf("profile %q already has an active instance (%s)", name, inst.Status)
+			return nil, fmt.Errorf("profile %q already has an instance or unreaped cohort (%s)", name, inst.Status)
 		}
 	}
 	portInspection := o.runner.InspectPort(port)
@@ -108,7 +113,20 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		return nil, fmt.Errorf("instance already running for profile %q", name)
 	}
 
+	if o.launchingProfiles == nil {
+		o.launchingProfiles = make(map[string]struct{})
+	}
+	o.launchingProfiles[name] = struct{}{}
 	o.mu.Unlock()
+	launchRegistered := false
+	defer func() {
+		if launchRegistered {
+			return
+		}
+		o.mu.Lock()
+		delete(o.launchingProfiles, name)
+		o.mu.Unlock()
+	}()
 
 	cdpPort, err := o.ports().AllocatePort()
 	if err != nil {
@@ -194,6 +212,19 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 
 	cmd, err := o.runner.Run(context.Background(), o.binary, []string{"bridge"}, env, logBuf, logBuf)
 	if err != nil {
+		if cmd != nil && errors.Is(err, ErrOwnedCohortUnreaped) {
+			// The child exited, but its job still owns the profile. Retain its
+			// command and ports until Stop confirms the whole cohort is gone.
+			o.mu.Lock()
+			o.instances[instanceID] = &InstanceInternal{
+				Instance: bridge.Instance{ID: instanceID, ProfileID: profileID, ProfileName: name, Port: port, Status: "error", Error: err.Error()},
+				cmd:      cmd, cdpPort: cdpPort, logBuf: logBuf,
+			}
+			delete(o.launchingProfiles, name)
+			launchRegistered = true
+			o.mu.Unlock()
+			reservedPorts = nil
+		}
 		logLaunchBinaryFailure(instanceID, name, o.binary, err)
 		return nil, fmt.Errorf("failed to start: %w", err)
 	}
@@ -239,6 +270,8 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 	// fallback path; this makes the plain path agree.
 	o.mu.Lock()
 	o.instances[instanceID] = inst
+	delete(o.launchingProfiles, name)
+	launchRegistered = true
 	snapshot := inst.Instance
 	if o.launchAcceptedHandler != nil {
 		o.launchAcceptedHandler(&snapshot)

@@ -61,7 +61,9 @@
         "localhost",
         "::1",
         "pinchtab-bridge",
-        "proxy-redirect-backend"
+        "wsprobe",
+        "proxy-redirect-backend",
+        "proxy-fidelity-backend"
       ],
       "allowSchemes": [
         "ws",

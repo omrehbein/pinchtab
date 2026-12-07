@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -341,6 +343,111 @@ func (r *Runner) prepareSuiteResults(def suiteDef) {
 	for _, path := range logs {
 		_ = os.Remove(path)
 	}
+}
+
+// Export bounded process logs while the F05 scenario can still read /results.
+func (r *Runner) startCorrelationLogCapture(composeFile string, def suiteDef, scenarios []scenarioMeta) func() error {
+	if r.args.DryRun || def.Name != "infra-extended" {
+		return func() error { return nil }
+	}
+	selected := false
+	for _, scenario := range scenarios {
+		if scenario.File == "simplification-log-correlation-extended.sh" {
+			selected = true
+			break
+		}
+	}
+	if !selected {
+		return func() error { return nil }
+	}
+	for _, service := range []string{"pinchtab", "pinchtab-bridge"} {
+		for _, suffix := range []string{".log", ".log.tmp", ".error"} {
+			_ = os.Remove(filepath.Join(r.repoRoot, "tests/e2e/results", "correlation-"+service+suffix))
+		}
+	}
+	stop := make(chan struct{})
+	done := make(chan struct{})
+	failures := map[string]bool{}
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(250 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-ticker.C:
+				for _, service := range []string{"pinchtab", "pinchtab-bridge"} {
+					select {
+					case <-stop:
+						return
+					default:
+					}
+					out := filepath.Join(r.repoRoot, "tests/e2e/results", "correlation-"+service+".log")
+					failure := filepath.Join(r.repoRoot, "tests/e2e/results", "correlation-"+service+".error")
+					command := r.composeArgs(composeFile, "logs", "--no-color", "--tail", "200", service)
+					ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+					cmd := exec.CommandContext(ctx, command[0], command[1:]...) // #nosec G204 -- fixed Compose services.
+					cmd.Dir = r.repoRoot
+					cmd.Env = os.Environ()
+					log := &recentLogWriter{}
+					cmd.Stdout = log
+					cmd.Stderr = log
+					err := cmd.Run()
+					cancel()
+					tmp := out + ".tmp"
+					if err == nil {
+						err = os.WriteFile(tmp, log.data, 0o644)
+					}
+					if err == nil {
+						err = os.Rename(tmp, out)
+					}
+					if err != nil {
+						failures[service] = true
+						_ = os.Remove(tmp)
+						_ = os.Remove(out)
+						_ = os.WriteFile(failure, []byte("bounded Compose log capture failed"), 0o644)
+						continue
+					}
+					delete(failures, service)
+					_ = os.Remove(failure)
+				}
+			}
+		}
+	}()
+	var once sync.Once
+	return func() error {
+		once.Do(func() {
+			close(stop)
+			<-done
+		})
+		for _, service := range []string{"pinchtab", "pinchtab-bridge"} {
+			if failures[service] {
+				return fmt.Errorf("bounded Compose log capture failed for %s", service)
+			}
+		}
+		return nil
+	}
+}
+
+const correlationLogLimit = 1 << 20
+
+type recentLogWriter struct {
+	data []byte
+}
+
+func (w *recentLogWriter) Write(p []byte) (int, error) {
+	n := len(p)
+	if n >= correlationLogLimit {
+		w.data = append(w.data[:0], p[n-correlationLogLimit:]...)
+		return n, nil
+	}
+	if excess := len(w.data) + n - correlationLogLimit; excess > 0 {
+		copy(w.data, w.data[excess:])
+		w.data = w.data[:len(w.data)-excess]
+	}
+	w.data = append(w.data, p...)
+	return n, nil
 }
 
 func (r *Runner) dumpComposeFailure(composeFile string, def suiteDef) {

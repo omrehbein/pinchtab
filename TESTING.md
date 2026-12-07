@@ -1,5 +1,7 @@
 # Testing
 
+Functional test Runs must use the [standard configuration contract](tests/e2e/CONFIGURATION.md) and [test template](tests/e2e/TEST_TEMPLATE.md). Ordinary E2E Runs use the same [default configuration](tests/e2e/config/pinchtab.json); atypical scenarios require a named Run paired with an explicit scenario configuration before execution. Locally built Windows acceptance tests reuse only the project-root `pinchtab.exe` produced by `go build ./cmd/pinchtab` and must stop and verify exit of its owned process before replacement and after each test; Docker E2E runs use the serialized Compose stack. See the linked configuration contract for ownership checks and protected DSH processes.
+
 ## Quick Start with dev
 
 The `dev` developer toolkit is the easiest way to run checks and tests:

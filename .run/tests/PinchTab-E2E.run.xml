@@ -1,0 +1,16 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="TESTS - PinchTab - E2E" type="GoApplicationRunConfiguration" factoryName="Go Application" folderName="TESTS">
+    <module name="pinchtab" />
+    <working_directory value="$PROJECT_DIR$" />
+    <envs>
+      <env name="PINCHTAB_CONFIG" value="$PROJECT_DIR$/tests/e2e/config/pinchtab.json" />
+      <env name="GOPROXY" value="off" />
+      <env name="GOTOOLCHAIN" value="local" />
+    </envs>
+    <kind value="PACKAGE" />
+    <package value="github.com/pinchtab/pinchtab/tests/tools/runner" />
+    <directory value="$PROJECT_DIR$" />
+    <parameters value="e2e --suite basic" />
+    <method v="2" />
+  </configuration>
+</component>

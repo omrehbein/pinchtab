@@ -12,6 +12,38 @@ if [ -z "$BRIDGE_URL" ]; then
   return 0 2>/dev/null || exit 0
 fi
 
+# F01/F12: an isolated simple server starts without a managed browser.
+start_test "orchestrator: simple strategy auto-launches shorthand from zero instances"
+
+SIMPLE_SERVER="${E2E_SIMPLE_SERVER:-}"
+if [ -z "$SIMPLE_SERVER" ]; then
+  fail_assert "isolated simple strategy server URL missing"
+else
+  SIMPLE_BEFORE=$(e2e_curl -sS "$SIMPLE_SERVER/health")
+  if echo "$SIMPLE_BEFORE" | jq -e '.instances == 0 and (has("defaultInstance") | not)' >/dev/null 2>&1; then
+    pass_assert "simple strategy health confirms zero instances before shorthand request"
+  else
+    fail_assert "simple strategy did not start with zero instances: $SIMPLE_BEFORE"
+  fi
+  SIMPLE_RESPONSE=$(e2e_curl -sS -w '\n%{http_code}' -H 'Content-Type: application/json' -d "{\"url\":\"${FIXTURES_URL}/index.html\"}" "$SIMPLE_SERVER/navigate")
+  SIMPLE_STATUS="${SIMPLE_RESPONSE##*$'\n'}"
+  SIMPLE_BODY="${SIMPLE_RESPONSE%$'\n'*}"
+  SIMPLE_TAB_ID=$(echo "$SIMPLE_BODY" | jq -r '.tabId // .id // empty' 2>/dev/null || true)
+  SIMPLE_AFTER=$(e2e_curl -sS "$SIMPLE_SERVER/health")
+  SIMPLE_INSTANCE_ID=$(echo "$SIMPLE_AFTER" | jq -r '.defaultInstance.id // empty' 2>/dev/null || true)
+  SIMPLE_TABS=$(e2e_curl -sS "$SIMPLE_SERVER/instances/tabs")
+  if [ "$SIMPLE_STATUS" = "200" ] && [ -n "$SIMPLE_TAB_ID" ] && [ -n "$SIMPLE_INSTANCE_ID" ] && echo "$SIMPLE_AFTER" | jq -e '.instances == 1' >/dev/null 2>&1 && echo "$SIMPLE_TABS" | jq -e --arg tab "$SIMPLE_TAB_ID" --arg inst "$SIMPLE_INSTANCE_ID" '[.[] | select((.id == $tab or .tabId == $tab) and .instanceId == $inst)] | length == 1' >/dev/null 2>&1; then
+    pass_assert "shorthand request auto-launched exactly one default instance owning its tab"
+  else
+    fail_assert "simple shorthand auto-launch mismatch: status=$SIMPLE_STATUS tab=$SIMPLE_TAB_ID instance=$SIMPLE_INSTANCE_ID health=$SIMPLE_AFTER"
+  fi
+  if [ -n "$SIMPLE_TAB_ID" ]; then
+    e2e_curl -sS -X POST -H 'Content-Type: application/json' -d '{}' "$SIMPLE_SERVER/tabs/$SIMPLE_TAB_ID/close" >/dev/null
+  fi
+fi
+
+end_test
+
 # ─────────────────────────────────────────────────────────────────
 start_test "orchestrator: attach remote bridge and proxy tab traffic"
 
@@ -100,6 +132,15 @@ if [ -n "$TRANSIENT_INST_ID" ] && [ -n "$TRANSIENT_DEFAULT_ID" ] && [ "$TRANSIEN
 else
   fail_assert "two distinct instances (default '${TRANSIENT_DEFAULT_ID}', second '${TRANSIENT_INST_ID}')"
 fi
+pt_get "/instances/${TRANSIENT_DEFAULT_ID}"
+DEFAULT_PROFILE_ID=$(echo "$RESULT" | jq -r '.profileId // empty')
+pt_get "/instances/${TRANSIENT_INST_ID}"
+SECOND_PROFILE_ID=$(echo "$RESULT" | jq -r '.profileId // empty')
+if [ -n "$DEFAULT_PROFILE_ID" ] && [ -n "$SECOND_PROFILE_ID" ] && [ "$DEFAULT_PROFILE_ID" != "$SECOND_PROFILE_ID" ]; then
+  pass_assert "default and second instance use distinct owned profiles"
+else
+  fail_assert "profile ownership not distinct: default=$DEFAULT_PROFILE_ID second=$SECOND_PROFILE_ID"
+fi
 
 pt_post "/instances/${TRANSIENT_INST_ID}/tabs/open" '{"url":"about:blank"}'
 assert_ok "open about:blank tab to navigate"
@@ -122,9 +163,48 @@ fi
 pt_post "/tabs/${BLANK_NAV_TAB}/navigate" "{\"url\":\"${FIXTURES_URL}/buttons.html\"}"
 assert_ok "front-door navigate of an about:blank tab on the second instance"
 assert_contains "$RESULT" "buttons.html" "navigate landed on the fixture"
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  pt_get "/api/activity?tabId=${BLANK_NAV_TAB}&instanceId=${TRANSIENT_INST_ID}&limit=30"
+  if echo "$RESULT" | jq -e --arg id "$TRANSIENT_INST_ID" --arg tab "$BLANK_NAV_TAB" --arg url "${FIXTURES_URL%:80}/buttons.html" '[.events[] | select(.instanceId == $id and .tabId == $tab and .url == $url and .action == "navigate" and .status == 200)] | length == 1' >/dev/null 2>&1; then break; fi
+  sleep 0.1
+done
+assert_ok "query activity for the navigated second-instance tab"
+if echo "$RESULT" | jq -e --arg id "$TRANSIENT_INST_ID" --arg tab "$BLANK_NAV_TAB" --arg url "${FIXTURES_URL%:80}/buttons.html" '[.events[] | select(.instanceId == $id and .tabId == $tab and .url == $url and .action == "navigate" and .status == 200)] | length == 1' >/dev/null 2>&1; then
+  pass_assert "one navigate activity update links selected instance, tab and requested URL"
+else
+  fail_assert "second-instance navigate activity mismatch: $RESULT"
+fi
+pt_get "/tabs/${BLANK_NAV_TAB}/state"
+assert_ok "navigated tab exposes owned runtime state"
+if echo "$RESULT" | jq -e --arg id "$BLANK_NAV_TAB" --arg url "${FIXTURES_URL%:80}/buttons.html" '(.tabId == $id) and (.url == $url)' >/dev/null 2>&1; then
+  pass_assert "tab runtime state names selected tab and resulting URL"
+else
+  fail_assert "navigated tab state mismatch: $RESULT"
+fi
+pt_get "/instances/tabs"
+assert_ok "aggregate tab inventory after second-instance navigation"
+if echo "$RESULT" | jq -e --arg id "$TRANSIENT_INST_ID" --arg tab "$BLANK_NAV_TAB" '[.[] | select((.id == $tab or .tabId == $tab) and .instanceId == $id)] | length == 1' >/dev/null 2>&1; then
+  pass_assert "navigated tab remains owned by selected second instance"
+else
+  fail_assert "navigated tab owner mismatch: $RESULT"
+fi
 
+pt_get "/instances/tabs"
+if [ "$HTTP_STATUS" = "200" ] && echo "$RESULT" | jq -e --arg id "$TRANSIENT_INST_ID" --arg tab "$BLANK_CLOSE_TAB" '[.[] | select(.id == $tab and .instanceId == $id)] | length == 1' >/dev/null 2>&1; then
+  pass_assert "ordinary aggregate read primes the second-instance tab snapshot before close"
+else
+  fail_assert "ordinary aggregate read cannot establish owned tab before close: HTTP $HTTP_STATUS $RESULT"
+fi
+CACHE_CLOSE_START=${EPOCHREALTIME/./}
 pt_post "/tabs/${BLANK_CLOSE_TAB}/close" '{}'
 assert_ok "front-door close of an about:blank tab on the second instance"
+pt_get "/instances/tabs"
+CACHE_CLOSE_ELAPSED=$(( (${EPOCHREALTIME/./} - CACHE_CLOSE_START) / 1000 ))
+if [ "$HTTP_STATUS" = "200" ] && [ "$CACHE_CLOSE_ELAPSED" -lt 1500 ] && echo "$RESULT" | jq -e --arg tab "$BLANK_CLOSE_TAB" --arg live "$BLANK_NAV_TAB" --arg id "$TRANSIENT_INST_ID" '([.[] | select(.id == $tab)] | length == 0) and ([.[] | select(.id == $live and .instanceId == $id)] | length == 1)' >/dev/null 2>&1; then
+  pass_assert "ordinary aggregate read invalidated the closed-tab snapshot within ${CACHE_CLOSE_ELAPSED}ms (TTL 1500ms), retaining the sibling tab"
+else
+  fail_assert "ordinary aggregate snapshot stale, lost sibling or exceeded TTL: HTTP $HTTP_STATUS elapsed=${CACHE_CLOSE_ELAPSED}ms $RESULT"
+fi
 
 pt_get "/screencast/tabs?tabId=${BLANK_NAV_TAB}"
 if echo "$RESULT" | jq -e --arg id "$BLANK_CLOSE_TAB" 'type == "array" and (map(select(.id == $id)) | length == 0)' >/dev/null 2>&1; then
@@ -134,11 +214,36 @@ else
 fi
 pt_post "/tabs/${BLANK_NAV_TAB}/close" '{}'
 assert_ok "close the navigated tab"
+pt_get "/tabs/${BLANK_NAV_TAB}/state"
+assert_http_status "404" "closed tab runtime state refuses stale browser identity"
+pt_get "/instances/tabs"
+if echo "$RESULT" | jq -e --arg tab "$BLANK_NAV_TAB" '[.[] | select(.id == $tab or .tabId == $tab)] | length == 0' >/dev/null 2>&1; then
+  pass_assert "closed tab removed from aggregate discovery without stale cache"
+else
+  fail_assert "closed tab remains in aggregate inventory: $RESULT"
+fi
+pt_get "/instances/tabs?fresh=1"
+assert_ok "fresh aggregate tab inventory after second-instance close"
+if echo "$RESULT" | jq -e --arg tab "$BLANK_NAV_TAB" '[.[] | select(.id == $tab or .tabId == $tab)] | length == 0' >/dev/null 2>&1; then
+  pass_assert "fresh discovery does not resurrect the closed second-instance tab"
+else
+  fail_assert "fresh discovery resurrected the closed tab: $RESULT"
+fi
 
 pt_post "/instances/${TRANSIENT_DEFAULT_ID}/tabs/open" '{"url":"about:blank"}'
 assert_ok "open about:blank tab on the default instance"
 assert_tab_id "default-instance about:blank tab returned tabId"
 DEFAULT_BLANK_TAB="${TAB_ID}"
+pt_post "/instances/${TRANSIENT_INST_ID}/tabs/open" '{"url":"about:blank"}'
+assert_ok "open a simultaneous tab on the second instance"
+assert_tab_id "simultaneous second-instance tab returned tabId"
+SIMULTANEOUS_SECOND_TAB="${TAB_ID}"
+pt_get "/instances/tabs?fresh=1"
+if [ "$HTTP_STATUS" = "200" ] && echo "$RESULT" | jq -e --arg first "$TRANSIENT_DEFAULT_ID" --arg second "$TRANSIENT_INST_ID" --arg firstTab "$DEFAULT_BLANK_TAB" --arg secondTab "$SIMULTANEOUS_SECOND_TAB" --arg closedTab "$BLANK_NAV_TAB" '($firstTab != $secondTab) and ([.[] | select(.id == $firstTab and .instanceId == $first)] | length == 1) and ([.[] | select(.id == $secondTab and .instanceId == $second)] | length == 1) and ([.[] | select((.id == $firstTab and .instanceId == $second) or (.id == $secondTab and .instanceId == $first))] | length == 0) and ([.[] | select(.id == $closedTab)] | length == 0)' >/dev/null 2>&1; then
+  pass_assert "fresh inventory keeps simultaneously live tabs on distinct-profile owners without resurrecting closed tab"
+else
+  fail_assert "fresh cross-profile tab owner mismatch: HTTP $HTTP_STATUS $RESULT"
+fi
 for TABS_QUERY in "" "?includeTransient=1"; do
   pt_get "/tabs${TABS_QUERY}"
   assert_ok "public GET /tabs${TABS_QUERY}"
@@ -150,12 +255,94 @@ for TABS_QUERY in "" "?includeTransient=1"; do
 done
 pt_post "/tabs/${DEFAULT_BLANK_TAB}/close" '{}'
 assert_ok "front-door close of an about:blank tab on the default instance"
+pt_post "/tabs/${SIMULTANEOUS_SECOND_TAB}/close" '{}'
+assert_ok "front-door close of simultaneous second-instance tab"
 
 pt_post "/instances/${TRANSIENT_INST_ID}/stop" '{}'
 assert_ok "stop the second instance"
+pt_get "/instances/${TRANSIENT_INST_ID}/tabs"
+assert_http_status "404" "explicit stop removes second instance tab route"
+pt_get "/instances/${TRANSIENT_INST_ID}"
+assert_http_status "404" "explicit stop removes second instance from discovery"
+pt_get /health
+if [ "$HTTP_STATUS" = "200" ] && echo "$RESULT" | jq -e --arg id "$TRANSIENT_DEFAULT_ID" '.defaultInstance.id == $id' >/dev/null 2>&1; then
+  pass_assert "explicit stop leaves the original default instance serving without replacement"
+else
+  fail_assert "original default instance changed after explicit stop: HTTP $HTTP_STATUS"
+fi
 
 end_test
 
+# ─────────────────────────────────────────────────────────────────
+start_test "orchestrator: task-owned profile retains browser storage after explicit restart"
+
+RECOVERY_PROFILE_NAME="e2e-recovery-$$-$(date +%s)"
+pt_post /profiles "{\"name\":\"${RECOVERY_PROFILE_NAME}\"}"
+assert_ok "create isolated recovery profile"
+RECOVERY_PROFILE_ID=$(echo "$RESULT" | jq -r ".id // empty")
+if [ -n "$RECOVERY_PROFILE_ID" ]; then
+  pt_post "/profiles/${RECOVERY_PROFILE_ID}/start" '{"headless":true}'
+  assert_http_status "201" "start isolated recovery instance"
+  RECOVERY_INSTANCE_ID=$(echo "$RESULT" | jq -r ".id // empty")
+  RECOVERY_PORT=$(echo "$RESULT" | jq -r ".port // empty")
+  if [[ "$RECOVERY_PORT" =~ ^[0-9]+$ ]]; then
+    pass_assert "initial owned instance has a numeric reserved port"
+  else
+    fail_assert "initial owned instance has no numeric port: $RECOVERY_PORT"
+  fi
+  if [ -n "$RECOVERY_INSTANCE_ID" ] && wait_for_orchestrator_instance_status "${E2E_SERVER}" "$RECOVERY_INSTANCE_ID" "running" 30; then
+    pt_post "/instances/${RECOVERY_INSTANCE_ID}/tabs/open" "{\"url\":\"${FIXTURES_URL}/index.html\"}"
+    assert_ok "open owned recovery tab"
+    assert_tab_id "owned recovery tab returned tabId"
+    RECOVERY_TAB_ID="$TAB_ID"
+    pt_post "/tabs/${RECOVERY_TAB_ID}/storage" '{"key":"e2e_recovery_key","value":"e2e_recovery_value","type":"local"}'
+    assert_ok "store task-owned persistent browser value"
+    pt_post "/profiles/${RECOVERY_PROFILE_ID}/stop" '{}'
+    assert_ok "stop isolated profile before restart"
+    if wait_for_instances_gone "${E2E_SERVER}" 15 "$RECOVERY_INSTANCE_ID"; then
+      pass_assert "predecessor instance exited before replacement start"
+    else
+      fail_assert "predecessor instance did not exit before replacement start"
+    fi
+    pt_post "/profiles/${RECOVERY_PROFILE_ID}/start" '{"headless":true}'
+    assert_http_status "201" "restart same owned profile"
+    RESTARTED_INSTANCE_ID=$(echo "$RESULT" | jq -r ".id // empty")
+    RESTARTED_PORT=$(echo "$RESULT" | jq -r ".port // empty")
+    if [[ "$RESTARTED_PORT" =~ ^[0-9]+$ ]]; then
+      pass_assert "replacement has a numeric reserved port after predecessor removal"
+    else
+      fail_assert "replacement has no numeric port: $RESTARTED_PORT"
+    fi
+    if [ -n "$RESTARTED_INSTANCE_ID" ] && wait_for_orchestrator_instance_status "${E2E_SERVER}" "$RESTARTED_INSTANCE_ID" "running" 30; then
+      pt_get "/instances/${RESTARTED_INSTANCE_ID}"
+      if [ "$HTTP_STATUS" = "200" ] && echo "$RESULT" | jq -e --arg profile "$RECOVERY_PROFILE_ID" --arg previous "$RECOVERY_INSTANCE_ID" '(.profileId == $profile) and (.id != $previous)' >/dev/null 2>&1; then
+        pass_assert "replacement instance preserves owned profile with a distinct instance id"
+      else
+        fail_assert "replacement instance did not retain owned profile: HTTP $HTTP_STATUS $RESULT"
+      fi
+      pt_post "/instances/${RESTARTED_INSTANCE_ID}/tabs/open" "{\"url\":\"${FIXTURES_URL}/index.html\"}"
+      assert_ok "reopen owned fixture origin after profile restart"
+      assert_tab_id "replacement tab returned tabId"
+      RESTORED_TAB_ID="$TAB_ID"
+      pt_get "/tabs/${RESTORED_TAB_ID}/storage?type=local&key=e2e_recovery_key"
+      if [ "$HTTP_STATUS" = "200" ] && echo "$RESULT" | jq -e '.. | strings | select(. == "e2e_recovery_value")' >/dev/null 2>&1; then
+        pass_assert "task-owned localStorage value survived profile restart"
+      else
+        fail_assert "profile restart lost task-owned localStorage value: HTTP $HTTP_STATUS $RESULT"
+      fi
+    else
+      fail_assert "restarted recovery instance did not become running"
+    fi
+  else
+    fail_assert "initial recovery instance did not become running"
+  fi
+  pt_post "/profiles/${RECOVERY_PROFILE_ID}/stop" '{}' >/dev/null 2>&1 || true
+  pt_delete "/profiles/${RECOVERY_PROFILE_ID}" >/dev/null 2>&1 || true
+else
+  fail_assert "isolated recovery profile creation returned no id"
+fi
+
+end_test
 # ─────────────────────────────────────────────────────────────────
 start_test "orchestrator: health shows dashboard mode"
 

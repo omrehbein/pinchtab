@@ -137,7 +137,8 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 			}
 			if response.StatusCode != http.StatusSwitchingProtocols {
 				for name := range response.Header {
-					if httpx.IsHopByHopHeader(name) || httpx.OuterChainOwnsResponseHeader(name) {
+					if httpx.IsHopByHopHeader(name) || httpx.OuterChainOwnsResponseHeader(name) ||
+						strings.EqualFold(name, "X-PinchTab-Internal-Token") {
 						response.Header.Del(name)
 					}
 				}

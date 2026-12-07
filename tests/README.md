@@ -1,5 +1,7 @@
 # Tests
 
+Functional test Runs must use the [standard configuration contract](e2e/CONFIGURATION.md) and [test template](e2e/TEST_TEMPLATE.md). Ordinary E2E Runs use the same [default configuration](e2e/config/pinchtab.json); atypical scenarios require a named Run paired with an explicit scenario configuration before execution.
+
 This directory contains benchmark tasks and supporting infrastructure for
 measuring AI agent performance with PinchTab and other browser-control surfaces.
 
