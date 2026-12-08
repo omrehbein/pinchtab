@@ -27,8 +27,8 @@ func printSessionCreated(result sessionCreateResult) {
 }
 
 func init() {
-	sessionCmd := &cobra.Command{Use: "session", Short: "Agent session management", GroupID: "primary"}
-	infoCmd := &cobra.Command{Use: "info", Short: "Show current agent session details", Run: func(cmd *cobra.Command, args []string) {
+	sessionCmd := &cobra.Command{Use: "session", Short: "Browser workspace management", GroupID: "primary"}
+	infoCmd := &cobra.Command{Use: "info", Short: "Show current browser workspace details", Run: func(cmd *cobra.Command, args []string) {
 		if os.Getenv("PINCHTAB_SESSION") == "" {
 			fmt.Fprintln(os.Stderr, "Error: no session set")
 			output.Hint(cli.NoSessionHint)
@@ -36,10 +36,10 @@ func init() {
 		}
 		runCLI(func(rt cliRuntime) { apiclient.DoGet(rt.client, rt.base, rt.token, "/sessions/me", nil) })
 	}}
-	listCmd := &cobra.Command{Use: "list", Short: "List all agent sessions", Run: func(cmd *cobra.Command, args []string) {
+	listCmd := &cobra.Command{Use: "list", Short: "List browser workspaces", Run: func(cmd *cobra.Command, args []string) {
 		runCLI(func(rt cliRuntime) { apiclient.DoGet(rt.client, rt.base, rt.token, "/sessions", nil) })
 	}}
-	createCmd := &cobra.Command{Use: "create", Short: "Create a new agent session", Run: func(cmd *cobra.Command, args []string) {
+	createCmd := &cobra.Command{Use: "create", Short: "Create a browser workspace", Run: func(cmd *cobra.Command, args []string) {
 		profileID, _ := cmd.Flags().GetString("profile-id")
 		label, _ := cmd.Flags().GetString("label")
 		jsonOutput, _ := cmd.Flags().GetBool("json")
@@ -79,7 +79,7 @@ func init() {
 
 	revokeCmd := &cobra.Command{
 		Use:   "revoke <session-id>",
-		Short: "Revoke an agent session",
+		Short: "Revoke a browser workspace",
 		Args:  cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			runCLI(func(rt cliRuntime) {

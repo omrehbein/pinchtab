@@ -81,7 +81,7 @@ export default function CreateProfileModal({
           onChange={(e) => setCreateName(e.target.value)}
         />
         <Input
-          label="Use this profile when (helps agents pick the right profile)"
+          label="When to use this profile"
           placeholder="e.g. I need to access Gmail for the team account"
           value={createUseWhen}
           onChange={(e) => setCreateUseWhen(e.target.value)}

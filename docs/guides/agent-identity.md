@@ -1,6 +1,6 @@
-# Agent Identity
+# Browser Workspace Identity
 
-PinchTab offers three levels of agent identification, from simple to fully managed. Pick the one that fits your setup.
+PinchTab offers three levels of automation attribution, from simple to fully managed. Pick the one that fits your setup.
 
 ## Server Token
 
@@ -13,9 +13,9 @@ export PINCHTAB_TOKEN=your-server-token
 pinchtab nav https://example.com
 ```
 
-**When to use:** Single-agent setups, quick scripting, or when you don't need per-agent tracking.
+**When to use:** Local automation that does not need named run attribution.
 
-**Limitation:** All requests look the same in the activity feed — no way to tell which agent did what.
+**Limitation:** All requests appear under the same activity source.
 
 ## Agent ID
 
@@ -34,17 +34,17 @@ pinchtab nav https://example.com
 
 The `X-Agent-Id` header is sent with every request. No server-side setup required — any string works.
 
-When a request has an agent ID but no agent session, PinchTab also keeps that agent's current tab separately from other agents. You can omit `tabId` in a multi-step flow without stealing another agent's current tab.
+PinchTab keeps the current browser tab for multi-step flows, so `tabId` may be omitted after navigation. Use an agent ID only for activity attribution.
 
-**When to use:** Multiple agents sharing one server where you want to see who did what, but don't need session management.
+**When to use:** Named automation runs that need activity attribution.
 
 **Limitation:** No revocation, no idle tracking, no labels. The agent ID is self-declared — any caller can claim any identity.
 
-## Agent Sessions
+## Browser Workspace Sessions
 
 > **⚠️ Security notice:** Agent sessions are designed for **trusted, controlled environments** — local machines, private networks, CI, and setups where all agents are under your control. Do not expose the session management API (`/sessions`) to the public internet. Any authenticated caller (bearer token or dashboard cookie) can create, list, and inspect sessions for any agent. Session-authenticated callers are blocked from dashboard/admin endpoint families, but sessions are still not a multi-tenant isolation boundary.
 
-Sessions are the full identity solution. Each session is a revocable, server-managed token tied to a specific agent ID. Sessions provide:
+A browser workspace session is a revocable, server-managed credential with activity attribution. Sessions provide:
 
 - **Labels** — human-readable names like "research task" or "daily scrape"
 - **Activity grouping** — all requests within a session are grouped in the dashboard
@@ -147,7 +147,7 @@ If a session record carries explicit grants, those grants narrow which endpoint 
 
 | Scenario | Recommendation |
 |----------|----------------|
-| One agent, local only | Server token is enough |
-| Multiple agents, want attribution | Add `--agent-id` or `PINCHTAB_AGENT_ID` |
-| Production multi-agent, need revocation | Use agent sessions |
-| Shared server, untrusted agents | Run separate PinchTab instances; sessions are not sufficient isolation |
+| Local automation | Server token is enough |
+| Named automation runs | Add `--agent-id` or `PINCHTAB_AGENT_ID` |
+| Revocable automation credentials | Use a browser workspace session |
+| Untrusted automation | Deploy a separate PinchTab service boundary |

@@ -52,11 +52,11 @@ export default function MonitoringEmptyState({
         </div>
       )}
       <EmptyState
-        title="No active instances"
+        title="Browser is not running"
         description={
           expectsAutoInstance
-            ? "PinchTab expected a default instance, but it never became available. Start it manually or inspect the profile."
-            : "Start the default instance or open Profiles to launch a different one."
+            ? "PinchTab expected your browser, but it never became available. Start it manually or inspect the profile."
+            : "Start your browser or choose a profile."
         }
         icon="📡"
         action={manualActions}

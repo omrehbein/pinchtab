@@ -154,11 +154,8 @@ export default function ActivityExplorer({
   );
 
   const summary = useMemo(
-    () =>
-      embedded
-        ? `${count} events • ${stats.agents} agents`
-        : `${count} events • ${stats.agents} agents • ${stats.tabs} tabs • ${stats.instances} instances`,
-    [count, stats.agents, stats.instances, stats.tabs, embedded],
+    () => `${count} events • ${stats.tabs} browser tabs`,
+    [count, stats.tabs],
   );
 
   const agentOptions = useMemo(() => {

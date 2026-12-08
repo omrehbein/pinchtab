@@ -174,7 +174,7 @@ PinchTab currently exposes 47 tools:
 ### Tab Management
 
 - `pinchtab_list_tabs`
-- `pinchtab_close_tab`
+- `pinchtab_close_tab` — closes one tab; `all=true` closes all tabs. `tabId` and `all=true` are mutually exclusive.
 - `pinchtab_health`
 - `pinchtab_cookies` (requires `security.allowCookies`)
 - `pinchtab_cookies_set` (requires `security.allowCookies`)

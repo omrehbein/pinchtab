@@ -14,7 +14,7 @@ interface Tab {
 
 const tabs: Tab[] = [
   { id: "monitoring", path: "/dashboard/monitoring", label: "Monitoring" },
-  { id: "agents", path: "/dashboard/agents", label: "Agents" },
+  { id: "agents", path: "/dashboard/agents", label: "Activity" },
   { id: "profiles", path: "/dashboard/profiles", label: "Profiles" },
   { id: "settings", path: "/dashboard/settings", label: "Settings" },
 ];

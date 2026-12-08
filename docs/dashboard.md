@@ -38,18 +38,18 @@ The Monitoring page is the default view.
 
 It shows:
 
-- running and stopped instances
-- selected-instance details
-- open tabs for the selected instance
+- browser status
+- browser details
+- open browser tabs
 - charted monitoring data
 - optional memory metrics when enabled in settings
 
 What you can do:
 
-- select an instance
+- inspect the browser
 - inspect its port, mode, and status
-- view its open tabs
-- stop a running instance
+- view its tabs
+- stop the browser
 
 Operational data comes from:
 
@@ -60,9 +60,9 @@ Operational data comes from:
 
 ---
 
-## Agents page
+## Activity page
 
-The Agents page lists agents known to the server (from `GET /api/agents`) and shows the selected agent's recorded activity, updated live over `GET /api/agents/{id}/events`.
+The Activity page shows recorded browser activity and updates it live.
 
 ---
 

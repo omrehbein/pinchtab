@@ -147,8 +147,17 @@ func (h *Handlers) HandleTabClose(w http.ResponseWriter, r *http.Request) {
 func (h *Handlers) HandleClose(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		TabID string `json:"tabId"`
+		All   bool   `json:"all"`
 	}
 	if !decodeOptionalJSON(w, r, &req) {
+		return
+	}
+	if req.All {
+		if strings.TrimSpace(req.TabID) != "" {
+			httpx.Error(w, http.StatusBadRequest, fmt.Errorf("tabId and all are mutually exclusive"))
+			return
+		}
+		httpx.ErrorCode(w, http.StatusUnauthorized, "session_auth_required", "session authentication is required", false, nil)
 		return
 	}
 

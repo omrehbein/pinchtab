@@ -32,11 +32,11 @@ Always use `./scripts/pt ...` — never call `pinchtab` directly.
 
 The wrapper executes pinchtab inside the Docker service and forwards `PINCHTAB_TOKEN` and `PINCHTAB_SERVER` automatically.
 
-Multiple subagents run in parallel against the same browser instance. Make sure your commands don't interfere with other agents' work.
+PinchTab presents the browser assigned to this task as exclusive. Use only the tabs needed by your assigned groups and preserve them until their checks finish.
 
 ## Recording
 
-Each agent writes to its own report file to avoid concurrent-write corruption. Your report file path will be provided as `REPORT_FILE` when you are launched. Pass it on every `step-end` call with `--report-file`.
+Write results only to the report file provided as `REPORT_FILE`. Pass it on every `step-end` call with `--report-file`.
 
 Record every step result immediately after completion:
 

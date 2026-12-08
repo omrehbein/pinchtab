@@ -95,7 +95,7 @@ func (s tabStateStore) clearIfCurrent(tabID string) {
 }
 
 // resolveArg returns the explicit positional tab argument when present, else the
-// locally cached current tab (for anonymous single-agent workflows).
+// locally cached current tab for unscoped local workflows.
 func (s tabStateStore) resolveArg(args []string) string {
 	if len(args) > 0 && args[0] != "" {
 		return args[0]

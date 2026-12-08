@@ -4,9 +4,9 @@ Base URL for all examples: `http://localhost:9867`
 
 > **CLI alternative:** All endpoints have CLI equivalents. Use `pinchtab help` for the full list. Examples are shown as `# CLI:` comments below.
 
-## Agent Attribution
+## Activity Attribution
 
-If an agent is calling the HTTP API directly, include `X-Agent-Id: <agent-id>` on the requests that should stay attributable to that agent.
+When an opaque activity-log label is required, include `X-Agent-Id: <label>` on direct HTTP API requests.
 
 Example:
 
@@ -19,9 +19,9 @@ curl -X POST /navigate \
 
 Notes:
 
-- CLI users should prefer `pinchtab --agent-id <agent-id> ...` instead of setting the header manually
-- scheduler-submitted tasks reuse their `agentId` as `X-Agent-Id` when the task is executed
-- omitted `tabId` resolves by caller identity: agent sessions use a session-scoped current tab, `X-Agent-Id` uses an agent-scoped current tab when no session is present, and anonymous requests use the shared global/default tab
+- CLI users may use `pinchtab --agent-id <label> ...` for activity-log labeling
+- scheduler-submitted tasks reuse their configured activity label as `X-Agent-Id`
+- omitted `tabId` resolves to the current tab; use an explicit `tabId` when a specific tab must be targeted
 
 ## Auth, errors and ref tokens
 
@@ -486,7 +486,7 @@ These are equivalent to using `?tabId=TARGET_ID` on top-level endpoints but foll
 
 `GET /tabs/{id}/handoff` returns the current status for that tab. `POST /tabs/{id}/resume` clears `paused_handoff` and can carry resume metadata such as `status` or `resolvedData`.
 
-## Tab locking (multi-agent)
+## Tab locking
 
 ```bash
 # Lock a tab (default 10 min; timeoutSec overrides). Returns {locked, owner, expiresAt}; conflicts are 409

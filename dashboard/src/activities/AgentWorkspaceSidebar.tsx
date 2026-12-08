@@ -87,8 +87,8 @@ export default function AgentWorkspaceSidebar({
       header={
         <div className="flex">
           {[
-            { id: "agents" as const, label: "Agents" },
-            { id: "activities" as const, label: "Activities" },
+            { id: "agents" as const, label: "Runs" },
+            { id: "activities" as const, label: "Events" },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -120,7 +120,7 @@ export default function AgentWorkspaceSidebar({
         visibleAgents.length === 0 ? (
           <div className="py-8 text-center text-sm text-text-muted">
             <div className="mb-2 text-2xl">🦀</div>
-            No agent activity observed yet
+            No browser activity observed yet
           </div>
         ) : (
           <div className="flex flex-col">

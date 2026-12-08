@@ -25,7 +25,7 @@ export default function DefaultInstanceModal({
     <Modal
       open={open}
       onClose={onClose}
-      title="Start Default Instance"
+      title="Start Browser"
       actions={
         <>
           <Button
@@ -58,7 +58,7 @@ export default function DefaultInstanceModal({
         </>
       }
     >
-      <p>Choose how to launch the default profile for this session.</p>
+      <p>Choose how to launch your browser.</p>
       {launchError && (
         <div className="mt-3 rounded border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
           {launchError}

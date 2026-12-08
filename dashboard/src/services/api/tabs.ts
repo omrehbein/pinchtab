@@ -18,6 +18,21 @@ export async function closeTab(tabId: string): Promise<void> {
   await request(`/tabs/${encodeURIComponent(tabId)}/close`, { method: "POST" });
 }
 
+export interface CloseAllTabsResult {
+  closed: number;
+  failed: number;
+  closedTabIds: string[];
+  failures: Array<{ tabId: string; error: string }>;
+}
+
+export async function closeAllTabs(): Promise<CloseAllTabsResult> {
+  return request<CloseAllTabsResult>("/close", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ all: true }),
+  });
+}
+
 export async function resumeTab(
   tabId: string,
   status = "human_completed",

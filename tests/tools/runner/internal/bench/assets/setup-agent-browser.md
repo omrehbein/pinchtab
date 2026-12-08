@@ -19,7 +19,7 @@ Do not self-grade inside the answer payload. Keep the answer factual.
 ## Environment
 
 - Fixtures: http://fixtures/ (running in Docker as fixtures hostname)
-- Session name: benchmark by default (AGENT_BROWSER_SESSION overrides)
+- Browser workspace: configured automatically by the wrapper
 - Browser driver: Docker service agent-browser
 - Pages: /, /wiki.html, /wiki-go.html, /articles.html, /search.html,
   /form.html, /dashboard.html, /ecommerce.html, /spa.html, /login.html
@@ -28,8 +28,8 @@ Do not self-grade inside the answer payload. Keep the answer factual.
 
 Use only ./scripts/ab ... — do not call agent-browser directly.
 
-The wrapper executes agent-browser inside the benchmark Docker service and preserves the shared browser session.
+The wrapper executes agent-browser inside the benchmark Docker service and preserves your browser state across commands.
 
 
-- Session state is automatic — the wrapper keeps one benchmark session across commands, so refs from a prior snapshot stay valid until the DOM changes.
+- Browser state is automatic — refs from a prior snapshot stay valid until the DOM changes.
 - record and verify each step as you go

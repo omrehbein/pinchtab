@@ -172,6 +172,10 @@ func (o *Orchestrator) WrapShorthand(fallback http.HandlerFunc) http.HandlerFunc
 		return fallback
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		if isCloseAllRequest(r) {
+			o.handleCloseAll(w, r)
+			return
+		}
 		if tabID, _ := ExtractExplicitTabID(r); tabID != "" {
 			if o.routeByTabOwner(w, r, tabID) {
 				return

@@ -84,13 +84,11 @@ with `./pinchtab server --background`.
 
 Server must be running.
 
-25. `./pinchtab session create --agent-id agentA` — capture token A.
-26. `./pinchtab session create --agent-id agentB --label "second"` — capture token B.
-27. `./pinchtab session list` — expect both sessions visible.
-28. `PINCHTAB_SESSION=<tokenA> ./pinchtab session info` — expect agent ID `agentA`.
-29. Revoke session B: extract its session ID from `session list` and
-    run `./pinchtab session revoke <id>`. Verify with `session list` it's
-    gone (or marked revoked).
+25. `./pinchtab session create --agent-id testbot --label "lifecycle"` — capture the token.
+26. `./pinchtab session list` — expect the created session to be visible.
+27. `PINCHTAB_SESSION=<token> ./pinchtab session info` — expect agent ID `testbot`.
+28. Extract its session ID from `session list`, run `./pinchtab session revoke <id>`, and verify it is gone or marked revoked.
+29. Reusing the revoked token must fail with an authentication error.
 
 ### Phase 7 — Error cases & edge cases
 

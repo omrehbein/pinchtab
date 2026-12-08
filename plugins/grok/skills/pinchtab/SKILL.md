@@ -1,6 +1,6 @@
 ---
 name: pinchtab
-description: "Use this skill when a task needs browser automation through PinchTab: open a website, inspect interactive elements, click through flows, fill out forms, scrape page text, reuse a dedicated automation profile with user approval, export screenshots or PDFs, manage multiple browser instances, or fall back to the HTTP API when the CLI is unavailable. Prefer this skill for token-efficient browser work driven by stable accessibility refs such as `e5` and `e12`."
+description: "Use this skill when a task needs browser automation through PinchTab: open a website, inspect interactive elements, click through flows, fill out forms, scrape page text, reuse a dedicated automation profile with user approval, export screenshots or PDFs, select the browser workspace for the task, or fall back to the HTTP API when the CLI is unavailable. Prefer this skill for token-efficient browser work driven by stable accessibility refs such as `e5` and `e12`."
 metadata:
   openclaw:
     requires:
@@ -27,7 +27,7 @@ CLI-first browser skill. Use `pinchtab` commands.
 
 ## Core Workflow
 
-1. Create a session: `export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent)` — do this once before any browser command.
+1. Initialize the task browser workspace before the first browser command. Use the task-provided `PINCHTAB_SESSION`.
 2. Navigate: `pinchtab nav <url> --snap` — auto-starts the local server if needed, then returns tab ID + interactive snapshot in one call.
 3. Interact: `pinchtab click <ref> --snap-diff` — returns OK + only changed elements (most token-efficient).
    - Click behavior: omit `--mode` for the normal click path, use `--mode dom`, or use `--mode dispatch`.
@@ -53,7 +53,7 @@ Fallback observation (when `--snap` wasn't used):
 - `pinchtab snap --full` — all nodes as JSON (for debugging).
 - `pinchtab text` — content only (use when snap is missing prose you need).
 
-Rules: only `nav <url>` and `session create` auto-start the default local server; `snap`, `text`, `html`, `find`, and action commands operate on an already-running server/current tab. Explicit `--server` / `PINCHTAB_SERVER` targets are never auto-started. Never act on stale refs; screenshots only for visual/debug; choose the instance/profile up front for parallel or multi-site work.
+Rules: only `nav <url>` and `session create` auto-start the default local server; `snap`, `text`, `html`, `find`, and action commands operate on an already-running server/current tab. Explicit `--server` / `PINCHTAB_SERVER` targets are never auto-started. Never act on stale refs; screenshots only for visual/debug; choose the instance/profile up front for multi-site work.
 
 ## Safety Defaults
 
@@ -87,7 +87,7 @@ If a site requires a CAPTCHA, anti-bot challenge, or other human verification, s
 
 ## Authentication and State
 
-Patterns: (1) one-off `pinchtab instance start`; (2) reuse a profile with `instance start --profile work`; (3) HTTP `POST /profiles` then `POST /profiles/<name>/start`. The `--profile` pattern requires the profile to exist first. Human setup: `pinchtab profiles create work`, authenticate headed; agents reuse headless. Agent sessions: `pinchtab session create --agent-id <id>` or `POST /sessions` → set `PINCHTAB_SESSION=ses_...`.
+Patterns: (1) one-off `pinchtab instance start`; (2) reuse a profile with `instance start --profile work`; (3) HTTP `POST /profiles` then `POST /profiles/<name>/start`. The `--profile` pattern requires the profile to exist first. Human setup: `pinchtab profiles create work`, authenticate headed, then reuse that dedicated profile headless. Initialize the task browser workspace before navigation.
 
 **Session reuse safety:** When reusing authenticated browser sessions established by a human, use a dedicated low-privilege profile — not the user's personal browsing profile. Confirm with the user before performing account-changing actions (password changes, payment, deletion, permissions) in a reused session. Restrict navigation to the sites needed for the task.
 
@@ -137,13 +137,13 @@ pinchtab tab close <tab-id>
 pinchtab instance navigate <instance-id> <url>
 ```
 
-Anonymous commands share a single current tab — if anything else navigates that tab, your next command hits the wrong page. Always create a session before your first `nav`:
+Create a browser workspace before the first `nav` so unscoped commands consistently target the current tab:
 
 ```bash
 export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent)
 ```
 
-All subsequent commands use that session's dedicated tab automatically — no `--new-tab` or `--tab <id>` needed.
+After `PINCHTAB_SESSION` is set, subsequent commands use the current tab automatically — no `--new-tab` or `--tab <id>` needed.
 
 State commands are sensitive and only belong in a user-approved diagnostics workflow:
 

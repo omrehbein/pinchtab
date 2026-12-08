@@ -152,9 +152,9 @@ pinchtab instance start --profile prof_278be873 --mode headed
 
 ## Tabs
 
-A **tab** is a single page inside an instance.
+A **tab** is a single page in your browser.
 
-Tabs belong to an instance, and therefore inherit that instance's profile state.
+Every listed tab is one of your browser tabs and inherits the browser profile's state.
 
 What a tab gives you:
 
@@ -219,10 +219,7 @@ For managed instances started by the server:
 
 That means the persistent part is the **profile state**, not the tab list.
 
-A tab opened under an agent session ends with it. When the session is revoked, expires or
-is pruned, each instance closes the tabs that session created, as long as no other caller
-has used them since. It keeps a tab that is paused for human handoff or locked, and logs
-the tab id.
+A tab opened during an automation run closes when that run is revoked. A tab paused for human handoff or locked remains open.
 
 ## Element references
 
@@ -236,13 +233,8 @@ The implementation is easiest to understand with these rules:
 
 | Relationship | What is true today |
 |---|---|
-| Server -> Instances | One server can manage many instances |
-| Bridge -> Chrome | One bridge owns one Chrome process |
-| Instance -> Profile | An instance has zero or one profile |
-| Profile -> Instance | A profile can have zero or one active managed instance at a time |
-| Instance -> Tabs | An instance can have many tabs |
-| Tab -> Instance | Every tab belongs to exactly one instance |
-| Tab -> Profile | A tab inherits the instance profile, if one exists |
+| Browser -> Tabs | Your browser can have many tabs |
+| Tab -> Profile | Every tab inherits your browser profile |
 
 Profiles are reusable persistent state. Instances are temporary runtimes that may use a profile.
 

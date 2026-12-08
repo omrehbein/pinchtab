@@ -1,8 +1,7 @@
 import type { PluginConfig, PluginRuntimeContext, ToolResult } from "./types.js";
 
-// Pinchtab isolates browser state per session token created by `POST /sessions`
-// with a distinct agentId. Without per-agent sessions every OpenClaw agent
-// shares the same browser context, so cookies/storage leak across them.
+// Pinchtab binds browser state to a session token created by `POST /sessions`.
+// The plugin keeps that credential stable so browser state persists across calls.
 //
 // Bounded like the agentSessions cache in session.ts: entries carry updatedAt
 // and are pruned by max-age + max-entries so a long-lived plugin process does
@@ -50,7 +49,7 @@ async function ensurePinchtabSession(
   const agentId = context?.agentId;
   if (!agentId) return { kind: "no-agent" };
   if (!cfg.token || !cfg.baseUrl) {
-    return { kind: "error", error: "Pinchtab plugin missing baseUrl or token; cannot create per-agent session" };
+    return { kind: "error", error: "Pinchtab plugin missing baseUrl or token; cannot create browser session" };
   }
   if (forceRefresh) pinchtabSessionTokens.delete(agentId);
   const cached = pinchtabSessionTokens.get(agentId);
@@ -146,9 +145,8 @@ async function performPinchtabFetch(
   if (!isServerTokenPath(path)) {
     const resolution = await ensurePinchtabSession(cfg, context);
     if (resolution.kind === "error") {
-      // Fail closed: do NOT silently fall back to the shared server token.
-      // Without a per-agent session, this agent would join the shared browser
-      // context, defeating per-agent isolation.
+      // Fail closed: do NOT silently fall back to the server token.
+      // Session setup must succeed before browser state can be used safely.
       return { error: resolution.error };
     }
     if (resolution.kind === "ok") {

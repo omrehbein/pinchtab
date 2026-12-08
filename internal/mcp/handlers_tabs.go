@@ -19,8 +19,16 @@ func handleListTabs(c *Client) func(context.Context, mcp.CallToolRequest) (*mcp.
 func handleCloseTab(c *Client) func(context.Context, mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 	return func(ctx context.Context, r mcp.CallToolRequest) (*mcp.CallToolResult, error) {
 		payload := map[string]any{}
-		if tabID := optTrimmedString(r, "tabId"); tabID != "" {
+		tabID := optTrimmedString(r, "tabId")
+		all, _ := optBool(r, "all")
+		if tabID != "" && all {
+			return mcp.NewToolResultError("tabId and all are mutually exclusive"), nil
+		}
+		if tabID != "" {
 			payload["tabId"] = tabID
+		}
+		if all {
+			payload["all"] = true
 		}
 		return toolResult(c.Post(ctx, "/close", payload))
 	}

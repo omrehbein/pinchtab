@@ -109,6 +109,22 @@ func (b *Bindings) ReleaseTab(id string) {
 	delete(b.byHandle, handle)
 }
 
+func (b *Bindings) OwnedTabs(p Principal) []TabBinding {
+	if b == nil || p.ProfileID == "" || p.SessionID == "" {
+		return []TabBinding{}
+	}
+	b.mu.RLock()
+	tabs := make([]TabBinding, 0)
+	for _, binding := range b.byHandle {
+		if binding.ProfileID == p.ProfileID && binding.SessionID == p.SessionID && binding.State == BindingActive {
+			tabs = append(tabs, binding)
+		}
+	}
+	b.mu.RUnlock()
+	sort.Slice(tabs, func(i, j int) bool { return tabs[i].Generation < tabs[j].Generation })
+	return tabs
+}
+
 func (b *Bindings) SessionTabIDs(sessionID string) []string {
 	if b == nil {
 		return []string{}

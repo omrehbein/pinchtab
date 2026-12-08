@@ -175,7 +175,7 @@ pinchtab nav <url> --block-images --snap
 ## General Efficiency Rules
 
 - **Use `--snap-diff` on actions.** `click e5 --snap-diff` returns OK + only changed elements in one call — most token-efficient for multi-step flows.
-- **Set a stable agent ID up front.** Use `pinchtab --agent-id <agent-id> ...`, `PINCHTAB_AGENT_ID`, or `X-Agent-Id` for raw HTTP calls so work stays attributable to the same agent.
+- **Set a stable activity label when trace attribution is required.** Use `pinchtab --agent-id <label> ...`, `PINCHTAB_AGENT_ID`, or `X-Agent-Id` for raw HTTP calls.
 - **Batch reads before writes.** Snap once, extract all refs, then act. Use `--snap-diff` on each action to see changes without re-fetching the full tree.
 - **Use `text` for extraction tasks.** If you only need to read content (not interact), `text` is cheaper than `snap` + parsing.
 - **Scope snapshots.** Use `snap -s <selector>` to target a specific section of the page when you know where the element is.

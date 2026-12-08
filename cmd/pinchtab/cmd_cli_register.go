@@ -477,17 +477,9 @@ func addRootCommands(cmds ...*cobra.Command) {
 	rootCmd.AddCommand(cmds...)
 }
 
-// addTabFlag wires a --tab flag onto the given commands. Anonymous CLI calls
-// default its value from the state file written by `nav`, which lets local
-// single-agent workflows avoid threading `--tab "$TAB"` through every command:
-//
-//	pinchtab nav http://example.com   # writes tab ID to state file
-//	pinchtab snap -i -c               # auto-reads from state file
-//
-// Explicit --tab still wins (cobra flag precedence). Identified callers
-// (PINCHTAB_SESSION, --agent-id, or PINCHTAB_AGENT_ID) leave --tab unset so the
-// server-side scoped current-tab store is authoritative. If no state file is
-// set, the server picks the active tab as before.
+// addTabFlag wires --tab onto these commands. Unscoped local calls reuse the
+// tab ID saved by nav; identified calls leave --tab unset so the server resolves
+// the current tab. Explicit --tab still wins.
 func addTabFlag(cmds ...*cobra.Command) {
 	for _, cmd := range cmds {
 		cmd.Flags().String("tab", "", "Tab ID")

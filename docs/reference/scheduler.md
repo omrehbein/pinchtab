@@ -1,6 +1,6 @@
 # Scheduler And Tasks
 
-The scheduler is an optional in-memory task queue for multi-agent coordination. It accepts tasks over `/tasks`, applies admission and fairness rules, then dispatches work to the same tab action executor used by the immediate browsing routes.
+The scheduler is an optional in-memory task queue for coordination of queued browser tasks. It accepts tasks over `/tasks`, applies admission and fairness rules, then dispatches work to the same tab action executor used by the immediate browsing routes.
 
 It does not replace the normal direct path. Routes such as `POST /tabs/{id}/action` still work independently.
 

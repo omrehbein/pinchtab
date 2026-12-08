@@ -29,7 +29,7 @@ Every field is measured; none is derived from another field in the payload.
 ## Aggregation Rule
 
 - **Which targets contribute:** every tab the instance tracks with a live context. Each is read separately with `Performance.getMetrics`, and the `page` block is the sum of the readings that arrived.
-- **Scope:** the instance. `memoryMB` is the whole process tree, which also holds the GPU and utility processes and the shared browser process; `page` covers only the tabs. The two describe different populations and are never combined or compared arithmetically.
+- **Scope:** the instance. `memoryMB` is the whole process tree, which also holds the GPU and utility processes and the browser process; `page` covers only the tabs. The two describe different populations and are never combined or compared arithmetically.
 - **Absent versus unreadable:** `page` is omitted when no tab contributed. `unreadableTargets` says how many tabs were asked and did not answer (closed or crashed mid-collection, or a read timeout). No tab is ever reported as `0` heap or `0` nodes because it could not be read: `{"unreadableTargets":0}` with no `page` means no tabs, `{"unreadableTargets":2}` with no `page` means two tabs that would not answer.
 - **Cost (measured, five tabs open):** about 1 ms per tab read and about 30 ms for the process-tree walk, so a poll is a few tens of milliseconds per instance and grows by roughly a millisecond per open tab. The dashboard's **Memory metrics** toggle does not gate the CDP reads specifically: it gates whether the dashboard polls every running instance's `/metrics` on each monitoring tick at all. `GET /metrics` on an instance always collects both.
 

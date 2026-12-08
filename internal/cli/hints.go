@@ -49,15 +49,14 @@ const SessionCreateCommand = "export PINCHTAB_SESSION=$(pinchtab session create 
 // each remedy to the mode it works in rather than prescribing one for both. The command
 // itself is unconditional — creating a session is what the caller wanted in every state,
 // and the server now answers each with its own code and remedy if it cannot.
-const NoSessionHint = "this tab is shared — no agent session is set. If agent sessions are enabled on this server, create one now; " +
-	"otherwise a full server needs sessions.agent.enabled = true in config.json and a restart, and a bridge has no agent sessions at all. " +
-	"Either way the command is: " +
+const NoSessionHint = "no browser workspace is set. Create one now; if unavailable, enable sessions.agent.enabled in config.json " +
+	"and restart the full server. Bridge mode does not support browser workspaces. The command is: " +
 	SessionCreateCommand
 
 // NextStepsRunningHints is the "Next steps" group shown when the server is up;
 // shared by the root banner and `pinchtab health` so the two stay in lockstep.
 var NextStepsRunningHints = []CommandHint{
-	{SessionCreateCommand, "# start a dedicated session"},
+	{SessionCreateCommand, "# initialize the browser workspace"},
 	{"pinchtab nav <url>", "# navigate the current tab (headless by default)"},
 	{"pinchtab snap", "# inspect interactive elements"},
 }

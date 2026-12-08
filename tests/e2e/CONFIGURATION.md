@@ -22,6 +22,10 @@ JSON paths resolve relative to the containing directory. The fixed `e2e-token` i
 
 The [native Debug template](../../configs/pinchtab-debug.json) belongs to `APPLICATION - PinchTab` and the project MCP environment; it is not the E2E default and does not identify the binary required for acceptance. Do not overwrite that active configuration while preparing acceptance tests.
 
+## Local MCP test credential
+
+After building the generated Windows binary, run [RUN - Generate Test Session Credential](../../.run/tests/Generate-Test-Session-Credential.run.xml) against the already-running local test server. The Run executes [scripts/testing/generate-test-session.ps1](../../scripts/testing/generate-test-session.ps1), reuses or creates the synthetic `session-auth-functional` profile, creates an active session and writes the credential only to ignored `.tools/pinchtab-debug/test-session.env`. It never writes the token to Run output or a tracked file. Set the local MCP `PINCHTAB_SESSION` from that file, reload the MCP registration and verify one harmless authenticated call before the scenario. Each execution creates a new session; revoke obsolete session IDs manually.
+
 ## Preparation and evidence
 
 Use the [scenario template](TEST_TEMPLATE.md). Record Run name, source config path and SHA-256, candidate revision/binary hash, effective endpoint, owned process/profile, required local pages, results and gaps. Provision authorized synthetic data before testing; missing prerequisites are not new permission requests. Tool-policy denials never authorize bypass.

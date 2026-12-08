@@ -11,6 +11,7 @@ interface Props {
   onSelect: (id: string) => void;
   onTogglePinned?: (id: string) => void;
   onTabClosed?: () => void;
+  onCloseAll?: () => void;
   onToggleTelemetry?: () => void;
   onSetTelemetry?: (active: boolean) => void;
 }
@@ -54,6 +55,7 @@ export default function TabBar({
   onSelect,
   onTogglePinned,
   onTabClosed,
+  onCloseAll,
   onToggleTelemetry,
   onSetTelemetry,
 }: Props) {
@@ -129,6 +131,17 @@ export default function TabBar({
           </div>
         );
       })}
+      {onCloseAll && tabs.length > 0 && (
+        <button
+          type="button"
+          onClick={onCloseAll}
+          aria-label="Close all tabs"
+          title="Close all tabs"
+          className="ml-auto mb-0.5 shrink-0 self-center rounded px-2 py-1 text-xs text-text-muted transition-colors hover:bg-white/10 hover:text-text-primary"
+        >
+          Close all
+        </button>
+      )}
       {(onSetTelemetry || onToggleTelemetry) && (
         <div className="ml-auto mb-0.5 flex shrink-0 items-center gap-0.5 self-center">
           <button

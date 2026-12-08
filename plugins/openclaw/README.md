@@ -2,7 +2,7 @@
 
 Browser control for AI agents via [PinchTab](https://pinchtab.com). Single-tool design — one `pinchtab` tool handles all browser operations. Minimal context bloat.
 
-> **Beta**: this plugin is in beta and is not fully tested in this release. Expect rough edges around per-agent session isolation, the `browser` compatibility alias, and OpenClaw plugin loader behavior. Production use is at your own risk — please file issues for anything you hit.
+> **Beta**: this plugin is in beta and is not fully tested in this release. Expect rough edges around browser-session continuity, the `browser` compatibility alias, and OpenClaw plugin loader behavior. Production use is at your own risk — please file issues for anything you hit.
 
 ## Install
 

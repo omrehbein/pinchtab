@@ -30,13 +30,13 @@ export const sections: Array<{
   },
   {
     id: "defaults",
-    label: "Instance Defaults",
-    description: "How new managed browser instances launch.",
+    label: "Browser Defaults",
+    description: "How your browser launches.",
   },
   {
     id: "orchestration",
-    label: "Orchestration",
-    description: "Routing strategy, port range, and allocation policy.",
+    label: "Browser Runtime",
+    description: "Browser startup, ports, and routing settings.",
   },
   {
     id: "security",
@@ -51,7 +51,7 @@ export const sections: Array<{
   {
     id: "profiles",
     label: "Profiles",
-    description: "Shared profile storage and default profile behavior.",
+    description: "Profile storage and default profile behavior.",
   },
   {
     id: "network",

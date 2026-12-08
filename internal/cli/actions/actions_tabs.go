@@ -51,6 +51,20 @@ func TabClose(client *http.Client, base, token string, tabID string, cmd *cobra.
 	output.Success()
 }
 
+// TabCloseAll closes all browser tabs.
+func TabCloseAll(client *http.Client, base, token string, cmd *cobra.Command) {
+	jsonOutput, _ := cmd.Flags().GetBool("json")
+	if jsonOutput {
+		apiclient.DoPost(client, base, token, "/close", map[string]any{"all": true})
+		return
+	}
+
+	result := apiclient.DoPostQuiet(client, base, token, "/close", map[string]any{"all": true})
+	closed, _ := result["closed"].(float64)
+	failed, _ := result["failed"].(float64)
+	output.Value(fmt.Sprintf("closed %.0f, failed %.0f", closed, failed))
+}
+
 // TabFocus switches to a tab by ID, making it the active tab
 // for subsequent commands.
 func TabFocus(client *http.Client, base, token string, tabID string, cmd *cobra.Command) string {

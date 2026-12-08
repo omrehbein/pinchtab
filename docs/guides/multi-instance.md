@@ -1,13 +1,13 @@
-# Multi-Instance
+# Operator-Managed Browser Runtime
 
-PinchTab can run multiple isolated Chrome instances at the same time. Each running instance has its own browser process, port, tabs, and profile-backed state.
+PinchTab supplies the automation with one exclusive browser. Operators provision its runtime, port, tabs, and profile-backed state.
 
 ## Mental Model
 
 - a profile is stored browser state on disk
-- an instance is a running Chrome process
-- one profile can have at most one active managed instance at a time
-- tabs belong to an instance, and tab IDs should be treated as opaque values returned by the API
+- the browser runtime is a running Chrome process
+- one profile can have at most one active browser runtime
+- every returned tab ID identifies a tab in the exclusive browser and must be treated as opaque
 
 ## Start The Orchestrator
 
@@ -140,11 +140,10 @@ If you do not pass a port, PinchTab allocates one from the configured range:
 
 When an instance stops, its port becomes available for reuse.
 
-## When To Use Explicit Multi-Instance APIs
+## Operator Runtime Controls
 
-Prefer explicit instance APIs when:
+Use explicit runtime APIs when:
 
-- multiple browser sessions must stay isolated
-- you want separate headed and headless browsers at the same time
-- you need stable profile-to-instance ownership rules
-- you are building tooling that should never depend on implicit auto-launch
+- the browser must use a prepared profile
+- headed or headless mode must be selected explicitly
+- startup must never depend on implicit auto-launch

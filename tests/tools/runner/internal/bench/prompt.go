@@ -54,7 +54,7 @@ type LaneConfig struct {
 func workflowSummary(wrapper, snapCmd string) []string {
 	return []string{
 		fmt.Sprintf("use only %s for browser actions", wrapper),
-		"keep the shared session across commands",
+		"preserve your browser state across commands",
 		fmt.Sprintf("use %s %s for actionable refs (compact interactive is default)", wrapper, snapCmd),
 		"refresh refs after any navigation or DOM change",
 		"STOP after each step completion and run ./scripts/runner step-end (records + verifies in one call) before continuing",

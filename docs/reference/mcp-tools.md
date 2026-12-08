@@ -93,7 +93,7 @@ All element-action tools accept the unified `selector`, its deprecated aliases `
 | Tool | Key Parameters | Notes |
 | --- | --- | --- |
 | `pinchtab_list_tabs` | none | Lists open tabs |
-| `pinchtab_close_tab` | `tabId` optional | Closes the given tab, or the current/default tab when omitted |
+| `pinchtab_close_tab` | `tabId` or `all` optional | Closes the given/current tab. `all=true` closes all tabs; `tabId` and `all=true` are mutually exclusive and the response reports `closed`, `failed`, `closedTabIds`, and per-tab `failures` |
 | `pinchtab_health` | none | Checks server health |
 | `pinchtab_cookies` | `tabId` | Reads cookies for a tab; requires `security.allowCookies` |
 | `pinchtab_cookies_set` | `name`, `value` required; `url`, `domain`, `path`, `sameSite`, `secure`, `httpOnly`, `expires`, `tabId` optional | Sets one cookie for session reuse; `url` defaults to the tab's current page and an empty `value` blanks the cookie; requires `security.allowCookies` |

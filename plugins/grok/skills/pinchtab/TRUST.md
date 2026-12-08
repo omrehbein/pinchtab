@@ -31,11 +31,11 @@ High-impact capabilities are **disabled by default** and require explicit config
 | File downloads | **Disabled** | `security.allowDownload` |
 | File uploads | **Disabled** | `security.allowUpload` |
 | Network interception | **Disabled** | `security.allowNetworkIntercept` |
-| `file://` navigation | **Disabled** | `security.allowFileScheme`; grants read access to local files the server can read, and `file://` has no host so it is **not** constrained by `allowedDomains` or the SSRF guard — enable only on trusted, single-tenant hosts |
+| `file://` navigation | **Disabled** | `security.allowFileScheme`; grants read access to local files the server can read, and `file://` has no host so it is **not** constrained by `allowedDomains` or the SSRF guard — enable only on a trusted host dedicated to this browser workspace |
 | Navigation domains | **Unrestricted** unless set | `security.allowedDomains`; the first-run wizard's Guard UP choice sets a local-only list |
 | Cookie access | **Disabled** | `security.allowCookies`; use only when task requires it; do not log or expose session tokens |
 
-Agents reusing authenticated browser sessions should use dedicated low-privilege profiles and confirm with the user before performing account-changing actions.
+When reusing authenticated browser state, use a dedicated low-privilege profile and confirm with the user before account-changing actions.
 
 ## Network Export Defaults
 
@@ -55,7 +55,7 @@ The background daemon (`pinchtab daemon install`) is a convenience for persisten
 
 As an alternative to the daemon, run `pinchtab server` in the foreground — it stops when the terminal closes.
 
-Agent sessions expire after **30 minutes of idle** by default (`sessions.agent.idleTimeoutSec`), and tabs can auto-close via `instanceDefaults.tabPolicy.lifecycle: "close_idle"` or freeze via `"freeze_idle"`.
+An idle browser workspace expires after **30 minutes** by default (`sessions.agent.idleTimeoutSec`), and its tab can auto-close via `instanceDefaults.tabPolicy.lifecycle: "close_idle"` or freeze via `"freeze_idle"`.
 
 ## Builds & Verification
 

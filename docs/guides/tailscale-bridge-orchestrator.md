@@ -40,12 +40,12 @@ This post walks through the exact setup, the mistakes that are easy to make, and
 
 There are several practical ways to use this setup.
 
-### Shared Browser Host
+### Remote Browser Host
 
 - machine A runs the orchestrator and dashboard
-- machine B runs one or more headed bridges
-- users and agents keep talking to machine A
-- the real browser windows live on machine B
+- machine B runs the assigned headed bridge
+- automation keeps talking to machine A
+- the exclusive browser window lives on machine B
 
 This is the easiest way to centralize browser execution without forcing every user to run Chrome locally.
 

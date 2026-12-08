@@ -1,6 +1,6 @@
-# Agent Sessions
+# Browser Workspace Sessions
 
-Agent sessions provide durable, revocable authentication for automated agents. Instead of sharing the server bearer token, each agent gets its own session token that maps to a specific `agentId`.
+A browser workspace session gives an automation run durable, revocable authentication and activity attribution without exposing the server bearer token.
 
 ## Overview
 
@@ -51,7 +51,7 @@ server refuses to load, so the repair does not need a hand edit.
 1. **Create** — `pinchtab session create --agent-id <id>` (or `POST /sessions` directly)
 2. **Use** — agent sends `Authorization: Session ses_...` with each request, or sets `PINCHTAB_SESSION`
 3. **Revoke** — `pinchtab session revoke <session-id>` (or `POST /sessions/{id}/revoke`)
-4. **End** — revoking, expiring or pruning a session closes the tabs it created on every instance, except a tab another caller has used since, a tab paused for human handoff and a locked tab
+4. **End** — revoking a session closes its browser tabs, except tabs paused for human handoff or locked
 
 ## Security
 
@@ -102,7 +102,7 @@ of routes, and every server-level gate still applies on top: `evaluate` does not
 re-enable `security.allowEvaluate`, `cookies` does not re-enable
 `security.allowCookies`, and no grant reaches an admin route.
 
-That default is a convenience for trusted automation, not a sandbox. If you need hard isolation between agents or tenants, use separate PinchTab instances.
+For untrusted automation, deploy a separate PinchTab service boundary.
 
 ## CLI Usage
 

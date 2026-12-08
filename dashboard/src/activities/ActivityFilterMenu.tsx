@@ -99,10 +99,10 @@ export function ActivityFilterFields({
       <div className="space-y-3 border-t border-border-subtle pt-4">
         {showAgentFilter && (
           <FilterSelect
-            label="Agent"
+            label="Run"
             value={filters.agentId}
             options={[
-              { value: "", label: "Any agent" },
+              { value: "", label: "Any run" },
               ...agentOptions.map((id) => ({ value: id, label: id })),
             ]}
             onChange={(event) => onFilterChange("agentId", event.target.value)}
@@ -140,10 +140,10 @@ export function ActivityFilterFields({
         {showAdvanced && (
           <div id="activity-advanced-filters" className="mt-3 space-y-3">
             <FilterSelect
-              label="Instance"
+              label="Browser"
               value={filters.instanceId}
               options={[
-                { value: "", label: "Any instance" },
+                { value: "", label: "Current browser" },
                 ...instanceOptions.map((instance) => ({
                   value: instance.id,
                   label: `${instance.profileName} · ${instance.id}`,

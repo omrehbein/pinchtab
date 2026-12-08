@@ -15,7 +15,7 @@ pinchtab mcp                            # Start the MCP stdio server
 pinchtab dashboard                      # Open the dashboard in your browser (--no-open prints the URL)
 pinchtab session create --agent-id <id> # Create an agent session (--grant limits it to capability groups)
 pinchtab session list                   # List agent sessions
-pinchtab session info                   # Show the current agent session
+pinchtab session info                   # Show the current browser workspace
 pinchtab session revoke <session-id>    # Revoke an agent session
 pinchtab daemon                         # Show daemon status
 pinchtab daemon install                 # Install as a background service
@@ -126,7 +126,7 @@ pinchtab pdf --tab <id> -o page.pdf
 Unscoped tab commands use server-side current-tab state when the caller is
 identified: `PINCHTAB_SESSION` scopes current tabs by session, while
 `--agent-id` or `PINCHTAB_AGENT_ID` scopes them by agent ID when no session is
-present. Anonymous CLI calls keep using the shared local current-tab state file.
+present. Unscoped CLI calls keep using the local current-tab state file.
 
 ## Interaction
 

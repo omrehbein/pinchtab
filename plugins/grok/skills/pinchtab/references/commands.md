@@ -43,7 +43,7 @@ Check if the server is running and healthy.
 ## Browser Commands
 
 ### `pinchtab nav <url>`
-Navigate the current tracked tab to a URL, or create one when no current tab is available. This is the browser command that auto-starts the default local server when it is not already running. Without a session, `nav` uses a shared current tab — set `PINCHTAB_SESSION` first to get an isolated tab.
+Navigate the current tracked tab to a URL, or create one when no current tab is available. This is the browser command that auto-starts the default local server when it is not already running. Set `PINCHTAB_SESSION` before `nav` so later unscoped commands consistently target the current tab.
 
 ```bash
 pinchtab nav https://pinchtab.com
@@ -76,7 +76,7 @@ pinchtab nav <url> --new-tab # Open a new tab and navigate it
 pinchtab tab close <tabId>   # Close specific tab
 ```
 
-Unscoped commands resolve the current tab by caller identity. Session-authenticated callers use a current tab scoped to that session; `--agent-id` / `PINCHTAB_AGENT_ID` callers use a current tab scoped to that agent when no session is present; anonymous CLI calls use the shared local current-tab state file.
+Unscoped commands target the current tab. `PINCHTAB_SESSION` is preferred; `--tab <id>` overrides the current target explicitly.
 
 ---
 
@@ -371,7 +371,7 @@ pinchtab storage clear --all              # both stores in one call
 `storage delete` needs a key: a bare `storage delete` is refused and names `storage clear`, which is the only verb that wipes a store. `storage clear` clears the store `--type` selects — localStorage unless you pass `--type session` — for the tab's origin, and `clear --all` empties both. `--all` is registered on `clear` only; `delete --all` is refused as an unknown flag.
 
 ### `pinchtab clipboard`
-Read and write the server's shared clipboard (not the page's).
+Read and write the browser workspace clipboard (not the page's).
 
 ```bash
 pinchtab clipboard write "text"   # alias: copy

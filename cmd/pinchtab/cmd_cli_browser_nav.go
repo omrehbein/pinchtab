@@ -93,17 +93,32 @@ var handoffStatusCmd = newTabHandoffStatusCmd()
 var tabHandoffStatusCmd = newTabHandoffStatusCmd()
 
 func newTabCloseCmd() *cobra.Command {
-	return &cobra.Command{
-		Use:   "close <id>",
-		Short: "Close a tab by ID",
-		Args:  cobra.ExactArgs(1),
+	var all bool
+	cmd := &cobra.Command{
+		Use:   "close [id]",
+		Short: "Close one tab or all tabs",
+		Args: func(cmd *cobra.Command, args []string) error {
+			if all && len(args) > 0 {
+				return errors.New("tab id and --all are mutually exclusive")
+			}
+			if !all && len(args) != 1 {
+				return errors.New("pass a tab id or --all")
+			}
+			return nil
+		},
 		Run: func(cmd *cobra.Command, args []string) {
 			runCLI(func(rt cliRuntime) {
+				if all {
+					browseractions.TabCloseAll(rt.client, rt.base, rt.token, cmd)
+					return
+				}
 				browseractions.TabClose(rt.client, rt.base, rt.token, args[0], cmd)
 				ClearTabStateFileIfCurrent(args[0])
 			})
 		},
 	}
+	cmd.Flags().BoolVar(&all, "all", false, "Close all browser tabs")
+	return cmd
 }
 
 // errNoCurrentTab refuses locally instead of issuing /tabs//<verb>: an empty path

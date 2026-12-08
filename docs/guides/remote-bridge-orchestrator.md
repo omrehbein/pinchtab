@@ -41,12 +41,12 @@ The main practical rule is:
 
 ## Good Use Cases
 
-### Shared headed browser host
+### Remote Browser Host
 
 - machine A runs the orchestrator and dashboard
-- machine B runs one or more headed bridge servers
-- agents keep a single control plane on machine A
-- actual browser rendering happens on machine B
+- machine B runs the assigned headed bridge
+- automation keeps one control plane on machine A
+- the exclusive browser renders on machine B
 
 This is useful when you want one orchestration surface but do not want to run headed Chrome on every developer machine.
 

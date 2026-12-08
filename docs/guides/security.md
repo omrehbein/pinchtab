@@ -430,14 +430,14 @@ Agent session credentials auto-expire after **30 minutes of idle** (`sessions.ag
 
 ## Agent Session Tokens
 
-For automated agents, use **agent sessions** instead of sharing the server bearer token. Each agent gets a dedicated session token (`PINCHTAB_SESSION`) that:
+For automation, use a dedicated browser workspace token (`PINCHTAB_SESSION`) instead of exposing the server bearer token. The token:
 
 - Maps to a specific `agentId` for activity tracking
-- Can be individually revoked without affecting other agents
+- Can be revoked without rotating the server token
 - Has configurable idle timeout and max lifetime
 - Never exposes the server bearer token to agents
 
-**Important:** Agent sessions are designed for trusted environments. The session management API (`/sessions`) has no per-agent authorization — any bearer-authenticated caller can manage all sessions. Do not expose these endpoints to untrusted networks.
+**Important:** Browser workspace sessions are designed for trusted environments. The session management API (`/sessions`) requires operator authority. Do not expose these endpoints to untrusted networks.
 
 See [Reference: Agent Sessions](../reference/sessions.md) for configuration and API details.
 

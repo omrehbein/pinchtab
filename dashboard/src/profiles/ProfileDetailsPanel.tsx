@@ -91,7 +91,7 @@ export default function ProfileDetailsPanel({
   if (!profile) {
     return (
       <div className="h-full min-h-112">
-        <EmptyView message="Select a profile to inspect its instance, live tabs, and logs." />
+        <EmptyView message="Select a profile to inspect its browser, tabs, and logs." />
       </div>
     );
   }

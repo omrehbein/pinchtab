@@ -419,21 +419,16 @@ pinchtab nav https://pinchtab.com/article
 pinchtab text  # ~800 tokens instead of 10,000
 ```
 
-### Multi-Instance Workflows
+### Operator-Managed Browser Runtime
 
 ```bash
-# Run multiple instances in parallel (profiles "alice" and "bob" must already exist — see POST /profiles above)
+# Start the browser runtime for a prepared profile
 curl -s -X POST http://localhost:9867/instances/start \
   -H "Authorization: Bearer $PINCHTAB_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"profileId":"alice","mode":"headless"}'
 
-curl -s -X POST http://localhost:9867/instances/start \
-  -H "Authorization: Bearer $PINCHTAB_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"profileId":"bob","mode":"headless"}'
-
-# Each instance is isolated
+# Inspect the browser runtime
 curl -H "Authorization: Bearer $PINCHTAB_TOKEN" http://localhost:9867/instances
 ```
 

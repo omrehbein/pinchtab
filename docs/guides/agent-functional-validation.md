@@ -17,6 +17,23 @@ Antes da primeira operação funcional pelo MCP:
 5. Conferir a configuração do MCP de projeto usada no cenário. O endpoint configurado deve apontar para a porta da candidata. Uma configuração que aponta para o plugin, para outro servidor ou para um artefato anterior torna o cenário `BLOCKED`.
 6. Executar `list_tabs` pelo MCP selecionado e registrar o `instanceId` observado. Correlacionar esse identificador com a instância candidata usando endpoint, porta, configuração e processo já verificados. O `instanceId` isolado não prova qual binário recebeu a solicitação.
 7. Somente depois dessa correlação executar navegação, leitura e controle de abas. Após cada ação de resultado incerto, observar o estado antes de repetir.
+8. Para validar fechamento em massa, abrir pelo menos duas abas, executar `pinchtab_close_tab({"all":true})` e comprovar `closed=2`, `failed=0` e inventário vazio. A resposta pode conter somente handles opacos que já estavam visíveis no inventário anterior.
+9. Repetir o contrato pela CLI gerada com `pinchtab close --all` e `pinchtab tabs close --all`; `tabId` combinado com `--all` deve ser recusado antes da solicitação.
+
+## Credencial local para o MCP
+
+O agente deve usar o Run assim:
+
+1. Confirmar que `[BUILD - All Platforms](../../.run/build/All-Platforms.run.xml) terminou com exit code `[0] e que existe `[C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe].
+2. Confirmar que o servidor local de teste está ativo no endpoint configurado pelo Run, por padrão `[http://127.0.0.1:19867], usando `[.tools/pinchtab-debug/config.json]. Não iniciar nem alterar a instância gerenciada pelo plugin.
+3. Executar pelo IntelliJ a configuração `[RUN - Generate Test Session Credential](../../.run/tests/Generate-Test-Session-Credential.run.xml) e exigir exit code `[0]. O Run chama `[scripts/testing/generate-test-session.ps1](../../scripts/testing/generate-test-session.ps1), reutiliza ou cria o perfil sintético `[session-auth-functional] e cria uma sessão ativa rotulada `[fixed-local-tests].
+4. Ler localmente `[.tools/pinchtab-debug/test-session.env] sem imprimir seu conteúdo. Extrair `[PINCHTAB_SESSION], `[PINCHTAB_SESSION_ID], `[PINCHTAB_PROFILE_ID], `[PINCHTAB_SERVER] e `[PINCHTAB_CONFIG] somente para a configuração e a evidência do cenário.
+5. Inserir `[PINCHTAB_SESSION] apenas no ambiente do registro MCP local que aponta para o mesmo `[PINCHTAB_SERVER] e `[PINCHTAB_CONFIG]. Nunca colocar o valor em Markdown, log, comando versionado, resposta ao usuário ou arquivo rastreado pelo Git.
+6. Recarregar o registro MCP e executar uma chamada inofensiva, como `[list_tabs]. Aceitar a credencial somente quando a chamada não retornar `[401 session_auth_required] nem `[401 bad_session].
+7. Registrar no relatório apenas o identificador da sessão, o perfil, o endpoint e o caminho da configuração; ocultar o token.
+8. Cada execução cria uma sessão nova e não revoga a anterior. Revogar manualmente pelo identificador as sessões que deixarem de ser usadas.
+
+O arquivo `[.tools/pinchtab-debug/test-session.env] é ignorado pelo Git. Se o Run imprimir o token, gravá-lo fora desse arquivo ou apontar para outra instância, o agente deve registrar `[BLOCKED] e não continuar o cenário.
 
 ## Resultado e evidência
 

@@ -12,7 +12,7 @@ For agent workflows, most runtime behavior should be configured through `config.
 | `PINCHTAB_CONFIG` | Override the config file path | Prefer this over ad hoc env overrides when automating |
 | `PINCHTAB_SESSION` | Agent session token | Sent as `Authorization: Session ...`; takes precedence over `PINCHTAB_TOKEN` |
 | `PINCHTAB_SERVER` | Same as `--server` | Targets that server instead of auto-starting a local one |
-| `PINCHTAB_AGENT_ID` | Same as `--agent-id` | Scopes the current tab per agent |
+| `PINCHTAB_AGENT_ID` | Same as `--agent-id` | Records caller identity in activity |
 | `PINCHTAB_HINTS` | `off` silences CLI advisory hints | |
 
 ## Targeting remote servers
@@ -40,20 +40,17 @@ PINCHTAB_TOKEN=...
 ```
 
 For multi-step flows on the same tab, run `pinchtab nav URL` once and then use
-unscoped commands. Anonymous CLI calls remember the current tab in a shared
-local state file. Identified callers use server-side current-tab state instead:
-agent sessions scope the current tab by session, and `--agent-id` /
-`PINCHTAB_AGENT_ID` scope it by agent ID when no session is present. Use
+unscoped commands. PinchTab remembers the current tab automatically. Use
 `--tab <id>` only when you need to target a specific tab explicitly.
 
-Or use agent sessions for per-agent identity and revocability:
+For revocable authentication, use:
 
 ```bash
 PINCHTAB_SESSION=ses_...
 ```
 
-When `PINCHTAB_SESSION` is set, the CLI uses `Authorization: Session <token>` instead of bearer auth. The session maps to a specific agentId server-side and can be revoked independently.
+When `PINCHTAB_SESSION` is set, the CLI uses `Authorization: Session <token>` instead of bearer auth. The credential can be revoked independently.
 
-A session token cannot use admin routes (`/instances*`, `/profiles*`, `/sessions*`, config): start instances and create profiles with `PINCHTAB_TOKEN` before exporting `PINCHTAB_SESSION`. Sessions exist only on `pinchtab server`, not on a standalone `pinchtab bridge`; there, use `--agent-id` / `PINCHTAB_AGENT_ID` for a per-agent current tab.
+A session token cannot use admin routes (`/instances*`, `/profiles*`, `/sessions*`, config): start instances and create profiles with `PINCHTAB_TOKEN` before exporting `PINCHTAB_SESSION`. Sessions exist only on `pinchtab server`, not on a standalone `pinchtab bridge`.
 
 Everything else should be handled through config, profiles, instances, and the `--server` flag.

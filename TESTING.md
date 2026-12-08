@@ -2,6 +2,10 @@
 
 Functional test Runs must use the [standard configuration contract](tests/e2e/CONFIGURATION.md) and [test template](tests/e2e/TEST_TEMPLATE.md). Agent-driven validation through PinchTab MCP must also follow the [generated-binary agent validation guide](docs/guides/agent-functional-validation.md). Ordinary E2E Runs use the same [default configuration](tests/e2e/config/pinchtab.json); atypical scenarios require a named Run paired with an explicit scenario configuration before execution. On Windows AMD64, validation of the current build uses only `C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe` produced by IntelliJ `BUILD - All Platforms`. Before any MCP result counts as build validation, correlate the observed `instanceId` with that exact process, endpoint, port and `PINCHTAB_CONFIG`; an operation performed by the plugin-managed instance validates only the plugin or MCP, never the generated binary. Docker E2E runs use the serialized Compose stack. See the linked documents for ownership checks, evidence requirements and protected DSH processes.
 
+## Local test session credential
+
+Use IntelliJ Run [RUN - Generate Test Session Credential](.run/tests/Generate-Test-Session-Credential.run.xml) after [BUILD - All Platforms](.run/build/All-Platforms.run.xml) while the local test server is running. The Run reuses or creates the synthetic profile `session-auth-functional`, creates a non-expiring session labeled `fixed-local-tests` and writes `PINCHTAB_SESSION` to the ignored local file `.tools/pinchtab-debug/test-session.env`. The token is shown neither in the Run output nor in repository files. Copy it only into the local MCP environment and revoke the session manually when it is no longer needed.
+
 ## Quick Start with dev
 
 The `dev` developer toolkit is the easiest way to run checks and tests:

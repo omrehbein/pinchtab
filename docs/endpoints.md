@@ -124,11 +124,9 @@ Navigation request fields:
 
 Important behavior:
 
-- `POST /navigate` creates a new tab when `tabId` is omitted for anonymous callers
-- session-authenticated callers keep a current tab per session; omitted `tabId` reuses that session's current tab when one exists, otherwise creates one
-- bearer-token callers with `X-Agent-Id` keep a current tab per agent ID when no session is present
+- when `tabId` is omitted, PinchTab uses the current browser tab when one exists; otherwise it creates a tab
 - `POST /tab` supports `new` and `focus`
-- `POST /close` closes the `tabId` supplied in the JSON body, or the caller's current/default tab when `tabId` is omitted
+- `POST /close` closes the supplied tab or the current browser tab when `tabId` is omitted
 
 ## Handoff And Manual Intervention
 
@@ -1044,8 +1042,8 @@ Scheduler routes are only present when `scheduler.enabled` is true.
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/sessions` | Create a new agent session (body: `{agentId, label?, grants?, browser?}`) |
-| `GET` | `/sessions` | List all agent sessions |
+| `POST` | `/sessions` | Create a browser workspace session (body: `{agentId, label?, grants?, browser?}`) |
+| `GET` | `/sessions` | List browser workspace sessions |
 | `GET` | `/sessions/me` | Get current session (requires `Authorization: Session` auth) |
 | `GET` | `/sessions/{id}` | Get session details by ID |
 | `POST` | `/sessions/{id}/revoke` | Revoke session |

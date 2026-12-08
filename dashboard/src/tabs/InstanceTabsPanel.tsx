@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { InstanceTab } from "../generated/types";
 import { useAppStore } from "../stores/useAppStore";
 import { SidebarPanel, TabsChart } from "../components/molecules";
+import { closeAllTabs } from "../services/api";
 import InstanceStats from "../components/molecules/InstanceStats";
 import { ErrorBoundary } from "../components/atoms";
 import TabBar from "./TabBar";
@@ -133,6 +134,13 @@ export default function InstanceTabsPanel({
           telemetryActive={showTelemetry}
           newTabsCount={newTabsCount}
           handoffTabs={handoffTabs}
+          onCloseAll={async () => {
+            try {
+              await closeAllTabs();
+            } catch (error) {
+              console.error("Failed to close all tabs", error);
+            }
+          }}
           onSelect={(id) => {
             setAcknowledgedTabIds(currentTabIds);
             setSelectedTabId(id);
