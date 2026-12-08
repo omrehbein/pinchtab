@@ -96,6 +96,7 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	if sessionStore.Enabled() {
 		sessionAPI = dashboard.NewSessionAPI(sessionStore, cfg.BrowsersAvailable)
 		sessionAPI.SetSessionTabSource(orch.SessionTabIDs)
+		sessionAPI.SetProfileExists(func(profileID string) bool { _, err := profMgr.FindByID(profileID); return err == nil })
 	}
 
 	orch.OnEvent(func(evt orchestrator.InstanceEvent) {
@@ -312,7 +313,6 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 
 	maintenanceCtx, maintenanceCancel := context.WithCancel(context.Background())
 	go orch.RunMaintenance(maintenanceCtx)
-	go sessionStore.RunMaintenance(maintenanceCtx)
 	go sessions.RunMaintenance(maintenanceCtx)
 
 	shutdownOnce := &sync.Once{}

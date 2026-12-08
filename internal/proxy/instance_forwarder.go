@@ -22,7 +22,7 @@ type InstanceForwardOptions struct {
 	AllowedURL        func(*url.URL) bool
 	RequestHeaders    http.Header
 	OnResponseHeaders func(*http.Request, *http.Response)
-	OnResponseBody    func(*http.Request, []byte)
+	OnResponseBody    func(*http.Request, []byte) []byte
 }
 
 // ForwardToInstance keeps target selection and authorization outside HTTP transport.
@@ -120,6 +120,9 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 		ModifyResponse: func(response *http.Response) error {
 			recordInstanceFailureReason(w, response)
 			enrichInstanceActivity(request, response.Header)
+			if options.OnResponseHeaders != nil {
+				options.OnResponseHeaders(request, response)
+			}
 			if request.Method != http.MethodHead && options.OnResponseBody != nil && isSmallInstanceJSON(response) {
 				body, err := io.ReadAll(io.LimitReader(response.Body, response.ContentLength))
 				if err != nil {
@@ -129,11 +132,10 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 					return io.ErrUnexpectedEOF
 				}
 				_ = response.Body.Close()
-				options.OnResponseBody(request, body)
+				body = options.OnResponseBody(request, body)
+				response.ContentLength = int64(len(body))
+				response.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
 				response.Body = io.NopCloser(bytes.NewReader(body))
-			}
-			if options.OnResponseHeaders != nil {
-				options.OnResponseHeaders(request, response)
 			}
 			if response.StatusCode != http.StatusSwitchingProtocols {
 				for name := range response.Header {

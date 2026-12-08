@@ -4,9 +4,10 @@ The reusable behavior specification is [google-gaz-noticia.feature](google-gaz-n
 
 ## Environment and prerequisites
 
-- Run the project's native Go configuration APPLICATION - PinchTab, using bridge and its isolated local configuration. Keep its profile, port and credentials separate from the Harness plugin.
+- Execute IntelliJ `BUILD - All Platforms`, then run exactly `C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe` with bridge and an isolated local configuration. Keep its profile, port and credentials separate from the Harness plugin.
 - Use only the project's exposed MCP pinchtab-dev browser tools. Do not substitute the Harness plugin, CLI, direct HTTP or another browser.
-- Record the actual build identity when verified; otherwise mark it unknown. Record the action engine returned by each action; never infer it from the tool name.
+- Before navigating, verify that pinchtab-dev points to the candidate endpoint; call `list_tabs`; record `instanceId`; correlate it with the candidate PID, executable, command line, port and `PINCHTAB_CONFIG` as required by the [agent functional validation guide](../docs/guides/agent-functional-validation.md). If the MCP reaches the plugin-managed instance or correlation is missing, record `BLOCKED`; successful browsing does not validate the build.
+- Record the verified build path, size and SHA-256. Record the action engine returned by each action; never infer it from the tool name.
 - Public unauthenticated browsing only. No account operations, purchases, submissions other than the search query, installations or configuration changes.
 - Identify a task-owned tab using list_tabs. Reuse that tab; if none exists, create one for this execution. Retain the exact returned tabId. Never reuse human tabs.
 - Test data: Google URL https://www.google.com/, query `gaz noticias`, expected destination domain gaz.com.br. News content is dynamic; do not hard-code an article.
@@ -47,7 +48,7 @@ Write one report per requested execution, separately under tests/manual/results/
 
 Record:
 
-- Scenario ID/version, timestamp with timezone, environment/endpoint, verified build identity or unknown, tool namespace and task tab ID.
+- Scenario ID/version, timestamp with timezone, environment/endpoint, generated binary path, size and SHA-256, PID and command line, `PINCHTAB_CONFIG`, MCP namespace, `instanceId` correlation and task tab ID.
 - Ordered calls: tool name, arguments, returned response, previous observable evidence and next-step criterion. Preserve raw returns before presentation filtering; redact secrets and incidental personal data explicitly. Do not record private reasoning.
 - Engine and dispatchStatus when returned; final observed URL/title; PASS, FAIL or BLOCKED and NOT RUN steps.
 - Article URL and summary only if the body was actually read.

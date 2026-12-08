@@ -18,6 +18,7 @@ type SessionAPI struct {
 	store             *session.Store
 	browsersAvailable []string
 	sessionTabIDs     func(string) []string
+	profileExists     func(string) bool
 }
 
 // SetSessionTabSource wires the orchestrator's successful-creation ledger into
@@ -25,6 +26,12 @@ type SessionAPI struct {
 func (a *SessionAPI) SetSessionTabSource(source func(string) []string) {
 	if a != nil {
 		a.sessionTabIDs = source
+	}
+}
+
+func (a *SessionAPI) SetProfileExists(source func(string) bool) {
+	if a != nil {
+		a.profileExists = source
 	}
 }
 
@@ -88,17 +95,22 @@ func (a *SessionAPI) handlerFor(pattern string) http.HandlerFunc {
 
 func (a *SessionAPI) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		AgentID string   `json:"agentId"`
-		Label   string   `json:"label,omitempty"`
-		Browser string   `json:"browser,omitempty"`
-		Grants  []string `json:"grants,omitempty"`
+		ProfileID string `json:"profileId"`
+		SessionID string `json:"sessionId,omitempty"`
+		Label     string `json:"label,omitempty"`
+		Browser   string `json:"browser,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		httpx.ErrorCode(w, http.StatusBadRequest, "bad_request", "invalid request body", false, nil)
 		return
 	}
-	if strings.TrimSpace(req.AgentID) == "" {
-		httpx.ErrorCode(w, http.StatusBadRequest, "missing_agent_id", "agentId is required", false, nil)
+	req.ProfileID = strings.TrimSpace(req.ProfileID)
+	if req.ProfileID == "" {
+		httpx.ErrorCode(w, http.StatusBadRequest, "missing_profile_id", "profileId is required", false, nil)
+		return
+	}
+	if a.profileExists == nil || !a.profileExists(req.ProfileID) {
+		httpx.ErrorCode(w, http.StatusBadRequest, "unknown_profile_id", "profileId does not identify an existing profile", false, nil)
 		return
 	}
 	if req.Browser != "" {
@@ -107,48 +119,20 @@ func (a *SessionAPI) handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
-	grants, err := session.ValidateGrants(req.Grants)
-	if err != nil {
-		httpx.ErrorCode(w, http.StatusBadRequest, "invalid_grant", err.Error(), false, nil)
-		return
-	}
-
-	sessionID, token, err := a.store.Create(req.AgentID, req.Label, req.Browser)
+	sessionID, token, err := a.store.Create(req.ProfileID, req.Label, req.Browser)
 	if err != nil {
 		httpx.ErrorCode(w, http.StatusInternalServerError, "create_failed", "failed to create session", false, nil)
 		return
 	}
-	// Scoped before the token is published: nothing else knows the token yet, so
-	// the session cannot authenticate anything between the two writes.
-	if len(grants) > 0 {
-		a.store.SetGrants(sessionID, grants)
-	}
-
 	sess, _ := a.store.Get(sessionID)
-
-	activity.EnrichRequest(r, activity.Update{
-		SessionID: sessionID,
-		AgentID:   sess.AgentID,
-		Action:    "sessions",
-	})
-
-	resp := map[string]any{
-		"id":           sessionID,
-		"agentId":      sess.AgentID,
-		"label":        sess.Label,
-		"sessionToken": token,
-		"createdAt":    sess.CreatedAt,
-		"expiresAt":    sess.ExpiresAt,
-		"status":       sess.Status,
+	activity.EnrichRequest(r, activity.Update{SessionID: sessionID, ProfileID: sess.ProfileID, Action: "sessions"})
+	resp := map[string]any{"id": sessionID, "profileId": sess.ProfileID, "sessionToken": token,
+		"createdAt": sess.CreatedAt, "status": sess.Status}
+	if sess.Label != "" {
+		resp["label"] = sess.Label
 	}
 	if sess.Browser != "" {
 		resp["browser"] = sess.Browser
-	}
-	// Echoed so the caller can see the scope it asked for was applied. A silently
-	// dropped grants key is what let an unscoped session look scoped.
-	if len(sess.Grants) > 0 {
-		resp["grants"] = sess.Grants
 	}
 	httpx.JSON(w, http.StatusCreated, resp)
 }

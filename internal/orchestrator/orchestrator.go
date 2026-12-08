@@ -264,7 +264,6 @@ func (o *Orchestrator) RunMaintenance(ctx context.Context) {
 // closes without passing through the proxy — bridge-side idle eviction and
 // window.close() among them — so both need periodic reconciliation.
 func (o *Orchestrator) runMaintenanceOnce(idleTTL time.Duration, maxAgent int) {
-	o.bindings.PruneAgents(idleTTL, maxAgent)
 	if o.instanceMgr != nil {
 		o.instanceMgr.Locator.RefreshAll()
 	}

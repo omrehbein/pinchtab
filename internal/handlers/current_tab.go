@@ -171,22 +171,15 @@ func (s *CurrentTabStore) ClearTab(tabID string) {
 
 func currentTabScopeFromRequest(r *http.Request) currentTabScope {
 	if sess, ok := session.FromRequest(r); ok && sess != nil {
-		if id := strings.TrimSpace(sess.ID); id != "" {
-			return scopedCurrentTab(currentTabScopeSession, id)
+		if sess.ProfileID != "" && sess.ID != "" {
+			return scopedCurrentTab(currentTabScopeSession, sess.ProfileID+":"+sess.ID)
 		}
 	}
-	if r != nil {
-		// X-PinchTab-Session-Id is internal metadata; honor it only on
-		// trusted-internal-proxy hops (orchestrator → instance) where the
-		// strip middleware preserved the header. Public requests have it
-		// stripped at ingress, but defense in depth.
-		if IsTrustedInternalProxy(r) {
-			if id := strings.TrimSpace(r.Header.Get(activity.HeaderPTSessionID)); id != "" {
-				return scopedCurrentTab(currentTabScopeSession, id)
-			}
-		}
-		if id := strings.TrimSpace(r.Header.Get(activity.HeaderAgentID)); id != "" {
-			return scopedCurrentTab(currentTabScopeAgent, id)
+	if r != nil && IsTrustedInternalProxy(r) {
+		profileID := strings.TrimSpace(r.Header.Get(activity.HeaderPTProfileID))
+		sessionID := strings.TrimSpace(r.Header.Get(activity.HeaderPTSessionID))
+		if profileID != "" && sessionID != "" {
+			return scopedCurrentTab(currentTabScopeSession, profileID+":"+sessionID)
 		}
 	}
 	return currentTabScope{kind: currentTabScopeGlobal, key: currentTabScopeGlobal, label: "global"}

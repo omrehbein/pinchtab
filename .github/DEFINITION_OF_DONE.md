@@ -19,6 +19,7 @@ These run automatically via `ci.yml`. If your PR fails them, fix and re-push.
   - ✅ Good: `// Chrome may not be installed in CI, so empty result is valid`
 
 ## Manual — Testing (Required)
+- [ ] **Agent/MCP validation uses the generated binary** — On Windows AMD64, use `C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe` from IntelliJ `BUILD - All Platforms`; before accepting an MCP result, record and correlate `instanceId`, PID, executable, command line, endpoint, port and `PINCHTAB_CONFIG`. A plugin-managed or otherwise uncorrelated instance does not validate the build. Follow [`docs/guides/agent-functional-validation.md`](../docs/guides/agent-functional-validation.md).
 - [ ] **New/changed functionality has tests** — Same-package unit tests preferred
 - [ ] **Docker E2E tests run locally** — If you modified handlers/bridge/tabs, run: `./dev e2e basic` and/or the narrower suite you changed, for example `./dev e2e api`, `./dev e2e cli`, or `./dev e2e infra`
 - [ ] **npm commands work** (if npm wrapper touched):
@@ -45,6 +46,7 @@ These run automatically via `ci.yml`. If your PR fails them, fix and re-push.
 ```markdown
 ## Definition of Done
 - [ ] Unit + Docker E2E tests added & passing
+- [ ] Agent/MCP validation correlated to `bin/windows-amd64/pinchtab.exe` from `BUILD - All Platforms`
 - [ ] Error handling explicit (wrapped with %w)
 - [ ] No regressions in stealth/perf/persistence
 - [ ] No redundant comments (explain why, not what)

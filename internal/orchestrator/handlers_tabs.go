@@ -75,7 +75,7 @@ func (o *Orchestrator) handleInstanceTabOpen(w http.ResponseWriter, r *http.Requ
 		}
 	}
 	o.handleProxyResponseHeaders(r, resp, inst.ID)
-	enrichActivityFromResponse(r, body)
+	body = o.enrichAndRewriteProxyResponse(r, body)
 	copyProxyResponse(w, resp, body)
 }
 

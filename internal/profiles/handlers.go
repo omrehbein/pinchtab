@@ -123,24 +123,19 @@ func (pm *ProfileManager) handleCreate(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 400, fmt.Errorf("name required"))
 		return
 	}
-
-	meta := ProfileMeta{
-		Description: req.Description,
-		UseWhen:     req.UseWhen,
-	}
-
+	meta := ProfileMeta{Description: req.Description, UseWhen: req.UseWhen}
 	if err := pm.CreateWithMeta(req.Name, meta); err != nil {
 		httpx.Error(w, profileMutationStatus(err), err)
 		return
 	}
-
-	generatedID := profileID(req.Name)
-	authn.AuditLog(r, "profile.created", "profileId", generatedID, "profileName", req.Name)
-	httpx.JSON(w, 200, map[string]any{
-		"status": "created",
-		"id":     generatedID,
-		"name":   req.Name,
-	})
+	dir, err := pm.findProfileDirByName(req.Name)
+	if err != nil {
+		httpx.Error(w, 500, err)
+		return
+	}
+	created := readProfileMeta(dir)
+	authn.AuditLog(r, "profile.created", "profileId", created.ID, "profileName", req.Name)
+	httpx.JSON(w, 200, map[string]any{"status": "created", "id": created.ID, "name": req.Name})
 }
 
 func (pm *ProfileManager) handleImport(w http.ResponseWriter, r *http.Request) {
@@ -397,8 +392,14 @@ func (pm *ProfileManager) handleUpdateByID(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
-	authn.AuditLog(r, "profile.updated", "profileId", profileID(finalName), "profileName", finalName)
-	httpx.JSON(w, 200, map[string]any{"status": "updated", "id": profileID(finalName), "name": finalName})
+	dir, err := pm.findProfileDirByName(finalName)
+	if err != nil {
+		httpx.Error(w, 500, err)
+		return
+	}
+	profile := readProfileMeta(dir)
+	authn.AuditLog(r, "profile.updated", "profileId", profile.ID, "profileName", finalName)
+	httpx.JSON(w, 200, map[string]any{"status": "updated", "id": profile.ID, "name": finalName})
 }
 
 func (pm *ProfileManager) handleResetByIDOrName(w http.ResponseWriter, r *http.Request) {

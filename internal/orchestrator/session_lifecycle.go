@@ -20,29 +20,7 @@ const (
 )
 
 func (o *Orchestrator) SessionLifecycleHook() session.LifecycleHook {
-	if o == nil {
-		return func(session.LifecycleEvent) {}
-	}
-	return func(evt session.LifecycleEvent) {
-		if evt.SessionID == "" {
-			return
-		}
-		o.bindings.ClearSession(evt.SessionID)
-		ctx, slots, ok := o.beginSessionClose()
-		if !ok {
-			return
-		}
-		go func() {
-			defer o.sessionCloses.Done()
-			select {
-			case slots <- struct{}{}:
-			case <-ctx.Done():
-				return
-			}
-			defer func() { <-slots }()
-			o.closeEndedSessionTabs(ctx, evt.SessionID)
-		}()
-	}
+	return func(session.LifecycleEvent) {}
 }
 
 func (o *Orchestrator) beginSessionClose() (context.Context, chan struct{}, bool) {

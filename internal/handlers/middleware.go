@@ -19,7 +19,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
-	"github.com/pinchtab/pinchtab/internal/remedy"
 	"github.com/pinchtab/pinchtab/internal/session"
 )
 
@@ -242,23 +241,9 @@ func AuthMiddlewareWithSessions(live *config.Live, sessions *browsersession.Mana
 				httpx.ErrorCode(w, 401, "bad_session", "invalid or expired agent session", false, nil)
 				return
 			}
-			if refusal, refused := sessionRequestRefusal(r, sess); refused {
-				details := remedy.Details(refusal.hint, refusal.remedy)
-				details["safeControlledEnvironmentOnly"] = true
-				httpx.ErrorCode(w, http.StatusForbidden, "session_scope_forbidden", "agent session is not allowed to access this endpoint", false, details)
-				return
-			}
-			if !agentSessions.Touch(sess.ID) {
-				w.Header().Set("WWW-Authenticate", `Session realm="pinchtab", error="bad_session"`)
-				httpx.ErrorCode(w, 401, "bad_session", "invalid or expired agent session", false, nil)
-				return
-			}
-			r.Header.Set(activity.HeaderAgentID, sess.AgentID)
+			r.Header.Set(activity.HeaderPTProfileID, sess.ProfileID)
 			r.Header.Set(activity.HeaderPTSessionID, sess.ID)
-			activity.EnrichRequest(r, activity.Update{
-				AgentID:   sess.AgentID,
-				SessionID: sess.ID,
-			})
+			activity.EnrichRequest(r, activity.Update{ProfileID: sess.ProfileID, SessionID: sess.ID})
 			r = session.WithSession(r, sess)
 			sessValue := creds.Value
 			revalidate = func() bool {

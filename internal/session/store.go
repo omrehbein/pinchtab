@@ -5,7 +5,6 @@
 package session
 
 import (
-	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -21,16 +20,13 @@ import (
 
 // Session represents a durable, revocable authenticated session.
 type Session struct {
-	ID         string    `json:"id"`
-	AgentID    string    `json:"agentId"`
-	Label      string    `json:"label,omitempty"`
-	Browser    string    `json:"browser,omitempty"`
-	TokenHash  [32]byte  `json:"-"`
-	CreatedAt  time.Time `json:"createdAt"`
-	LastSeenAt time.Time `json:"lastSeenAt"`
-	ExpiresAt  time.Time `json:"expiresAt,omitempty"`
-	Status     string    `json:"status"`
-	Grants     []string  `json:"grants,omitempty"`
+	ID        string    `json:"id"`
+	ProfileID string    `json:"profileId"`
+	Label     string    `json:"label,omitempty"`
+	Browser   string    `json:"browser,omitempty"`
+	TokenHash [32]byte  `json:"-"`
+	CreatedAt time.Time `json:"createdAt"`
+	Status    string    `json:"status"`
 }
 
 // The auth modes sessions.agent.mode may name. ModeRequired is vocabulary, not
@@ -70,8 +66,6 @@ func ModeServes(mode string) bool {
 type Config struct {
 	Enabled     bool
 	Mode        string
-	IdleTimeout time.Duration
-	MaxLifetime time.Duration
 	PersistPath string
 }
 
@@ -79,9 +73,9 @@ type Config struct {
 // components (orchestrator binding eviction, instance current-tab cleanup)
 // may want to react to.
 type LifecycleEvent struct {
+	ProfileID string
 	SessionID string
-	AgentID   string
-	Reason    string // "revoked" | "expired" | "pruned"
+	Reason    string
 }
 
 // LifecycleHook receives events after a store mutation has committed.
@@ -91,12 +85,11 @@ type LifecycleHook func(LifecycleEvent)
 
 // Store manages authenticated sessions with persistence.
 type Store struct {
-	mu            sync.Mutex
-	sessions      map[string]*Session   // keyed by session ID
-	byTokenHash   map[[32]byte]*Session // secondary index: token hash → session (mirrors `sessions`)
-	cfg           Config
-	now           func() time.Time
-	lastTouchSave time.Time // last time a LastSeen-only update was flushed (debounce gate)
+	mu          sync.Mutex
+	sessions    map[string]*Session   // keyed by session ID
+	byTokenHash map[[32]byte]*Session // secondary index: token hash → session (mirrors `sessions`)
+	cfg         Config
+	now         func() time.Time
 
 	// Persistence is split off the data lock: a snapshot is built under mu (with
 	// a monotonic saveSeq), then marshalled + written under saveMu so routine
@@ -114,22 +107,11 @@ type Store struct {
 	lifecycleHooks []LifecycleHook
 }
 
-// touchPersistInterval bounds how often a LastSeen-only update is flushed to
-// disk; in-memory LastSeenAt is always current, so this only delays durability
-// of the idle-timeout clock by < interval (negligible vs the multi-day idle timeout).
-const touchPersistInterval = 30 * time.Second
-
 const (
-	DefaultIdleTimeout = 7 * 24 * time.Hour
-	DefaultMaxLifetime = 30 * 24 * time.Hour
-
 	StatusActive  = "active"
 	StatusRevoked = "revoked"
-	StatusExpired = "expired"
 
 	LifecycleReasonRevoked = "revoked"
-	LifecycleReasonExpired = "expired"
-	LifecycleReasonPruned  = "pruned"
 )
 
 // OnLifecycle registers a hook for session lifecycle events. Hooks run
@@ -185,13 +167,41 @@ func NewStore(cfg Config) *Store {
 	return s
 }
 
+func (s *Store) Enabled() bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.Enabled && ModeServes(s.cfg.Mode)
+}
+
+func (s *Store) DisabledBy() []string {
+	if s == nil {
+		return []string{SettingEnabled, SettingMode}
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	off := make([]string, 0, 2)
+	if !s.cfg.Enabled {
+		off = append(off, SettingEnabled)
+	}
+	if !ModeServes(s.cfg.Mode) {
+		off = append(off, SettingMode)
+	}
+	return off
+}
+
+func (s *Store) PersistPath() string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.cfg.PersistPath
+}
+
 func (s *Store) applyConfig(cfg Config) {
-	if cfg.IdleTimeout <= 0 {
-		cfg.IdleTimeout = DefaultIdleTimeout
-	}
-	if cfg.MaxLifetime <= 0 {
-		cfg.MaxLifetime = DefaultMaxLifetime
-	}
 	if cfg.Mode == "" {
 		cfg.Mode = ModePreferred
 	}
@@ -200,11 +210,14 @@ func (s *Store) applyConfig(cfg Config) {
 
 // Create generates a new session and returns the session ID and
 // plaintext token. The token is returned exactly once and is never stored.
-func (s *Store) Create(agentID, label, browser string) (sessionID, sessionToken string, err error) {
+func (s *Store) Create(profileID, label, browser string) (sessionID, sessionToken string, err error) {
 	if s == nil {
 		return "", "", fmt.Errorf("store is nil")
 	}
-
+	profileID = strings.TrimSpace(profileID)
+	if profileID == "" {
+		return "", "", fmt.Errorf("profile id is required")
+	}
 	id, err := generateSessionID()
 	if err != nil {
 		return "", "", err
@@ -213,24 +226,14 @@ func (s *Store) Create(agentID, label, browser string) (sessionID, sessionToken 
 	if err != nil {
 		return "", "", err
 	}
-
-	now := s.now()
 	session := &Session{
-		ID:         id,
-		AgentID:    strings.TrimSpace(agentID),
-		Label:      strings.TrimSpace(label),
-		Browser:    strings.TrimSpace(browser),
-		TokenHash:  hashToken(token),
-		CreatedAt:  now,
-		LastSeenAt: now,
-		Status:     StatusActive,
+		ID: id, ProfileID: profileID, Label: strings.TrimSpace(label), Browser: strings.TrimSpace(browser),
+		TokenHash: hashToken(token), CreatedAt: s.now(), Status: StatusActive,
 	}
-
-	job, persist := s.registerSession(session, now)
+	job, persist := s.registerSession(session)
 	if persist {
 		s.writeSnapshot(job)
 	}
-
 	return id, token, nil
 }
 
@@ -239,10 +242,9 @@ func (s *Store) Create(agentID, label, browser string) (sessionID, sessionToken 
 // the expiry used to be built from s.cfg.MaxLifetime BEFORE the lock was taken,
 // which is a race against UpdateConfig, and a rule about where a field may be read
 // is only enforceable when the reads have a named home.
-func (s *Store) registerSession(session *Session, now time.Time) (snapshotJob, bool) {
+func (s *Store) registerSession(session *Session) (snapshotJob, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	session.ExpiresAt = now.Add(s.cfg.MaxLifetime)
 	s.sessions[session.ID] = session
 	s.byTokenHash[session.TokenHash] = session
 	return s.snapshotLocked()
@@ -251,15 +253,15 @@ func (s *Store) registerSession(session *Session, now time.Time) (snapshotJob, b
 // Authenticate validates a token and returns the associated session.
 // It updates LastSeenAt on success.
 func (s *Store) Authenticate(token string) (*Session, bool) {
-	return s.authenticate(token, true)
+	return s.authenticate(token)
 }
 
 // AuthenticateWithoutTouch validates a token without updating LastSeenAt.
 func (s *Store) AuthenticateWithoutTouch(token string) (*Session, bool) {
-	return s.authenticate(token, false)
+	return s.authenticate(token)
 }
 
-func (s *Store) authenticate(token string, touch bool) (*Session, bool) {
+func (s *Store) authenticate(token string) (*Session, bool) {
 	if s == nil {
 		return nil, false
 	}
@@ -267,52 +269,17 @@ func (s *Store) authenticate(token string, touch bool) (*Session, bool) {
 	if token == "" {
 		return nil, false
 	}
-
 	hash := hashToken(token)
-	now := s.now()
-
-	var (
-		match      *Session
-		ok         bool
-		expiredEvt *LifecycleEvent
-		job        snapshotJob
-		persist    bool
-	)
-
-	func() {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-
-		sess, found := s.byTokenHash[hash]
-		if !found || sess.Status != StatusActive {
-			return
-		}
-		// Defense-in-depth: the map key already matched, but keep a constant-time
-		// compare on the single candidate so the final match path is timing-safe.
-		if subtle.ConstantTimeCompare(hash[:], sess.TokenHash[:]) != 1 {
-			return
-		}
-		if s.isExpired(sess, now) {
-			sess.Status = StatusExpired
-			job, persist = s.snapshotLocked()
-			expiredEvt = &LifecycleEvent{SessionID: sess.ID, AgentID: sess.AgentID, Reason: LifecycleReasonExpired}
-			return
-		}
-		if touch {
-			sess.LastSeenAt = now
-			job, persist = s.maybeSnapshotTouchLocked(now)
-		}
-		match = cloneSessionLocked(sess)
-		ok = true
-	}()
-
-	if persist {
-		s.writeSnapshot(job)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, found := s.byTokenHash[hash]
+	if !found || sess.Status != StatusActive {
+		return nil, false
 	}
-	if expiredEvt != nil {
-		s.dispatchLifecycle([]LifecycleEvent{*expiredEvt})
+	if subtle.ConstantTimeCompare(hash[:], sess.TokenHash[:]) != 1 {
+		return nil, false
 	}
-	return match, ok
+	return cloneSessionLocked(sess), true
 }
 
 // Touch updates LastSeenAt for an active, unexpired session.
@@ -320,32 +287,10 @@ func (s *Store) Touch(sessionID string) bool {
 	if s == nil {
 		return false
 	}
-
-	now := s.now()
-
 	s.mu.Lock()
-
+	defer s.mu.Unlock()
 	sess, ok := s.sessions[strings.TrimSpace(sessionID)]
-	if !ok || sess.Status != StatusActive {
-		s.mu.Unlock()
-		return false
-	}
-	if s.isExpired(sess, now) {
-		sess.Status = StatusExpired
-		job, persist := s.snapshotLocked()
-		s.mu.Unlock()
-		if persist {
-			s.writeSnapshot(job)
-		}
-		return false
-	}
-	sess.LastSeenAt = now
-	job, persist := s.maybeSnapshotTouchLocked(now)
-	s.mu.Unlock()
-	if persist {
-		s.writeSnapshot(job)
-	}
-	return true
+	return ok && sess.Status == StatusActive
 }
 
 // cloneSessionLocked returns a copy no caller can use to mutate store-owned
@@ -353,7 +298,6 @@ func (s *Store) Touch(sessionID string) bool {
 // Caller must hold s.mu.
 func cloneSessionLocked(sess *Session) *Session {
 	cp := *sess
-	cp.Grants = append([]string(nil), sess.Grants...)
 	return &cp
 }
 
@@ -386,54 +330,22 @@ func (s *Store) List() []Session {
 	return out
 }
 
-// SetGrants replaces a session's capability grants and persists the change. The
-// input is cloned so the store owns the slice. Returns false if no such session.
-func (s *Store) SetGrants(sessionID string, grants []string) bool {
+// Revoke marks a session as revoked.
+func (s *Store) Revoke(sessionID string) bool {
 	if s == nil {
 		return false
 	}
+	var event LifecycleEvent
 	s.mu.Lock()
 	sess, ok := s.sessions[strings.TrimSpace(sessionID)]
 	if !ok {
 		s.mu.Unlock()
 		return false
 	}
-	sess.Grants = append([]string(nil), grants...)
+	sess.Status = StatusRevoked
 	job, persist := s.snapshotLocked()
+	event = LifecycleEvent{ProfileID: sess.ProfileID, SessionID: sess.ID, Reason: LifecycleReasonRevoked}
 	s.mu.Unlock()
-	if persist {
-		s.writeSnapshot(job)
-	}
-	return true
-}
-
-// Revoke marks a session as revoked.
-func (s *Store) Revoke(sessionID string) bool {
-	if s == nil {
-		return false
-	}
-
-	var (
-		event   LifecycleEvent
-		job     snapshotJob
-		persist bool
-	)
-	revoked := func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-
-		sess, ok := s.sessions[strings.TrimSpace(sessionID)]
-		if !ok {
-			return false
-		}
-		sess.Status = StatusRevoked
-		job, persist = s.snapshotLocked()
-		event = LifecycleEvent{SessionID: sess.ID, AgentID: sess.AgentID, Reason: LifecycleReasonRevoked}
-		return true
-	}()
-	if !revoked {
-		return false
-	}
 	if persist {
 		s.writeSnapshot(job)
 	}
@@ -448,137 +360,14 @@ func (s *Store) UpdateConfig(cfg Config) {
 	}
 	s.mu.Lock()
 	s.applyConfig(cfg)
-	events := s.pruneExpiredLocked()
 	job, persist := s.snapshotLocked()
 	s.mu.Unlock()
 	if persist {
 		s.writeSnapshot(job)
 	}
-	s.dispatchLifecycle(events)
 }
 
 // MaintenanceInterval is how often RunMaintenance sweeps expired sessions.
-const MaintenanceInterval = 5 * time.Minute
-
-// PruneExpired drops revoked and expired sessions, persists the result, and
-// dispatches the resulting lifecycle events so downstream bindings are cleared.
-func (s *Store) PruneExpired() {
-	if s == nil {
-		return
-	}
-	s.mu.Lock()
-	events := s.pruneExpiredLocked()
-	var (
-		job     snapshotJob
-		persist bool
-	)
-	if len(events) > 0 {
-		job, persist = s.snapshotLocked()
-	}
-	s.mu.Unlock()
-	if persist {
-		s.writeSnapshot(job)
-	}
-	s.dispatchLifecycle(events)
-}
-
-// RunMaintenance sweeps expired sessions until ctx is done. Expiry is otherwise
-// only noticed when a session's own token is presented again, so a session that
-// is simply abandoned — the usual end of an agent run — is never detected, and
-// it plus any downstream binding keyed on its id survive for the life of the
-// process.
-func (s *Store) RunMaintenance(ctx context.Context) {
-	if s == nil {
-		return
-	}
-	t := time.NewTicker(MaintenanceInterval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			s.PruneExpired()
-		}
-	}
-}
-
-// Enabled is the ONE predicate every consumer of agent sessions asks — the front
-// door's session branch, the session API's handlers and their registration. enabled
-// and mode were a two-field encoding of one question, and the halves drifted: mode
-// was documented as reducing the auth surface while nothing read it.
-func (s *Store) Enabled() bool {
-	if s == nil {
-		return false
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cfg.Enabled && ModeServes(s.cfg.Mode)
-}
-
-// DisabledBy names the settings switching agent sessions off, so a refusal can
-// prescribe a command that works. Two fields reach the one predicate, and an
-// operator who disabled through one of them is not helped by being told to set
-// the other. Empty when the store serves.
-func (s *Store) DisabledBy() []string {
-	if s == nil {
-		return []string{SettingEnabled}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	var off []string
-	if !s.cfg.Enabled {
-		off = append(off, SettingEnabled)
-	}
-	if !ModeServes(s.cfg.Mode) {
-		off = append(off, SettingMode)
-	}
-	return off
-}
-
-// PersistPath returns the file the store persists to, so a caller rebuilding
-// the config from elsewhere can carry it over instead of recomputing it.
-func (s *Store) PersistPath() string {
-	if s == nil {
-		return ""
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.cfg.PersistPath
-}
-
-func (s *Store) isExpired(sess *Session, now time.Time) bool {
-	if !sess.ExpiresAt.IsZero() && now.After(sess.ExpiresAt) {
-		return true
-	}
-	if s.cfg.IdleTimeout > 0 && now.Sub(sess.LastSeenAt) > s.cfg.IdleTimeout {
-		return true
-	}
-	return false
-}
-
-// pruneExpiredLocked removes revoked/expired sessions. Caller must hold
-// s.mu. Returns lifecycle events the caller is responsible for dispatching
-// AFTER releasing the lock.
-func (s *Store) pruneExpiredLocked() []LifecycleEvent {
-	now := s.now()
-	var events []LifecycleEvent
-	for id, sess := range s.sessions {
-		if sess.Status == StatusRevoked {
-			delete(s.sessions, id)
-			delete(s.byTokenHash, sess.TokenHash)
-			events = append(events, LifecycleEvent{SessionID: sess.ID, AgentID: sess.AgentID, Reason: LifecycleReasonPruned})
-			continue
-		}
-		if s.isExpired(sess, now) {
-			delete(s.sessions, id)
-			delete(s.byTokenHash, sess.TokenHash)
-			events = append(events, LifecycleEvent{SessionID: sess.ID, AgentID: sess.AgentID, Reason: LifecycleReasonPruned})
-		}
-	}
-	return events
-}
 
 type persistedStore struct {
 	SavedAt  time.Time          `json:"savedAt"`
@@ -586,34 +375,19 @@ type persistedStore struct {
 }
 
 type persistedSession struct {
-	ID         string    `json:"id"`
-	AgentID    string    `json:"agentId"`
-	Label      string    `json:"label,omitempty"`
-	Browser    string    `json:"browser,omitempty"`
-	TokenHash  string    `json:"tokenHash"`
-	CreatedAt  time.Time `json:"createdAt"`
-	LastSeenAt time.Time `json:"lastSeenAt"`
-	ExpiresAt  time.Time `json:"expiresAt,omitempty"`
-	Status     string    `json:"status"`
-	Grants     []string  `json:"grants,omitempty"`
+	ID        string    `json:"id"`
+	ProfileID string    `json:"profileId"`
+	Label     string    `json:"label,omitempty"`
+	Browser   string    `json:"browser,omitempty"`
+	TokenHash string    `json:"tokenHash"`
+	CreatedAt time.Time `json:"createdAt"`
+	Status    string    `json:"status"`
 }
 
 // toPersisted maps an in-memory Session to its on-disk record.
 func (sess *Session) toPersisted() persistedSession {
-	return persistedSession{
-		ID:         sess.ID,
-		AgentID:    sess.AgentID,
-		Label:      sess.Label,
-		Browser:    sess.Browser,
-		TokenHash:  hex.EncodeToString(sess.TokenHash[:]),
-		CreatedAt:  sess.CreatedAt,
-		LastSeenAt: sess.LastSeenAt,
-		ExpiresAt:  sess.ExpiresAt,
-		Status:     sess.Status,
-		// Clone Grants: snapshots are marshalled outside s.mu, so the record must
-		// not alias store-owned slices that a concurrent SetGrants could mutate.
-		Grants: append([]string(nil), sess.Grants...),
-	}
+	return persistedSession{ID: sess.ID, ProfileID: sess.ProfileID, Label: sess.Label, Browser: sess.Browser,
+		TokenHash: hex.EncodeToString(sess.TokenHash[:]), CreatedAt: sess.CreatedAt, Status: sess.Status}
 }
 
 // toSession maps an on-disk record back to an in-memory Session, decoding and
@@ -621,53 +395,32 @@ func (sess *Session) toPersisted() persistedSession {
 // be skipped.
 func (rec persistedSession) toSession() (*Session, bool) {
 	tokenHash, err := hex.DecodeString(strings.TrimSpace(rec.TokenHash))
-	if err != nil || len(tokenHash) != sha256.Size {
+	if err != nil || len(tokenHash) != sha256.Size || strings.TrimSpace(rec.ProfileID) == "" {
 		return nil, false
 	}
 	var hash [32]byte
 	copy(hash[:], tokenHash)
-
-	return &Session{
-		ID:         rec.ID,
-		AgentID:    rec.AgentID,
-		Label:      rec.Label,
-		Browser:    rec.Browser,
-		TokenHash:  hash,
-		CreatedAt:  rec.CreatedAt,
-		LastSeenAt: rec.LastSeenAt,
-		ExpiresAt:  rec.ExpiresAt,
-		Status:     rec.Status,
-		Grants:     append([]string(nil), rec.Grants...),
-	}, true
+	return &Session{ID: rec.ID, ProfileID: rec.ProfileID, Label: rec.Label, Browser: rec.Browser,
+		TokenHash: hash, CreatedAt: rec.CreatedAt, Status: rec.Status}, true
 }
 
 func (s *Store) loadPersisted() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
 	if s.cfg.PersistPath == "" {
 		return
 	}
-
 	data, err := os.ReadFile(s.cfg.PersistPath)
 	if err != nil {
 		return
 	}
 	var persisted persistedStore
-	if err := json.Unmarshal(data, &persisted); err != nil {
+	if json.Unmarshal(data, &persisted) != nil {
 		return
 	}
-
-	now := s.now()
 	for _, rec := range persisted.Sessions {
 		sess, ok := rec.toSession()
-		if !ok {
-			continue
-		}
-		if sess.Status != StatusActive {
-			continue
-		}
-		if s.isExpired(sess, now) {
+		if !ok || sess.Status != StatusActive {
 			continue
 		}
 		s.sessions[sess.ID] = sess
@@ -702,16 +455,6 @@ func (s *Store) snapshotLocked() (snapshotJob, bool) {
 }
 
 // maybeSnapshotTouchLocked builds a snapshot for a LastSeen-only update at most
-// once per touchPersistInterval. Caller must hold s.mu; the resulting write
-// happens after the lock is released. The next real mutation's snapshot
-// opportunistically flushes any debounced LastSeen for all sessions.
-func (s *Store) maybeSnapshotTouchLocked(now time.Time) (snapshotJob, bool) {
-	if now.Sub(s.lastTouchSave) < touchPersistInterval {
-		return snapshotJob{}, false
-	}
-	s.lastTouchSave = now
-	return s.snapshotLocked()
-}
 
 // writeSnapshot marshals and atomically writes a snapshot outside s.mu. Writers
 // serialize on saveMu; a snapshot older than one already written is skipped so a

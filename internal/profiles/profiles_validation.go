@@ -5,10 +5,8 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/pinchtab/pinchtab/internal/ids"
+	"github.com/google/uuid"
 )
-
-var idMgr = ids.NewManager()
 
 var reservedWindowsProfileNames = map[string]struct{}{
 	"CON":  {},
@@ -35,8 +33,8 @@ var reservedWindowsProfileNames = map[string]struct{}{
 	"LPT9": {},
 }
 
-func profileID(name string) string {
-	return idMgr.ProfileID(name)
+func profileID(string) string {
+	return "prof_" + uuid.NewString()
 }
 
 // ValidateProfileName enforces a cross-platform-safe profile name policy for

@@ -112,9 +112,6 @@ func (pm *ProfileManager) findProfileDirByName(name string) (string, error) {
 			continue
 		}
 		dir := filepath.Join(pm.baseDir, entry.Name())
-		if entry.Name() == profileID(name) {
-			return dir, nil
-		}
 		if trustedProfileMeta(pm.baseDir, entry.Name()).Name == name {
 			return dir, nil
 		}
@@ -203,10 +200,10 @@ func (pm *ProfileManager) List() ([]bridge.ProfileInfo, error) {
 // keeps them distinct, since directory names are unique within baseDir.
 func trustedProfileMeta(baseDir, dirName string) ProfileMeta {
 	meta := readProfileMeta(filepath.Join(baseDir, dirName))
-	if meta.Name == "" || dirName == meta.Name || dirName == profileID(meta.Name) {
-		return meta
+	if meta.ID == "" || meta.Name == "" || dirName != meta.ID {
+		return ProfileMeta{}
 	}
-	return ProfileMeta{}
+	return meta
 }
 
 func (pm *ProfileManager) profileInfo(dirName string) (ProfileDetailedInfo, error) {
@@ -232,14 +229,8 @@ func (pm *ProfileManager) profileInfo(dirName string) (ProfileDetailedInfo, erro
 		profileName = dirName
 	}
 
-	// Backfill in memory only — read paths (List/Get) must not mutate the
-	// filesystem. profileID is deterministic and FindByID tolerates an empty
-	// persisted ID, so persistence belongs to create/import/rename, not reads.
 	if meta.ID == "" {
-		meta.ID = profileID(profileName)
-	}
-	if meta.Name == "" {
-		meta.Name = profileName
+		return ProfileDetailedInfo{}, fmt.Errorf("profile %q has no persisted id", profileName)
 	}
 
 	return ProfileDetailedInfo{
@@ -275,12 +266,6 @@ func (pm *ProfileManager) FindByID(id string) (string, error) {
 			if meta.Name != "" {
 				return meta.Name, nil
 			}
-			return entry.Name(), nil
-		}
-		if entry.Name() == id && meta.Name != "" {
-			return meta.Name, nil
-		}
-		if meta.ID == "" && profileID(entry.Name()) == id {
 			return entry.Name(), nil
 		}
 	}

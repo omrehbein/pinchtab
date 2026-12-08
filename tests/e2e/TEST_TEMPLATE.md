@@ -20,8 +20,11 @@
 - Owned environment, endpoint, processes and profile:
 - Required capabilities verified against effective configuration, including `security.allowCookies` for cookie scenarios:
 - Local pages and synthetic persistent data prepared:
-- Windows candidate: project-root `pinchtab.exe` from `go build ./cmd/pinchtab`, with SHA-256; no second active candidate:
+- Windows candidate: `C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe` from IntelliJ `BUILD - All Platforms`, with size and SHA-256; no second active candidate:
 - Existing process identity (PID, executable, command line, creation time, port) and predecessor/child exit checked before replacement:
+- MCP namespace/registration and configured endpoint used:
+- `instanceId` returned by `list_tabs`, correlated with the candidate PID, endpoint, port and `PINCHTAB_CONFIG` before functional actions:
+- Evidence that no plugin-managed or uncorrelated instance handled the scenario:
 - Restrictions, including no local unit tests when requested:
 
 ## Procedure and results
@@ -33,7 +36,7 @@
 ## Exit and preservation
 
 - Overall PASS / FAIL / BLOCKED / NOT RUN and reason:
-- Verified exit of task-owned project-root `pinchtab.exe`, child and bound port after test; Docker runs: Compose stack empty:
+- Verified exit of task-owned `C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe`, child and bound port after test; Docker runs: Compose stack empty:
 - Remaining gaps, cleanup and retained synthetic state:
 - Unrelated processes, human data and active DSH preserved:
 

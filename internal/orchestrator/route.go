@@ -1,11 +1,14 @@
 package orchestrator
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -190,50 +193,32 @@ func (o *Orchestrator) WrapShorthand(fallback http.HandlerFunc) http.HandlerFunc
 
 // routeByTabOwner handles precedence rule 1. Returns true if a response was
 // already written (either a successful proxy or an error).
-func (o *Orchestrator) routeByTabOwner(w http.ResponseWriter, r *http.Request, tabID string) bool {
-	requestedBrowser := ExtractRequestedBrowser(r)
-
-	// Fast path via locator cache.
-	if o.instanceMgr != nil {
-		if inst, err := o.instanceMgr.FindInstanceByTabID(tabID); err == nil && inst != nil {
-			if writeBrowserConflict(w, tabID, inst, requestedBrowser) {
-				return true
-			}
-			if !o.allowCrossInstance(w, r, inst.ID) {
-				return true
-			}
-			o.proxyToInstanceForRoute(w, r, inst, tabID, RoutingDecisionTabOwner)
-			return true
-		}
-	}
-	// Slow path: enumerate running instances.
-	if internal, err := o.findRunningInstanceByTabID(tabID); err == nil && internal != nil {
-		if o.instanceMgr != nil {
-			o.instanceMgr.Locator.Register(tabID, internal.ID)
-		}
-		if writeBrowserConflict(w, tabID, &internal.Instance, requestedBrowser) {
-			return true
-		}
-		if !o.allowCrossInstance(w, r, internal.ID) {
-			return true
-		}
-		o.proxyToInstanceForRoute(w, r, &internal.Instance, tabID, RoutingDecisionTabOwner)
+func (o *Orchestrator) routeByTabOwner(w http.ResponseWriter, r *http.Request, handle string) bool {
+	if o.bindings == nil {
+		httpx.Error(w, http.StatusNotFound, fmt.Errorf("tab %q not found", handle))
 		return true
 	}
-
-	// Tab not found. If exactly one instance is running, fall through to it
-	// — preserves legacy ergonomics for users running `--tab` against a
-	// just-created tab whose id has not propagated to the dashboard yet.
-	if only := o.singleRunningInstance(); only != nil {
-		if writeBrowserConflict(w, tabID, &only.Instance, requestedBrowser) {
-			return true
-		}
-		o.proxyToInstanceForRoute(w, r, &only.Instance, tabID, RoutingDecisionFallback)
+	principal, ok := principalForRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, http.StatusUnauthorized, "session_auth_required", "session authentication is required", false, nil)
 		return true
 	}
-
-	// Multiple instances and no owner found — refuse to guess.
-	httpx.Error(w, http.StatusNotFound, fmt.Errorf("tab %q not found", tabID))
+	binding, ok := o.bindings.ResolveOwned(principal, handle)
+	if !ok {
+		httpx.Error(w, http.StatusNotFound, fmt.Errorf("tab %q not found", handle))
+		return true
+	}
+	o.mu.RLock()
+	internal := o.instances[binding.InstanceID]
+	o.mu.RUnlock()
+	if internal == nil || internal.Status != "running" || !instanceIsActive(internal) {
+		httpx.Error(w, http.StatusNotFound, fmt.Errorf("tab %q not found", handle))
+		return true
+	}
+	if writeBrowserConflict(w, handle, &internal.Instance, ExtractRequestedBrowser(r)) {
+		return true
+	}
+	o.proxyToInstanceForRoute(w, rewriteExplicitTabID(r, handle, binding.TargetID), &internal.Instance, binding.TargetID, RoutingDecisionTabOwner)
 	return true
 }
 
@@ -269,20 +254,7 @@ func writeBrowserConflict(w http.ResponseWriter, tabID string, inst *bridge.Inst
 // session-authenticated requests resolve from the authenticated session
 // context. Trusted internal proxy hops resolve from the propagated session
 // header. Raw public X-PinchTab-Session-Id is never trusted.
-func (o *Orchestrator) resolveIdentityBinding(r *http.Request) (string, RoutingDecision, bool) {
-	if r == nil || o.bindings == nil {
-		return "", "", false
-	}
-	if id := sessionIDForRouting(r); id != "" {
-		if inst, ok := o.bindings.ResolveSession(id); ok {
-			return inst, RoutingDecisionSession, true
-		}
-	}
-	if id := strings.TrimSpace(r.Header.Get(activity.HeaderAgentID)); id != "" {
-		if inst, ok := o.bindings.ResolveAgent(id); ok {
-			return inst, RoutingDecisionAgent, true
-		}
-	}
+func (o *Orchestrator) resolveIdentityBinding(*http.Request) (string, RoutingDecision, bool) {
 	return "", "", false
 }
 
@@ -299,6 +271,43 @@ func sessionIDForRouting(r *http.Request) string {
 		return strings.TrimSpace(r.Header.Get(activity.HeaderPTSessionID))
 	}
 	return ""
+}
+
+func principalForRequest(r *http.Request) (Principal, bool) {
+	if r == nil {
+		return Principal{}, false
+	}
+	if sess, ok := session.FromRequest(r); ok && sess != nil {
+		return principalFor(sess.ProfileID, sess.ID)
+	}
+	if principal, ok := principalFor(r.Header.Get(activity.HeaderPTProfileID), r.Header.Get(activity.HeaderPTSessionID)); ok {
+		return principal, true
+	}
+	if handlers.IsTrustedInternalProxy(r) {
+		return principalFor(r.Header.Get(activity.HeaderPTProfileID), r.Header.Get(activity.HeaderPTSessionID))
+	}
+	return Principal{}, false
+}
+
+func rewriteExplicitTabID(r *http.Request, handle, targetID string) *http.Request {
+	if r == nil || handle == "" || targetID == "" {
+		return r
+	}
+	clone := r.Clone(r.Context())
+	clone.URL.RawQuery = strings.ReplaceAll(clone.URL.RawQuery, handle, targetID)
+	clone.URL.Path = strings.ReplaceAll(clone.URL.Path, handle, targetID)
+	clone.RequestURI = strings.ReplaceAll(clone.RequestURI, handle, targetID)
+	clone.Header.Set(activity.HeaderPTTabID, targetID)
+	if clone.Body != nil && httpx.MayHaveBody(clone) {
+		body, err := io.ReadAll(clone.Body)
+		if err == nil {
+			rewritten := bytes.ReplaceAll(body, []byte(handle), []byte(targetID))
+			clone.Body = io.NopCloser(bytes.NewReader(rewritten))
+			clone.ContentLength = int64(len(rewritten))
+			clone.Header.Set("Content-Length", strconv.Itoa(len(rewritten)))
+		}
+	}
+	return clone
 }
 
 // routeToInstanceID validates the bound instance is still running, then
@@ -329,29 +338,7 @@ func (o *Orchestrator) routeToInstanceID(w http.ResponseWriter, r *http.Request,
 // different instance. Returns false (and writes a 409) only when strict
 // cross-instance routing is enabled. The default rule rebinds silently;
 // the actual rebind happens in the proxy response hook on success.
-func (o *Orchestrator) allowCrossInstance(w http.ResponseWriter, r *http.Request, ownerID string) bool {
-	o.mu.RLock()
-	strict := o.strictCrossInstanceTab
-	o.mu.RUnlock()
-	if !strict || o.bindings == nil || ownerID == "" {
-		return true
-	}
-	if id := sessionIDForRouting(r); id != "" {
-		if existing, ok := o.bindings.ResolveSession(id); ok && existing != ownerID {
-			httpx.ErrorCode(w, http.StatusConflict, "cross_instance_tab",
-				fmt.Sprintf("session %q is bound to instance %q; tab lives on %q", id, existing, ownerID),
-				false, nil)
-			return false
-		}
-	}
-	if id := strings.TrimSpace(r.Header.Get(activity.HeaderAgentID)); id != "" {
-		if existing, ok := o.bindings.ResolveAgent(id); ok && existing != ownerID {
-			httpx.ErrorCode(w, http.StatusConflict, "cross_instance_tab",
-				fmt.Sprintf("agent %q is bound to instance %q; tab lives on %q", id, existing, ownerID),
-				false, nil)
-			return false
-		}
-	}
+func (o *Orchestrator) allowCrossInstance(http.ResponseWriter, *http.Request, string) bool {
 	return true
 }
 

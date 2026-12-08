@@ -107,20 +107,21 @@ func (pm *ProfileManager) ImportWithMeta(name, sourcePath string, meta ProfileMe
 	if err := pm.Import(name, sourcePath); err != nil {
 		return err
 	}
-	if meta.ID == "" {
-		meta.ID = profileID(name)
+	dest, err := pm.findProfileDirByName(name)
+	if err != nil {
+		return err
 	}
+	created := readProfileMeta(dest)
+	meta.ID = created.ID
 	if meta.Name == "" {
 		meta.Name = name
 	}
-	dest := filepath.Join(pm.baseDir, profileID(name))
 	return writeProfileMeta(dest, meta)
 }
 
 func (pm *ProfileManager) Create(name string) error {
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-
 	id, dest, err := pm.preflightProfileDestination(name, nil)
 	if err != nil {
 		return err
@@ -128,23 +129,22 @@ func (pm *ProfileManager) Create(name string) error {
 	if err := os.MkdirAll(filepath.Join(dest, "Default"), 0755); err != nil {
 		return err
 	}
-	return writeProfileMeta(dest, ProfileMeta{
-		ID:   id,
-		Name: name,
-	})
+	return writeProfileMeta(dest, ProfileMeta{ID: id, Name: name})
 }
 
 func (pm *ProfileManager) CreateWithMeta(name string, meta ProfileMeta) error {
 	if err := pm.Create(name); err != nil {
 		return err
 	}
-	if meta.ID == "" {
-		meta.ID = profileID(name)
+	dest, err := pm.findProfileDirByName(name)
+	if err != nil {
+		return err
 	}
+	created := readProfileMeta(dest)
+	meta.ID = created.ID
 	if meta.Name == "" {
 		meta.Name = name
 	}
-	dest := filepath.Join(pm.baseDir, profileID(name))
 	return writeProfileMeta(dest, meta)
 }
 
@@ -154,17 +154,19 @@ func (pm *ProfileManager) Reset(name string) error {
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-
 	dir, err := pm.findProfileDirByName(name)
 	if err != nil {
 		return err
 	}
-	if holder, held := pm.profileHolder(profileID(name), dir); held {
+	meta := readProfileMeta(dir)
+	if meta.ID == "" {
+		return fmt.Errorf("profile %q has no persisted id", name)
+	}
+	if holder, held := pm.profileHolder(meta.ID, dir); held {
 		return tagged(ErrProfileInUse, fmt.Sprintf("profile %q is in use by %s; stop it before resetting", name, holder))
 	}
-
 	resetProfileDir(dir)
-	slog.Info("profile reset", "name", name)
+	slog.Info("profile reset", "name", name, "id", meta.ID)
 	return nil
 }
 
@@ -219,12 +221,15 @@ func (pm *ProfileManager) remove(name string, force bool) (string, error) {
 	}
 	pm.mu.Lock()
 	defer pm.mu.Unlock()
-
 	dir, err := pm.findProfileDirByName(name)
 	if err != nil {
 		return "", err
 	}
-	holder, held := pm.profileHolder(profileID(name), dir)
+	meta := readProfileMeta(dir)
+	if meta.ID == "" {
+		return "", fmt.Errorf("profile %q has no persisted id", name)
+	}
+	holder, held := pm.profileHolder(meta.ID, dir)
 	if held && !force {
 		return "", tagged(ErrProfileInUse, fmt.Sprintf("profile %q is in use by %s; delete with force=true to remove it anyway", name, holder))
 	}
@@ -286,30 +291,20 @@ func (pm *ProfileManager) Rename(oldName, newName string) error {
 	if err != nil {
 		return err
 	}
-
-	newID, newDir, err := pm.preflightProfileDestination(newName, func(n string) string {
-		return fmt.Sprintf("profile directory for %q already exists", n)
-	})
-	if err != nil {
-		return err
+	if _, err := pm.findProfileDirByName(newName); err == nil {
+		return tagged(ErrProfileExists, fmt.Sprintf("profile %q already exists", newName))
 	}
 
 	original := readProfileMeta(oldDir)
+	if original.ID == "" {
+		return fmt.Errorf("profile %q has no persisted id", oldName)
+	}
 	meta := original
-	meta.ID = newID
 	meta.Name = newName
 	if err := writeProfileMeta(oldDir, meta); err != nil {
 		return fmt.Errorf("failed to update profile metadata: %w", err)
 	}
 
-	if err := os.Rename(oldDir, newDir); err != nil {
-		// Restore what was read, not a recomputed equivalent: an imported profile
-		// can carry an id that is not profileID(oldName), and the listing asserts
-		// identity on that id.
-		_ = writeProfileMeta(oldDir, original)
-		return fmt.Errorf("failed to rename profile directory: %w", err)
-	}
-
-	slog.Info("profile renamed", "from", oldName, "to", newName)
+	slog.Info("profile renamed", "from", oldName, "to", newName, "id", original.ID)
 	return nil
 }

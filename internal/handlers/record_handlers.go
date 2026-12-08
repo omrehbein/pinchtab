@@ -201,7 +201,7 @@ func recordingOwnerIdentity(r *http.Request) (recordingIdentity, bool) {
 	if sess, ok := session.FromRequest(r); ok && sess != nil {
 		return recordingIdentity{
 			sessionID: strings.TrimSpace(sess.ID),
-			agentID:   strings.TrimSpace(sess.AgentID),
+			agentID:   strings.TrimSpace(sess.ProfileID),
 		}, true
 	}
 	if IsTrustedInternalProxy(r) {

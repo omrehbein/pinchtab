@@ -38,13 +38,7 @@ func AgentSessionConfig(runtime *config.RuntimeConfig, persistPath string) sessi
 	if runtime == nil {
 		return session.Config{PersistPath: persistPath}
 	}
-	return session.Config{
-		Enabled:     runtime.Sessions.Agent.Enabled,
-		Mode:        runtime.Sessions.Agent.Mode,
-		IdleTimeout: runtime.Sessions.Agent.IdleTimeout,
-		MaxLifetime: runtime.Sessions.Agent.MaxLifetime,
-		PersistPath: persistPath,
-	}
+	return session.Config{Enabled: runtime.Sessions.Agent.Enabled, Mode: runtime.Sessions.Agent.Mode, PersistPath: persistPath}
 }
 
 // AgentSessionStatePath is where the agent session store persists at boot.

@@ -122,7 +122,11 @@ func (o *Orchestrator) proxyToInstance(w http.ResponseWriter, r *http.Request) {
 }
 
 func (o *Orchestrator) proxyToURL(w http.ResponseWriter, r *http.Request, targetURL *url.URL) {
-	o.proxyToSelectedInstance(w, r, targetURL, "")
+	instanceID := ""
+	if inst := o.proxyTargetInstance(targetURL); inst != nil {
+		instanceID = inst.ID
+	}
+	o.proxyToSelectedInstance(w, r, targetURL, instanceID)
 }
 
 func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Request, targetURL *url.URL, instanceID string) {
@@ -156,6 +160,10 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 	trusted := r.Clone(r.Context())
 	trusted.Header = headers
 	activity.PropagateHeaders(r.Context(), trusted)
+	if principal, ok := principalForRequest(r); ok {
+		headers.Set(activity.HeaderPTProfileID, principal.ProfileID)
+		headers.Set(activity.HeaderPTSessionID, principal.SessionID)
+	}
 	if targetInst != nil {
 		headers.Set(activity.HeaderPTInstance, targetInst.ID)
 		if targetInst.ProfileID != "" {
@@ -186,7 +194,7 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 			}
 			o.handleProxyResponseHeaders(origReq, resp, targetInstanceID)
 		},
-		OnResponseBody: enrichActivityFromResponse,
+		OnResponseBody: o.enrichAndRewriteProxyResponse,
 	})
 }
 
@@ -403,16 +411,15 @@ func classifyLaunchError(err error) int {
 	return 500
 }
 
-// enrichActivityFromResponse extracts tabId and url from the bridge JSON
-// response and enriches the activity event on the original request so the
-// dashboard can link the event to the correct tab.
-func enrichActivityFromResponse(origReq *http.Request, body []byte) {
+// enrichAndRewriteProxyResponse records bridge response activity and replaces an owned
+// target tab ID with the opaque handle exposed to the authenticated principal.
+func (o *Orchestrator) enrichAndRewriteProxyResponse(origReq *http.Request, body []byte) []byte {
 	var resp struct {
 		TabID string `json:"tabId"`
 		URL   string `json:"url"`
 	}
 	if json.Unmarshal(body, &resp) != nil {
-		return
+		return body
 	}
 	update := activity.Update{}
 	if resp.TabID != "" {
@@ -424,44 +431,46 @@ func enrichActivityFromResponse(origReq *http.Request, body []byte) {
 	if update.TabID != "" || update.URL != "" {
 		activity.EnrichRequest(origReq, update)
 	}
+	principal, ok := principalForRequest(origReq)
+	if !ok || resp.TabID == "" || o.bindings == nil {
+		return body
+	}
+	binding, ok := o.bindings.ResolveTargetOwned(principal, resp.TabID)
+	if !ok {
+		return body
+	}
+	var payload map[string]any
+	if json.Unmarshal(body, &payload) != nil {
+		return body
+	}
+	payload["tabId"] = binding.Handle
+	rewritten, err := json.Marshal(payload)
+	if err != nil {
+		return body
+	}
+	return rewritten
 }
 
 func (o *Orchestrator) handleProxyResponseHeaders(origReq *http.Request, resp *http.Response, targetInstanceID string) {
-	if o == nil || origReq == nil || resp == nil {
+	if o == nil || origReq == nil || resp == nil || resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return
 	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return
-	}
-
 	closedTab := closedTabID(origReq, resp)
 	if o.instanceMgr != nil && closedTab != "" {
 		o.instanceMgr.InvalidateTab(closedTab)
 	}
-
-	// Identity → instance binding writes. Bindings are persisted only after
-	// a successful proxy response so failed requests never create or move
-	// routing state.
 	if o.bindings != nil && targetInstanceID != "" {
-		if sessionID := sessionIDForRouting(origReq); sessionID != "" {
-			o.bindings.BindSession(sessionID, targetInstanceID)
-			if strings.EqualFold(strings.TrimSpace(resp.Header.Get(activity.HeaderPTTabCreated)), "true") {
-				if tabID := strings.TrimSpace(resp.Header.Get(activity.HeaderPTTabID)); tabID != "" {
-					o.bindings.OwnSessionTab(sessionID, targetInstanceID, tabID)
+		if principal, ok := principalForRequest(origReq); ok && strings.EqualFold(strings.TrimSpace(resp.Header.Get(activity.HeaderPTTabCreated)), "true") {
+			if targetID := strings.TrimSpace(resp.Header.Get(activity.HeaderPTTabID)); targetID != "" {
+				if binding, bound := o.bindings.BindTab(principal, targetInstanceID, targetID); bound {
+					resp.Header.Set(activity.HeaderPTTabID, binding.Handle)
 				}
 			}
-		}
-		if id := strings.TrimSpace(origReq.Header.Get(activity.HeaderAgentID)); id != "" {
-			o.bindings.BindAgent(id, targetInstanceID)
 		}
 		if closedTab != "" {
 			o.bindings.ReleaseTab(closedTab)
 		}
 	}
-
-	// Tabs cache invalidation. Any successful response that may have
-	// changed the instance's tab list (open/close/navigate/history) drops
-	// the cached snapshot so the next dashboard read picks up fresh data.
 	if o.tabsCache != nil && targetInstanceID != "" && tabsCacheRequestAffectsTabs(origReq, resp) {
 		o.tabsCache.Invalidate(targetInstanceID)
 	}
