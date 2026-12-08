@@ -1,8 +1,9 @@
-// Cross-compile the CLI with the dashboard assets already present in the checkout.
+// Build the dashboard and OpenClaw plugin before cross-compiling the CLI.
 package main
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,6 +11,19 @@ import (
 )
 
 func main() {
+	for _, dir := range []string{"dashboard", "plugins/openclaw"} {
+		fmt.Println("Building", dir)
+		// #nosec G204 -- Fixed executable, arguments and project-owned directories.
+		cmd := exec.Command("bun", "run", "build")
+		cmd.Dir = dir
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			fail(fmt.Errorf("build %s: %w", dir, err))
+		}
+	}
+	if err := copyDashboard(); err != nil {
+		fail(fmt.Errorf("embed dashboard: %w", err))
+	}
 	for _, targetOS := range []string{"windows", "linux", "darwin"} {
 		for _, arch := range []string{"amd64", "arm64"} {
 			name := "pinchtab"
@@ -45,7 +59,39 @@ func main() {
 			}
 		}
 	}
-	fmt.Println("Build complete: six executables in bin/")
+	fmt.Println("Build complete: dashboard, OpenClaw plugin and six executables in bin/")
+}
+
+func copyDashboard() error {
+	source := filepath.Join("dashboard", "dist")
+	destination := filepath.Join("internal", "dashboard", "dashboard")
+	if _, err := os.Stat(filepath.Join(source, "index.html")); err != nil {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(destination, "assets")); err != nil {
+		return err
+	}
+	return filepath.WalkDir(source, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		relative, err := filepath.Rel(source, path)
+		if err != nil {
+			return err
+		}
+		if relative == "index.html" {
+			relative = "dashboard.html"
+		}
+		target := filepath.Join(destination, relative)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0755)
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, content, 0644)
+	})
 }
 
 func fail(err error) { fmt.Fprintln(os.Stderr, err); os.Exit(1) }

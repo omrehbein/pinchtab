@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="TESTS - Profile Ownership F18" type="GoApplicationRunConfiguration" factoryName="Go Application" folderName="TESTS">
+    <module name="pinchtab" />
+    <working_directory value="$PROJECT_DIR$" />
+    <envs><env name="PINCHTAB_CONFIG" value="$PROJECT_DIR$/.tools/profile-ownership-release/.tools/acceptance/profile-ownership-f18.json" /><env name="GOPROXY" value="off" /><env name="GOTOOLCHAIN" value="local" /></envs>
+    <kind value="PACKAGE" />
+    <package value="github.com/pinchtab/pinchtab/cmd/pinchtab" />
+    <directory value="$PROJECT_DIR$" />
+    <parameters value="bridge --bind 127.0.0.1 --port 19877 --log-level debug" />
+    <method v="2" />
+  </configuration>
+</component>
