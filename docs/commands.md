@@ -13,7 +13,7 @@ pinchtab bridge                         # Start the bridge-only runtime
 pinchtab bridge --log-level debug       # Bridge threshold (same precedence as server)
 pinchtab mcp                            # Start the MCP stdio server
 pinchtab dashboard                      # Open the dashboard in your browser (--no-open prints the URL)
-pinchtab session create --agent-id <id> # Create an agent session (--grant limits it to capability groups)
+pinchtab session create --agent-id <agent-id> --profile-id <profile-id> # Create an agent session (--grant narrows capability groups)
 pinchtab session list                   # List agent sessions
 pinchtab session info                   # Show the current browser workspace
 pinchtab session revoke <session-id>    # Revoke an agent session

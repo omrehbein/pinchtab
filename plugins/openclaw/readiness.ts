@@ -75,7 +75,7 @@ export async function ensureServerRunning(
 
 export async function waitForInstanceReady(
   cfg: PluginConfig,
-  instanceId?: string,
+  _instanceId?: string,
   context?: PluginRuntimeContext,
 ): Promise<{ ok: boolean; error?: string }> {
   const start = Date.now();
@@ -83,29 +83,8 @@ export async function waitForInstanceReady(
 
   while (Date.now() - start < instanceReadyMaxWaitMs) {
     const health = await pinchtabFetch(cfg, "/health", {}, context);
-    if (!health?.error) {
-      const instances = await pinchtabFetch(cfg, "/instances", {}, context);
-      const list = Array.isArray(instances?.value)
-        ? instances.value
-        : Array.isArray(instances)
-          ? instances
-          : [];
-      const running = instanceId
-        ? list.find((instance: any) => instance?.id === instanceId && instance?.status === "running")
-        : list.find((instance: any) => instance?.status === "running" && instance?.id);
-      if (running) {
-        return { ok: true };
-      }
-      if (instanceId && list.some((instance: any) => instance?.id === instanceId)) {
-        lastError = `instance ${instanceId} not ready`;
-      }
-    } else {
+    if (health?.error) {
       lastError = health.error || lastError;
-    }
-
-    if (instanceId) {
-      await new Promise((resolve) => setTimeout(resolve, instanceReadyRetryDelayMs));
-      continue;
     }
 
     const tabs = await pinchtabFetch(cfg, "/tabs", {}, context);
@@ -136,9 +115,9 @@ export function invalidateReadiness(cfg: PluginConfig): void {
   readinessCache.delete(readinessKey(cfg));
 }
 
-// ensureReady confirms the server is reachable and an instance is running,
+// ensureReady confirms the server is reachable and browser tabs can be queried,
 // caching a positive result for readinessTtlMs so steady-state actions skip the
-// /health + /instances probe. The first action (and any after the latch expires
+// /health + /tabs probe. The first action (and any after the latch expires
 // or is invalidated) still pays the full check, so correctness is preserved.
 export async function ensureReady(
   cfg: PluginConfig,

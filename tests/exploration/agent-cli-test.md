@@ -46,7 +46,7 @@ The agent should execute each scenario, capture output, and report:
 
 ### Phase 3 — Sessions + browse end-to-end
 
-13. `./pinchtab session create --agent-id testbot` — capture the session
+13. `./pinchtab session create --agent-id testbot --profile-id <immutable-profile-id>` — capture the session
     token from stdout (must be a single line, just the token). Stderr
     must be empty (no hints).
 14. `export PINCHTAB_SESSION=<token>` then
@@ -84,7 +84,7 @@ with `./pinchtab server --background`.
 
 Server must be running.
 
-25. `./pinchtab session create --agent-id testbot --label "lifecycle"` — capture the token.
+25. `./pinchtab session create --agent-id testbot --profile-id <immutable-profile-id> --label "lifecycle"` — capture the token.
 26. `./pinchtab session list` — expect the created session to be visible.
 27. `PINCHTAB_SESSION=<token> ./pinchtab session info` — expect agent ID `testbot`.
 28. Extract its session ID from `session list`, run `./pinchtab session revoke <id>`, and verify it is gone or marked revoked.

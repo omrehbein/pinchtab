@@ -43,6 +43,14 @@ func registerCapabilityRoute(mux *http.ServeMux, route string, enabled bool, fea
 	mux.HandleFunc(route, httpx.DisabledEndpointHandler(feature, setting, code))
 }
 
+func registerAdminCapabilityRoute(mux *http.ServeMux, route string, enabled bool, feature, setting, code string, next http.HandlerFunc) {
+	handler := next
+	if !enabled {
+		handler = httpx.DisabledEndpointHandler(feature, setting, code)
+	}
+	mux.HandleFunc(route, sessionAdminOnly(handler))
+}
+
 // RegisterHandlersNoLaunch registers all orchestrator handlers except
 // local instance launch endpoints (start, launch). Used by the no-instance strategy.
 func (o *Orchestrator) RegisterHandlersNoLaunch(mux *http.ServeMux) {
@@ -55,46 +63,46 @@ func (o *Orchestrator) RegisterHandlers(mux *http.ServeMux) {
 
 func (o *Orchestrator) registerHandlers(mux *http.ServeMux, skipLaunch bool) {
 	if !skipLaunch {
-		mux.HandleFunc("POST /profiles/{id}/start", o.handleStartByID)
+		mux.HandleFunc("POST /profiles/{id}/start", sessionAdminOnly(o.handleStartByID))
 	}
-	mux.HandleFunc("POST /profiles/{id}/stop", o.handleStopByID)
-	mux.HandleFunc("GET /profiles/{id}/instance", o.handleProfileInstance)
+	mux.HandleFunc("POST /profiles/{id}/stop", sessionAdminOnly(o.handleStopByID))
+	mux.HandleFunc("GET /profiles/{id}/instance", sessionAdminOnly(o.handleProfileInstance))
 
-	mux.HandleFunc("GET /instances", o.handleList)
-	mux.HandleFunc("GET /instances/{id}", o.handleGetInstance)
+	mux.HandleFunc("GET /instances", sessionAdminOnly(o.handleList))
+	mux.HandleFunc("GET /instances/{id}", sessionAdminOnly(o.handleGetInstance))
 	mux.HandleFunc("GET /instances/tabs", o.handleAllTabs)
-	mux.HandleFunc("GET /instances/metrics", o.handleAllMetrics)
+	mux.HandleFunc("GET /instances/metrics", sessionAdminOnly(o.handleAllMetrics))
 	// The front door answers the bare /metrics with its OWN counters, so an
 	// instance's request counters need a path of their own; without it, moving
 	// /metrics to the front door would just make the other layer invisible.
-	mux.HandleFunc("GET /instances/{id}/metrics", o.proxyToInstance)
+	mux.HandleFunc("GET /instances/{id}/metrics", sessionAdminOnly(o.proxyToInstance))
 	if !skipLaunch {
-		mux.HandleFunc("POST /instances/start", o.handleStartInstance)
-		mux.HandleFunc("POST /instances/launch", o.handleLaunchByName)
+		mux.HandleFunc("POST /instances/start", sessionAdminOnly(o.handleStartInstance))
+		mux.HandleFunc("POST /instances/launch", sessionAdminOnly(o.handleLaunchByName))
 	}
-	mux.HandleFunc("POST /instances/attach", o.handleAttachInstance)
-	mux.HandleFunc("POST /instances/attach-bridge", o.handleAttachBridge)
+	mux.HandleFunc("POST /instances/attach", sessionAdminOnly(o.handleAttachInstance))
+	mux.HandleFunc("POST /instances/attach-bridge", sessionAdminOnly(o.handleAttachBridge))
 	if !skipLaunch {
-		mux.HandleFunc("POST /instances/{id}/start", o.handleStartByInstanceID)
+		mux.HandleFunc("POST /instances/{id}/start", sessionAdminOnly(o.handleStartByInstanceID))
 	}
-	mux.HandleFunc("POST /instances/{id}/restart", o.handleRestartByInstanceID)
-	mux.HandleFunc("POST /instances/{id}/stop", o.handleStopByInstanceID)
-	mux.HandleFunc("GET /instances/{id}/logs", o.handleLogsByID)
-	mux.HandleFunc("GET /instances/{id}/logs/stream", o.handleLogsStreamByID)
+	mux.HandleFunc("POST /instances/{id}/restart", sessionAdminOnly(o.handleRestartByInstanceID))
+	mux.HandleFunc("POST /instances/{id}/stop", sessionAdminOnly(o.handleStopByInstanceID))
+	mux.HandleFunc("GET /instances/{id}/logs", sessionAdminOnly(o.handleLogsByID))
+	mux.HandleFunc("GET /instances/{id}/logs/stream", sessionAdminOnly(o.handleLogsStreamByID))
 	mux.HandleFunc("GET /instances/{id}/tabs", o.handleInstanceTabs)
-	mux.HandleFunc("POST /instances/{id}/tabs/open", o.handleInstanceTabOpen)
-	mux.HandleFunc("POST /instances/{id}/tab", o.proxyToInstance)
+	mux.HandleFunc("POST /instances/{id}/tabs/open", sessionAdminOnly(o.handleInstanceTabOpen))
+	mux.HandleFunc("POST /instances/{id}/tab", sessionAdminOnly(o.proxyToInstance))
 	// Disposable, cookie-authenticated CLI runs access their isolated child
 	// through these routes because a child's loopback URL is not reachable by
 	// remote clients.
-	mux.HandleFunc("POST /instances/{id}/close", o.proxyToInstance)
+	mux.HandleFunc("POST /instances/{id}/close", sessionAdminOnly(o.proxyToInstance))
 	cookiesMeta, _ := routes.Meta(routes.CapCookies)
-	registerCapabilityRoute(mux, "POST /instances/{id}/cookies", o.Allows(routes.CapCookies), cookiesMeta.Label, cookiesMeta.Setting, cookiesMeta.DisabledCode, o.proxyToInstance)
-	mux.HandleFunc("POST /instances/{id}/audit", o.proxyToInstance)
-	mux.HandleFunc("POST /instances/{id}/scrape", o.proxyToInstance)
+	registerAdminCapabilityRoute(mux, "POST /instances/{id}/cookies", o.Allows(routes.CapCookies), cookiesMeta.Label, cookiesMeta.Setting, cookiesMeta.DisabledCode, o.proxyToInstance)
+	mux.HandleFunc("POST /instances/{id}/audit", sessionAdminOnly(o.proxyToInstance))
+	mux.HandleFunc("POST /instances/{id}/scrape", sessionAdminOnly(o.proxyToInstance))
 	screencastMeta, _ := routes.Meta(routes.CapScreencast)
-	registerCapabilityRoute(mux, "GET /instances/{id}/proxy/screencast", o.Allows(routes.CapScreencast), screencastMeta.Label, screencastMeta.Setting, screencastMeta.DisabledCode, o.handleProxyScreencast)
-	registerCapabilityRoute(mux, "GET /instances/{id}/screencast", o.Allows(routes.CapScreencast), screencastMeta.Label, screencastMeta.Setting, screencastMeta.DisabledCode, o.proxyToInstance)
+	registerAdminCapabilityRoute(mux, "GET /instances/{id}/proxy/screencast", o.Allows(routes.CapScreencast), screencastMeta.Label, screencastMeta.Setting, screencastMeta.DisabledCode, o.handleProxyScreencast)
+	registerAdminCapabilityRoute(mux, "GET /instances/{id}/screencast", o.Allows(routes.CapScreencast), screencastMeta.Label, screencastMeta.Setting, screencastMeta.DisabledCode, o.proxyToInstance)
 
 	// Tab operations - generic proxy (all route to the appropriate instance).
 	// Sourced from the shared route catalogue to stay in sync with bridge and strategy.
@@ -113,8 +121,8 @@ func (o *Orchestrator) registerHandlers(mux *http.ServeMux, skipLaunch bool) {
 	}
 
 	// Cache operations - per-instance (browser-wide shorthands are in strategy routes)
-	mux.HandleFunc("POST /instances/{id}/cache/clear", o.proxyToInstance)
-	mux.HandleFunc("GET /instances/{id}/cache/status", o.proxyToInstance)
+	mux.HandleFunc("POST /instances/{id}/cache/clear", sessionAdminOnly(o.proxyToInstance))
+	mux.HandleFunc("GET /instances/{id}/cache/status", sessionAdminOnly(o.proxyToInstance))
 }
 
 func (o *Orchestrator) handleList(w http.ResponseWriter, r *http.Request) {
@@ -123,6 +131,10 @@ func (o *Orchestrator) handleList(w http.ResponseWriter, r *http.Request) {
 
 func (o *Orchestrator) handleAllTabs(w http.ResponseWriter, r *http.Request) {
 	fresh := r.URL.Query().Get("fresh") == "1"
+	if tabs, authenticated := o.sessionOwnedTabs(r, "", fresh); authenticated {
+		httpx.JSON(w, 200, tabs)
+		return
+	}
 	httpx.JSON(w, 200, o.allTabs(fresh))
 }
 

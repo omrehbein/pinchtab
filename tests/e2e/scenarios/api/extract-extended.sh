@@ -4,6 +4,16 @@
 GROUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${GROUP_DIR}/../../helpers/api.sh"
 
+EXTRACT_PROFILE_ID=""
+scenario_cleanup() {
+  if [ -n "${NO_BROWSE_SESSION_ID:-}" ]; then
+    pt_post "/sessions/${NO_BROWSE_SESSION_ID}/revoke" '{}' >/dev/null 2>&1
+  fi
+  if [ -n "$EXTRACT_PROFILE_ID" ]; then
+    pt_delete "/profiles/${EXTRACT_PROFILE_ID}"
+  fi
+}
+
 secure_post() {
   with_server "$E2E_SECURE_SERVER" pt_post "$@"
 }
@@ -68,8 +78,11 @@ end_test
 # ─────────────────────────────────────────────────────────────────
 start_test "extract: a session minted without the browse grant is refused"
 
-pt_post /sessions '{"agentId":"e2e-extract-agent","grants":["clipboard"]}'
+pt_post /profiles "$(jq -nc --arg name "e2e-extract-session-$$-$(date +%s)" '{name:$name}')"
+EXTRACT_PROFILE_ID=$(echo "$RESULT" | jq -r '.id // empty')
+pt_post /sessions "$(jq -nc --arg profileId "$EXTRACT_PROFILE_ID" '{agentId:"e2e-extract-agent",profileId:$profileId,grants:["clipboard"]}')"
 assert_ok "session created without browse"
+NO_BROWSE_SESSION_ID=$(echo "$RESULT" | jq -r '.id')
 NO_BROWSE_TOKEN=$(echo "$RESULT" | jq -r '.sessionToken')
 
 STATUS=$(e2e_curl --token "" -s -o /dev/null -w "%{http_code}" -X POST "${E2E_SERVER}/extract" \

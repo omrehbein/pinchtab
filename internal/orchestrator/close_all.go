@@ -92,7 +92,7 @@ func (o *Orchestrator) closeOwnedTab(parent *http.Request, binding TabBinding) e
 		return fmt.Errorf("create close request")
 	}
 	req.Header.Set(activity.HeaderPTProfileID, binding.ProfileID)
-	req.Header.Set(activity.HeaderPTSessionID, binding.SessionID)
+	req.Header.Set(activity.HeaderPTAgentID, binding.AgentID)
 	o.applyInstanceAuth(req, inst)
 	resp, err := o.client.Do(req)
 	if err != nil {

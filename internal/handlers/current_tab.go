@@ -171,15 +171,15 @@ func (s *CurrentTabStore) ClearTab(tabID string) {
 
 func currentTabScopeFromRequest(r *http.Request) currentTabScope {
 	if sess, ok := session.FromRequest(r); ok && sess != nil {
-		if sess.ProfileID != "" && sess.ID != "" {
-			return scopedCurrentTab(currentTabScopeSession, sess.ProfileID+":"+sess.ID)
+		if sess.ProfileID != "" && sess.AgentID != "" {
+			return scopedCurrentTab(currentTabScopeAgent, sess.ProfileID+":"+sess.AgentID)
 		}
 	}
 	if r != nil && IsTrustedInternalProxy(r) {
 		profileID := strings.TrimSpace(r.Header.Get(activity.HeaderPTProfileID))
-		sessionID := strings.TrimSpace(r.Header.Get(activity.HeaderPTSessionID))
-		if profileID != "" && sessionID != "" {
-			return scopedCurrentTab(currentTabScopeSession, profileID+":"+sessionID)
+		agentID := strings.TrimSpace(r.Header.Get(activity.HeaderPTAgentID))
+		if profileID != "" && agentID != "" {
+			return scopedCurrentTab(currentTabScopeAgent, profileID+":"+agentID)
 		}
 	}
 	return currentTabScope{kind: currentTabScopeGlobal, key: currentTabScopeGlobal, label: "global"}

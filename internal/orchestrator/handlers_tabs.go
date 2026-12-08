@@ -25,6 +25,9 @@ func (o *Orchestrator) handleInstanceTabOpen(w http.ResponseWriter, r *http.Requ
 		httpx.Error(w, 404, fmt.Errorf("instance %q not found", id))
 		return
 	}
+	if !o.authorizeSessionInstance(w, r, inst) {
+		return
+	}
 	if inst.Status != "running" {
 		httpx.Error(w, 503, fmt.Errorf("instance %q is not running (status: %s)", id, inst.Status))
 		return

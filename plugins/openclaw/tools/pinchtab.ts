@@ -224,14 +224,7 @@ async function handleTabs(cfg: PluginConfig, normalized: any, context?: PluginRu
     const tabs = Array.isArray(listed?.tabs) ? listed.tabs : Array.isArray(listed) ? listed : [];
     if (tabs.length > 0) return textResult(listed);
 
-    const instances = await pinchtabFetch(cfg, "/instances", {}, context);
-    const list = Array.isArray(instances?.value) ? instances.value : Array.isArray(instances) ? instances : [];
-    const running = list.find((i: any) => i?.status === "running" && i?.id);
-    if (!running) {
-      return textResult({ ...listed, warning: "No tabs returned and no running instance found." });
-    }
-    const instanceTabs = await pinchtabFetch(cfg, `/instances/${encodeURIComponent(running.id)}/tabs`, {}, context);
-    return textResult({ source: "instance-fallback", instanceId: running.id, tabs: instanceTabs?.tabs ?? instanceTabs });
+    return textResult(listed);
   }
   if (tabAction === "close") {
     const body: any = {};
@@ -435,8 +428,9 @@ const actionHandlers: Record<string, ActionHandler> = {
 };
 
 export async function executePinchtabAction(rawCfg: PluginConfig, params: any, context?: PluginRuntimeContext): Promise<any> {
-  rememberRuntimeContext(context);
   const cfg = await resolveEffectiveConfig(rawCfg);
+  context = { ...context, profileId: cfg.profileId };
+  rememberRuntimeContext(context);
   const normalized = normalizeActionParams(params);
   const { action } = normalized;
 

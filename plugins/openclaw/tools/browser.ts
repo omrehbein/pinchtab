@@ -44,8 +44,9 @@ Actions:
 Profiles: "openclaw" (default isolated), "user" (attach to existing session)`;
 
 export async function executeBrowserAction(rawCfg: PluginConfig, rawParams: any, context?: PluginRuntimeContext): Promise<any> {
-  rememberRuntimeContext(context);
   const cfg = await resolveEffectiveConfig(rawCfg);
+  context = { ...context, profileId: cfg.profileId };
+  rememberRuntimeContext(context);
   const params = { ...rawParams };
   const { action, profile } = params;
 
@@ -76,15 +77,9 @@ export async function executeBrowserAction(rawCfg: PluginConfig, rawParams: any,
 
     let result;
     if (params.newTab) {
-      if (profileConfig.instanceId) {
-        result = await pinchtabFetch(cfg, `/instances/${encodeURIComponent(profileConfig.instanceId)}/tabs/open`, { body: { url: params.url } }, context);
-      } else {
-        result = await pinchtabFetch(cfg, "/tab", { body: { action: "new", url: params.url } }, context);
-      }
+      result = await pinchtabFetch(cfg, "/tab", { body: { action: "new", url: params.url } }, context);
     } else if (params.tabId) {
       result = await pinchtabFetch(cfg, `/tabs/${encodeURIComponent(params.tabId)}/navigate`, { body: { url: params.url } }, context);
-    } else if (profileConfig.instanceId) {
-      result = await pinchtabFetch(cfg, `/instances/${encodeURIComponent(profileConfig.instanceId)}/tabs/open`, { body: { url: params.url } }, context);
     } else {
       result = await pinchtabFetch(cfg, "/navigate", { body: { url: params.url } }, context);
     }

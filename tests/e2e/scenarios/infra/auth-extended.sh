@@ -142,6 +142,11 @@ grant_cleanup() {
     fi
     [ "$HTTP_STATUS" != "200" ] || GRANT_ALL_SESSION_ID=""
   fi
+  if [ -n "${GRANT_PROFILE_ID:-}" ]; then
+    pt_delete "/profiles/${GRANT_PROFILE_ID}"
+    assert_ok "delete task-owned grant profile"
+    [ "$HTTP_STATUS" != "200" ] || GRANT_PROFILE_ID=""
+  fi
 }
 
 concurrent_stream_has_event() {
@@ -619,7 +624,11 @@ end_test
 # ─────────────────────────────────────────────────────────────────
 start_test "auth: revoking agent session closes an already-open network SSE stream"
 
-pt_post /sessions '{"agentId":"e2e-stream-agent","label":"stream-revocation"}'
+pt_get /instances/tabs?fresh=1
+STREAM_INSTANCE_ID=$(echo "$RESULT" | jq -r --arg tab "$STREAM_TAB_ID" '.[] | select(.id == $tab or .tabId == $tab) | .instanceId // empty' | head -n 1)
+pt_get "/instances/${STREAM_INSTANCE_ID}"
+STREAM_PROFILE_ID=$(echo "$RESULT" | jq -r '.profileId // empty')
+pt_post /sessions "$(jq -nc --arg profileId "$STREAM_PROFILE_ID" '{agentId:"e2e-stream-agent",profileId:$profileId,label:"stream-revocation"}')"
 assert_ok "create task-owned agent session for live stream"
 STREAM_SESSION_ID=$(echo "$RESULT" | jq -r '.id')
 STREAM_SESSION_TOKEN=$(echo "$RESULT" | jq -r '.sessionToken')
@@ -670,7 +679,10 @@ GRANT_SESSION_ID=""
 GRANT_ALL_SESSION_ID=""
 GRANT_TAB_ID=""
 GRANT_INVALID_SESSION_ID=""
-pt_post /sessions '{"agentId":"e2e-grant-agent","label":"network-only","grants":["network"]}'
+GRANT_PROFILE_ID=""
+pt_post /profiles "$(jq -nc --arg name "e2e-grant-session-$$-$(date +%s)" '{name:$name}')"
+GRANT_PROFILE_ID=$(echo "$RESULT" | jq -r '.id // empty')
+pt_post /sessions "$(jq -nc --arg profileId "$GRANT_PROFILE_ID" '{agentId:"e2e-grant-agent",profileId:$profileId,label:"network-only",grants:["network"]}')"
 assert_ok "create task-owned network-scoped agent session"
 GRANT_SESSION_ID=$(echo "$RESULT" | jq -r '.id // empty')
 GRANT_SESSION_TOKEN=$(echo "$RESULT" | jq -r '.sessionToken // empty')
@@ -708,7 +720,7 @@ else
   fail_assert "network-scoped session lacks id or token"
 fi
 invalid_grant_agent="e2e-grant-invalid-$$"
-pt_post /sessions "$(jq -nc --arg agentId "$invalid_grant_agent" '{agentId:$agentId,label:"invalid-grant",grants:["not-a-grant"]}')"
+pt_post /sessions "$(jq -nc --arg agentId "$invalid_grant_agent" --arg profileId "$GRANT_PROFILE_ID" '{agentId:$agentId,profileId:$profileId,label:"invalid-grant",grants:["not-a-grant"]}')"
 GRANT_INVALID_SESSION_ID=$(echo "$RESULT" | jq -r 'if type == "object" then .id // empty else empty end' 2>/dev/null || true)
 if [ "$HTTP_STATUS" = "400" ] && echo "$RESULT" | jq -e '.code == "invalid_grant" and (has("sessionToken") | not)' >/dev/null 2>&1; then
   pass_assert "invalid grant rejected without issuing a session credential"
@@ -725,7 +737,7 @@ if [ "$HTTP_STATUS" = "200" ] && [ -z "$GRANT_INVALID_SESSION_ID" ]; then
 else
   fail_assert "invalid grant created an agent session or list failed: HTTP $HTTP_STATUS"
 fi
-pt_post /sessions '{"agentId":"e2e-grant-agent","label":"all-grants","grants":["*"]}'
+pt_post /sessions "$(jq -nc --arg profileId "$GRANT_PROFILE_ID" '{agentId:"e2e-grant-agent",profileId:$profileId,label:"all-grants",grants:["*"]}')"
 assert_ok "create task-owned GrantAll agent session"
 GRANT_ALL_SESSION_ID=$(echo "$RESULT" | jq -r '.id // empty')
 GRANT_ALL_SESSION_TOKEN=$(echo "$RESULT" | jq -r '.sessionToken // empty')
@@ -779,7 +791,11 @@ if [ "$EXPIRY_CONFIG_READ_OK" = "1" ] && [[ "$EXPIRY_PREVIOUS_MAX" =~ ^(null|[1-
     EXPIRY_STATUS=$(e2e_curl -s -o /dev/null -w "%{http_code}" -X PUT -H "Content-Type: application/json" -d '{"sessions":{"agent":{"maxLifetimeSec":4}}}' "${E2E_SERVER}/api/config")
     if [ "$EXPIRY_STATUS" = "200" ]; then
       pass_assert "apply four-second agent lifetime to task-owned server"
-      pt_post /sessions '{"agentId":"e2e-expiry-agent","label":"natural-stream-expiry","grants":["network","browse"]}'
+      pt_get /instances/tabs?fresh=1
+      EXPIRY_INSTANCE_ID=$(echo "$RESULT" | jq -r --arg tab "$EXPIRY_TAB_ID" '.[] | select(.id == $tab or .tabId == $tab) | .instanceId // empty' | head -n 1)
+      pt_get "/instances/${EXPIRY_INSTANCE_ID}"
+      EXPIRY_PROFILE_ID=$(echo "$RESULT" | jq -r '.profileId // empty')
+      pt_post /sessions "$(jq -nc --arg profileId "$EXPIRY_PROFILE_ID" '{agentId:"e2e-expiry-agent",profileId:$profileId,label:"natural-stream-expiry",grants:["network","browse"]}')"
       assert_ok "create network-scoped four-second agent session"
       EXPIRY_SESSION_ID=$(echo "$RESULT" | jq -r '.id // empty')
       EXPIRY_SESSION_TOKEN=$(echo "$RESULT" | jq -r '.sessionToken // empty')
@@ -986,12 +1002,12 @@ else
   fail_assert "concurrent profiles, instances or tabs are missing or not distinct"
 fi
 
-pt_post /sessions '{"agentId":"e2e-stream-owner-a","label":"concurrent-a","grants":["network","browse"]}'
+pt_post /sessions "$(jq -nc --arg profileId "$CONCURRENT_PROFILE_A" '{agentId:"e2e-stream-owner-a",profileId:$profileId,label:"concurrent-a",grants:["network","browse"]}')"
 assert_ok "create scoped concurrent session A"
 if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "201" ]; then CONCURRENT_SESSION_A=$(echo "$RESULT" | jq -r '.id // empty'); fi
 CONCURRENT_TOKEN_A=""
 if [ -n "$CONCURRENT_SESSION_A" ]; then CONCURRENT_TOKEN_A=$(echo "$RESULT" | jq -r '.sessionToken // empty'); fi
-pt_post /sessions '{"agentId":"e2e-stream-owner-b","label":"concurrent-b","grants":["network","browse"]}'
+pt_post /sessions "$(jq -nc --arg profileId "$CONCURRENT_PROFILE_B" '{agentId:"e2e-stream-owner-b",profileId:$profileId,label:"concurrent-b",grants:["network","browse"]}')"
 assert_ok "create scoped concurrent session B"
 if [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "201" ]; then CONCURRENT_SESSION_B=$(echo "$RESULT" | jq -r '.id // empty'); fi
 CONCURRENT_TOKEN_B=""
@@ -1214,7 +1230,11 @@ agent_ws_checks() {
     fail_assert "agent WebSocket task-owned tab ID missing"
     return
   fi
-  pt_post /sessions '{"agentId":"e2e-websocket-agent","label":"revocation","grants":["media","browse"]}'
+  pt_get /instances/tabs?fresh=1
+  AGENT_WS_INSTANCE_ID=$(echo "$RESULT" | jq -r --arg tab "$AGENT_WS_TAB" '.[] | select(.id == $tab or .tabId == $tab) | .instanceId // empty' | head -n 1)
+  pt_get "/instances/${AGENT_WS_INSTANCE_ID}"
+  AGENT_WS_PROFILE_ID=$(echo "$RESULT" | jq -r '.profileId // empty')
+  pt_post /sessions "$(jq -nc --arg profileId "$AGENT_WS_PROFILE_ID" '{agentId:"e2e-websocket-agent",profileId:$profileId,label:"revocation",grants:["media","browse"]}')"
   assert_ok "create task-owned media-granted agent session"
   [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "201" ] || return
   AGENT_WS_SESSION=$(echo "$RESULT" | jq -r '.id // empty')
@@ -1321,7 +1341,11 @@ natural_ws_checks() {
     fail_assert "apply short full-server agent expiry settings: HTTP $status"
     return
   fi
-  pt_post /sessions '{"agentId":"e2e-natural-websocket-agent","label":"natural-websocket-expiry","grants":["media","browse"]}'
+  pt_get /instances/tabs?fresh=1
+  EXPIRY_INSTANCE_ID=$(echo "$RESULT" | jq -r --arg tab "$EXPIRY_TAB_ID" '.[] | select(.id == $tab or .tabId == $tab) | .instanceId // empty' | head -n 1)
+  pt_get "/instances/${EXPIRY_INSTANCE_ID}"
+  EXPIRY_PROFILE_ID=$(echo "$RESULT" | jq -r '.profileId // empty')
+  pt_post /sessions "$(jq -nc --arg profileId "$EXPIRY_PROFILE_ID" '{agentId:"e2e-natural-websocket-agent",profileId:$profileId,label:"natural-websocket-expiry",grants:["media","browse"]}')"
   assert_ok "create task-owned media-granted agent session for natural expiry"
   [ "$HTTP_STATUS" = "200" ] || [ "$HTTP_STATUS" = "201" ] || return
   EXPIRY_SESSION_ID=$(echo "$RESULT" | jq -r '.id // empty')

@@ -140,7 +140,8 @@ pinchtab instance navigate <instance-id> <url>
 Create a browser workspace before the first `nav` so unscoped commands consistently target the current tab:
 
 ```bash
-export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent)
+export PINCHTAB_PROFILE_ID=$(pinchtab profiles --json | jq -r '.[] | select(.name == "work") | .id')
+export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
 ```
 
 After `PINCHTAB_SESSION` is set, subsequent commands use the current tab automatically — no `--new-tab` or `--tab <id>` needed.

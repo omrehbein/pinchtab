@@ -276,13 +276,12 @@ func (o *Orchestrator) Bindings() *Bindings {
 	return o.bindings
 }
 
-// SessionTabIDs reports tabs created for a session and still present in the
-// orchestrator's ownership ledger.
-func (o *Orchestrator) SessionTabIDs(sessionID string) []string {
+// PrincipalTabIDs reports tabs owned by one profile and agent pair.
+func (o *Orchestrator) PrincipalTabIDs(profileID, agentID string) []string {
 	if o == nil || o.bindings == nil {
 		return []string{}
 	}
-	return o.bindings.SessionTabIDs(sessionID)
+	return o.bindings.PrincipalTabIDs(profileID, agentID)
 }
 
 func (o *Orchestrator) SetStrictCrossInstanceTab(strict bool) {

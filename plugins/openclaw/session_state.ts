@@ -6,7 +6,10 @@ const agentSessionMaxAgeMs = 60 * 60 * 1000;
 const agentSessions = new Map<string, AgentSessionState>();
 
 function resolveSessionStateKey(context?: PluginRuntimeContext): string {
-  return context?.agentId || context?.sessionId || "global";
+  if (context?.profileId && context.agentId) {
+    return JSON.stringify([context.profileId, context.agentId]);
+  }
+  return context?.agentId || "global";
 }
 
 function pruneAgentSessions(): void {
@@ -29,6 +32,7 @@ export function rememberRuntimeContext(context?: PluginRuntimeContext): AgentSes
   const existing = agentSessions.get(key);
   const next: AgentSessionState = {
     key,
+    profileId: context?.profileId ?? existing?.profileId,
     agentId: context?.agentId ?? existing?.agentId,
     sessionId: context?.sessionId ?? existing?.sessionId,
     lastTabId: existing?.lastTabId,

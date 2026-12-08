@@ -48,10 +48,10 @@ server refuses to load, so the repair does not need a hand edit.
 
 ## Lifecycle
 
-1. **Create** — `pinchtab session create --agent-id <id>` (or `POST /sessions` directly)
+1. **Create** — `pinchtab session create --agent-id <agent-id> --profile-id <immutable-profile-id>` (or `POST /sessions` directly)
 2. **Use** — agent sends `Authorization: Session ses_...` with each request, or sets `PINCHTAB_SESSION`
 3. **Revoke** — `pinchtab session revoke <session-id>` (or `POST /sessions/{id}/revoke`)
-4. **End** — revoking a session closes its browser tabs, except tabs paused for human handoff or locked
+4. **End** — revoking one credential does not close tabs shared by another valid credential for the same `(profileId, agentId)`
 
 ## Security
 
@@ -59,7 +59,7 @@ server refuses to load, so the repair does not need a hand edit.
 - SHA-256 hash comparison using `crypto/subtle.ConstantTimeCompare`
 - Idle timeout (default 30m) and max lifetime (default 24h)
 - Sessions persisted to `<server.stateDir>/sessions.json` (atomic writes)
-- Each session bound to a specific agentId for activity tracking
+- Each session is bound to an immutable `(profileId, agentId)` principal for tab authorization and activity tracking
 
 > **⚠️ Trusted, controlled environments only.** Agent sessions are meant for operators and automation you already trust: local machines, private networks, CI, or other controlled systems. They are not a multi-tenant isolation boundary and should not be treated as safe for untrusted users, untrusted agents, or public internet exposure.
 >
@@ -79,9 +79,9 @@ Set them when the session is created, on the API or on the CLI:
 
 ```bash
 curl -X POST "$BASE/sessions" -H "Authorization: Bearer $PINCHTAB_TOKEN" \
-  -d '{"agentId":"reader","grants":["browse","network"]}'
+  -d '{"agentId":"reader","profileId":"<immutable-profile-id>","grants":["browse","network"]}'
 
-pinchtab session create --agent-id reader --grant browse --grant network
+pinchtab session create --agent-id reader --profile-id <immutable-profile-id> --grant browse --grant network
 ```
 
 An unrecognised grant is refused with `invalid_grant` and no session is created, so
@@ -108,11 +108,11 @@ For untrusted automation, deploy a separate PinchTab service boundary.
 
 ```bash
 # Create a new session (prints the session token to stdout; use --json for a full JSON object)
-pinchtab session create --agent-id agent-1
+pinchtab session create --agent-id agent-1 --profile-id <immutable-profile-id>
 
 # Create one limited to a capability group (repeatable; see Session Grants)
-pinchtab session create --agent-id reader --grant browse
-export PINCHTAB_SESSION=$(pinchtab session create --agent-id agent-1)
+pinchtab session create --agent-id reader --profile-id <immutable-profile-id> --grant browse
+export PINCHTAB_SESSION=$(pinchtab session create --agent-id agent-1 --profile-id <immutable-profile-id>)
 
 # CLI automatically uses session auth when PINCHTAB_SESSION is set
 pinchtab snap
@@ -131,10 +131,10 @@ pinchtab session revoke ses_abc123def456
 
 | Route | Purpose |
 | --- | --- |
-| `POST /sessions` | Create a session; body `agentId` (required), optional `label`, `grants` and `browser` (`invalid_browser` when unknown) |
+| `POST /sessions` | Create a session; body `agentId` and immutable `profileId` (required), optional `label`, `grants` and `browser` (`invalid_browser` when unknown) |
 | `GET /sessions` | List sessions |
 | `GET /sessions/me` | The session authenticating the request |
 | `GET /sessions/{id}` | One session |
 | `POST /sessions/{id}/revoke` | Revoke a session |
 
-`pinchtab session create` also takes `--label`. See [endpoints.md](../endpoints.md) for the full API reference.
+`pinchtab session create` requires `--agent-id` and `--profile-id`, and also takes `--label`. See [endpoints.md](../endpoints.md) for the full API reference.

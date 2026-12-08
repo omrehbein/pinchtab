@@ -10,7 +10,7 @@ import (
 
 type Principal struct {
 	ProfileID string
-	SessionID string
+	AgentID   string
 }
 
 type BindingState string
@@ -20,7 +20,7 @@ const BindingActive BindingState = "active"
 type TabBinding struct {
 	Handle     string       `json:"handle"`
 	ProfileID  string       `json:"profileId"`
-	SessionID  string       `json:"sessionId"`
+	AgentID    string       `json:"agentId"`
 	InstanceID string       `json:"instanceId"`
 	TargetID   string       `json:"targetId"`
 	Generation uint64       `json:"generation"`
@@ -38,20 +38,20 @@ func NewBindings(interface{}) *Bindings {
 	return &Bindings{byHandle: make(map[string]TabBinding), byTarget: make(map[string]string)}
 }
 
-func principalFor(profileID, sessionID string) (Principal, bool) {
-	p := Principal{ProfileID: strings.TrimSpace(profileID), SessionID: strings.TrimSpace(sessionID)}
-	return p, p.ProfileID != "" && p.SessionID != ""
+func principalFor(profileID, agentID string) (Principal, bool) {
+	p := Principal{ProfileID: strings.TrimSpace(profileID), AgentID: strings.TrimSpace(agentID)}
+	return p, p.ProfileID != "" && p.AgentID != ""
 }
 
 func (b *Bindings) BindTab(p Principal, instanceID, targetID string) (TabBinding, bool) {
-	if b == nil || p.ProfileID == "" || p.SessionID == "" || instanceID == "" || targetID == "" {
+	if b == nil || p.ProfileID == "" || p.AgentID == "" || instanceID == "" || targetID == "" {
 		return TabBinding{}, false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if handle := b.byTarget[targetID]; handle != "" {
 		old := b.byHandle[handle]
-		if old.ProfileID == p.ProfileID && old.SessionID == p.SessionID {
+		if old.ProfileID == p.ProfileID && old.AgentID == p.AgentID {
 			old.InstanceID = instanceID
 			b.byHandle[handle] = old
 			return old, true
@@ -63,7 +63,7 @@ func (b *Bindings) BindTab(p Principal, instanceID, targetID string) (TabBinding
 		return TabBinding{}, false
 	}
 	b.nextGen++
-	binding := TabBinding{Handle: handle, ProfileID: p.ProfileID, SessionID: p.SessionID, InstanceID: instanceID,
+	binding := TabBinding{Handle: handle, ProfileID: p.ProfileID, AgentID: p.AgentID, InstanceID: instanceID,
 		TargetID: targetID, Generation: b.nextGen, State: BindingActive}
 	b.byHandle[handle] = binding
 	b.byTarget[targetID] = handle
@@ -77,7 +77,7 @@ func (b *Bindings) ResolveOwned(p Principal, handle string) (TabBinding, bool) {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	binding, ok := b.byHandle[strings.TrimSpace(handle)]
-	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.SessionID == p.SessionID
+	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.AgentID == p.AgentID
 }
 
 func (b *Bindings) ResolveTargetOwned(p Principal, targetID string) (TabBinding, bool) {
@@ -88,7 +88,7 @@ func (b *Bindings) ResolveTargetOwned(p Principal, targetID string) (TabBinding,
 	handle := b.byTarget[strings.TrimSpace(targetID)]
 	binding, ok := b.byHandle[handle]
 	b.mu.RUnlock()
-	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.SessionID == p.SessionID
+	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.AgentID == p.AgentID
 }
 
 func (b *Bindings) ReleaseTab(id string) {
@@ -110,13 +110,13 @@ func (b *Bindings) ReleaseTab(id string) {
 }
 
 func (b *Bindings) OwnedTabs(p Principal) []TabBinding {
-	if b == nil || p.ProfileID == "" || p.SessionID == "" {
+	if b == nil || p.ProfileID == "" || p.AgentID == "" {
 		return []TabBinding{}
 	}
 	b.mu.RLock()
 	tabs := make([]TabBinding, 0)
 	for _, binding := range b.byHandle {
-		if binding.ProfileID == p.ProfileID && binding.SessionID == p.SessionID && binding.State == BindingActive {
+		if binding.ProfileID == p.ProfileID && binding.AgentID == p.AgentID && binding.State == BindingActive {
 			tabs = append(tabs, binding)
 		}
 	}
@@ -125,14 +125,14 @@ func (b *Bindings) OwnedTabs(p Principal) []TabBinding {
 	return tabs
 }
 
-func (b *Bindings) SessionTabIDs(sessionID string) []string {
+func (b *Bindings) PrincipalTabIDs(profileID, agentID string) []string {
 	if b == nil {
 		return []string{}
 	}
 	b.mu.RLock()
 	ids := make([]string, 0)
 	for _, binding := range b.byHandle {
-		if binding.SessionID == sessionID && binding.State == BindingActive {
+		if binding.ProfileID == profileID && binding.AgentID == agentID && binding.State == BindingActive {
 			ids = append(ids, binding.Handle)
 		}
 	}

@@ -10,6 +10,10 @@ const pinchtabSessionTokens = new Map<string, { token: string; updatedAt: number
 const pinchtabSessionMaxEntries = 256;
 const pinchtabSessionMaxAgeMs = 60 * 60 * 1000;
 
+function pinchtabSessionKey(profileId: string, agentId: string): string {
+  return JSON.stringify([profileId, agentId]);
+}
+
 function prunePinchtabSessions(): void {
   const cutoff = Date.now() - pinchtabSessionMaxAgeMs;
   for (const [key, entry] of pinchtabSessionTokens) {
@@ -25,15 +29,9 @@ function prunePinchtabSessions(): void {
   }
 }
 
-const SERVER_TOKEN_PATH_PREFIXES = ["/sessions", "/instances", "/profiles"];
-
 function isServerTokenPath(path: string): boolean {
   const stripped = path.split("?", 1)[0];
-  if (stripped === "/health") return true;
-  for (const prefix of SERVER_TOKEN_PATH_PREFIXES) {
-    if (stripped === prefix || stripped.startsWith(`${prefix}/`)) return true;
-  }
-  return false;
+  return stripped === "/health" || stripped === "/sessions";
 }
 
 type SessionResolution =
@@ -48,15 +46,20 @@ async function ensurePinchtabSession(
 ): Promise<SessionResolution> {
   const agentId = context?.agentId;
   if (!agentId) return { kind: "no-agent" };
+  const profileId = cfg.profileId?.trim();
+  if (!profileId) {
+    return { kind: "error", error: "Pinchtab plugin missing required profileId; cannot create browser session" };
+  }
   if (!cfg.token || !cfg.baseUrl) {
     return { kind: "error", error: "Pinchtab plugin missing baseUrl or token; cannot create browser session" };
   }
-  if (forceRefresh) pinchtabSessionTokens.delete(agentId);
-  const cached = pinchtabSessionTokens.get(agentId);
+  const sessionKey = pinchtabSessionKey(profileId, agentId);
+  if (forceRefresh) pinchtabSessionTokens.delete(sessionKey);
+  const cached = pinchtabSessionTokens.get(sessionKey);
   if (cached && Date.now() - cached.updatedAt < pinchtabSessionMaxAgeMs) {
     return { kind: "ok", sessionToken: cached.token };
   }
-  if (cached) pinchtabSessionTokens.delete(agentId); // aged out → re-create below
+  if (cached) pinchtabSessionTokens.delete(sessionKey); // aged out → re-create below
 
   const controller = new AbortController();
   const timeout = cfg.timeoutMs ?? cfg.timeout ?? 30000;
@@ -68,7 +71,7 @@ async function ensurePinchtabSession(
         Authorization: `Bearer ${cfg.token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ agentId, label: "openclaw" }),
+      body: JSON.stringify({ agentId, profileId, label: "openclaw" }),
       signal: controller.signal,
     });
     if (!res.ok) {
@@ -81,7 +84,7 @@ async function ensurePinchtabSession(
     const data = (await res.json().catch(() => null)) as { sessionToken?: string } | null;
     const sessionToken = data?.sessionToken;
     if (typeof sessionToken === "string" && sessionToken) {
-      pinchtabSessionTokens.set(agentId, { token: sessionToken, updatedAt: Date.now() });
+      pinchtabSessionTokens.set(sessionKey, { token: sessionToken, updatedAt: Date.now() });
       prunePinchtabSessions();
       return { kind: "ok", sessionToken };
     }
@@ -94,8 +97,8 @@ async function ensurePinchtabSession(
   }
 }
 
-function evictPinchtabSession(agentId: string | undefined): void {
-  if (agentId) pinchtabSessionTokens.delete(agentId);
+function evictPinchtabSession(profileId: string | undefined, agentId: string | undefined): void {
+  if (profileId && agentId) pinchtabSessionTokens.delete(pinchtabSessionKey(profileId, agentId));
 }
 
 export function clearPinchtabSessionCache(): void {
@@ -173,7 +176,7 @@ async function performPinchtabFetch(
     // Cached agent-session token may have been revoked or expired upstream; on
     // the first 401 we evict and retry once to recover without restarting.
     if (res.status === 401 && authorizationValue?.startsWith("Session ") && !alreadyRetriedSession) {
-      evictPinchtabSession(context?.agentId);
+      evictPinchtabSession(cfg.profileId, context?.agentId);
       // Drain body to free the connection.
       await res.text().catch(() => "");
       return performPinchtabFetch(cfg, path, opts, context, true);

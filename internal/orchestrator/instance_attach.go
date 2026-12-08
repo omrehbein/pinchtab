@@ -23,6 +23,10 @@ import (
 // attachExternalInstance registers an external instance or updates an existing
 // bridge in place (upsert). Non-bridge duplicates still return an error.
 func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance, authToken string) (*bridge.Instance, bool, error) {
+	profileID, err := o.attachProfileID(name)
+	if err != nil {
+		return nil, false, err
+	}
 	o.mu.Lock()
 	if _, launching := o.launchingProfiles[name]; launching {
 		o.mu.Unlock()
@@ -31,6 +35,10 @@ func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance,
 	for _, existing := range o.instances {
 		if existing.ProfileName == name && (instanceIsActive(existing) || existing.cmd != nil) {
 			if existing.Attached && inst.AttachType == "bridge" && existing.AttachType == "bridge" {
+				if existing.ProfileID != profileID {
+					o.mu.Unlock()
+					return nil, false, fmt.Errorf("bridge %q belongs to a different profile identity", name)
+				}
 				if existing.authToken != "" && subtle.ConstantTimeCompare([]byte(existing.authToken), []byte(authToken)) != 1 {
 					o.mu.Unlock()
 					return nil, false, fmt.Errorf("bridge %q already attached: token mismatch", name)
@@ -56,7 +64,6 @@ func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance,
 	}
 	o.mu.Unlock()
 
-	profileID := o.idMgr.ProfileID(name)
 	instanceID := o.idMgr.InstanceID(profileID, name)
 	inst.ID = instanceID
 	inst.ProfileID = profileID
@@ -75,6 +82,21 @@ func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance,
 
 	o.syncInstanceToManager(&internal.Instance)
 	return &internal.Instance, true, nil
+}
+
+func (o *Orchestrator) attachProfileID(name string) (string, error) {
+	if o.profiles == nil || !o.profiles.Exists(name) {
+		return o.idMgr.ProfileID(name), nil
+	}
+	profilePath, err := o.profiles.ProfilePath(name)
+	if err != nil {
+		return "", fmt.Errorf("resolve attach profile: %w", err)
+	}
+	profileID := filepath.Base(profilePath)
+	if _, err := o.profiles.FindByID(profileID); err != nil {
+		return "", fmt.Errorf("resolve persisted attach profile id: %w", err)
+	}
+	return profileID, nil
 }
 
 // Attach wraps an externally-managed browser via a child bridge; the external process is never killed on Stop.
@@ -113,7 +135,10 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 	}()
 	portStr := strconv.Itoa(bridgePort)
 
-	profileID := o.idMgr.ProfileID(name)
+	profileID, err := o.attachProfileID(name)
+	if err != nil {
+		return nil, err
+	}
 	instanceID := o.idMgr.InstanceID(profileID, name)
 
 	o.mu.Lock()

@@ -20,7 +20,7 @@ openclaw plugins install @pinchtab/pinchtab
 openclaw gateway restart
 ```
 
-By default the plugin auto-discovers local PinchTab settings from `~/.pinchtab/config.json`. If discovery succeeds, you usually do not need to set `baseUrl` or `token` manually. Prefer a local or otherwise fully trusted PinchTab server.
+By default the plugin auto-discovers local PinchTab settings from `~/.pinchtab/config.json`. If discovery succeeds, you usually do not need to set `baseUrl` or `token` manually. The plugin still requires `profileId`: use the immutable `id` returned by `pinchtab profiles list --json`. Agent sessions must also be enabled on the PinchTab server (`sessions.agent.enabled: true`, mode `preferred` or `required`). Prefer a local or otherwise fully trusted PinchTab server.
 
 ## Configure
 
@@ -48,7 +48,8 @@ By default the plugin auto-discovers local PinchTab settings from `~/.pinchtab/c
           screenshotFormat: "jpeg",
           screenshotQuality: 80,
 
-          // Session
+          // Session ownership
+          profileId: "<immutable-profile-id>", // from: pinchtab profiles list --json
           persistSessionTabs: true,  // remember last active tab
 
           // Tools & Profiles
@@ -76,7 +77,8 @@ By default the plugin auto-discovers local PinchTab settings from `~/.pinchtab/c
 The plugin does not launch the server for you. Start PinchTab separately:
 
 ```bash
-# Local
+# Local — config.json must serve agent sessions:
+# { "sessions": { "agent": { "enabled": true, "mode": "preferred" } } }
 PINCHTAB_TOKEN=my-secret pinchtab server &
 
 # Docker

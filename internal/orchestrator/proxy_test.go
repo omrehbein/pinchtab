@@ -80,7 +80,7 @@ func TestProxyResponseTracksOnlySuccessfullyCreatedSessionTabs(t *testing.T) {
 	created := func(sessionID, instanceID, tabID string) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/tab", nil)
-		req = session.WithSession(req, &session.Session{ID: sessionID})
+		req = session.WithSession(req, &session.Session{ID: sessionID, AgentID: sessionID, ProfileID: "profile_1"})
 		resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
 		resp.Header.Set(activity.HeaderPTTabID, tabID)
 		resp.Header.Set(activity.HeaderPTTabCreated, "true")
@@ -98,11 +98,11 @@ func TestProxyResponseTracksOnlySuccessfullyCreatedSessionTabs(t *testing.T) {
 	usedResp.Header.Set(activity.HeaderPTTabID, "tab_foreign")
 	o.handleProxyResponseHeaders(used, usedResp, "inst_b")
 
-	if got := o.SessionTabIDs("ses_1"); len(got) != 2 || got[0] != "tab_1" || got[1] != "tab_2" {
-		t.Fatalf("ses_1 tabs = %v, want [tab_1 tab_2]", got)
+	if got := o.PrincipalTabIDs("profile_1", "ses_1"); len(got) != 2 {
+		t.Fatalf("ses_1 tabs = %v, want 2 opaque handles", got)
 	}
-	if got := o.SessionTabIDs("ses_2"); len(got) != 1 || got[0] != "tab_3" {
-		t.Fatalf("ses_2 tabs = %v, want [tab_3]", got)
+	if got := o.PrincipalTabIDs("profile_1", "ses_2"); len(got) != 1 {
+		t.Fatalf("ses_2 tabs = %v, want 1 opaque handle", got)
 	}
 
 	closed := httptest.NewRequest(http.MethodPost, "/tabs/tab_1/close", nil)
@@ -112,10 +112,10 @@ func TestProxyResponseTracksOnlySuccessfullyCreatedSessionTabs(t *testing.T) {
 	closedResp.Header.Set(activity.HeaderPTTabID, "tab_1")
 	o.handleProxyResponseHeaders(closed, closedResp, "inst_a")
 
-	if got := o.SessionTabIDs("ses_1"); len(got) != 1 || got[0] != "tab_2" {
-		t.Fatalf("ses_1 tabs after close = %v, want [tab_2]", got)
+	if got := o.PrincipalTabIDs("profile_1", "ses_1"); len(got) != 1 {
+		t.Fatalf("ses_1 tabs after close = %v, want 1 opaque handle", got)
 	}
-	if got := o.SessionTabIDs("ses_2"); len(got) != 1 || got[0] != "tab_3" {
+	if got := o.PrincipalTabIDs("profile_1", "ses_2"); len(got) != 1 {
 		t.Fatalf("close crossed session boundary: ses_2 tabs = %v", got)
 	}
 }

@@ -449,7 +449,8 @@ pinchtab title | url | html
 pinchtab pdf --output page.pdf
 pinchtab dialog accept | dismiss  # answer a JS dialog; other page commands refuse with dialog_blocked while one is open
 pinchtab upload <file> --selector "input[type=file]"   # needs security.allowUpload
-pinchtab session create --agent-id myagent   # prints a ses_... token for PINCHTAB_SESSION
+export PINCHTAB_PROFILE_ID=$(pinchtab profiles --json | jq -r '.[] | select(.name == "work") | .id')
+export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
 pinchtab console --json            # raw envelope: jq '.console[]'
 pinchtab errors --json             # raw envelope: jq '.errors[]'
 pinchtab state save <name> | load <name> | show <name> | delete <name> | list | clean

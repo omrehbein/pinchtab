@@ -17,15 +17,14 @@ import (
 type SessionAPI struct {
 	store             *session.Store
 	browsersAvailable []string
-	sessionTabIDs     func(string) []string
+	principalTabIDs   func(string, string) []string
 	profileExists     func(string) bool
 }
 
-// SetSessionTabSource wires the orchestrator's successful-creation ledger into
-// revoke responses without coupling the dashboard package to the orchestrator.
-func (a *SessionAPI) SetSessionTabSource(source func(string) []string) {
+// SetPrincipalTabSource wires the orchestrator's ownership ledger into revoke responses.
+func (a *SessionAPI) SetPrincipalTabSource(source func(string, string) []string) {
 	if a != nil {
-		a.sessionTabIDs = source
+		a.principalTabIDs = source
 	}
 }
 
@@ -95,13 +94,18 @@ func (a *SessionAPI) handlerFor(pattern string) http.HandlerFunc {
 
 func (a *SessionAPI) handleCreate(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		AgentID   string `json:"agentId"`
 		ProfileID string `json:"profileId"`
-		SessionID string `json:"sessionId,omitempty"`
 		Label     string `json:"label,omitempty"`
 		Browser   string `json:"browser,omitempty"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		httpx.ErrorCode(w, http.StatusBadRequest, "bad_request", "invalid request body", false, nil)
+		return
+	}
+	req.AgentID = strings.TrimSpace(req.AgentID)
+	if req.AgentID == "" {
+		httpx.ErrorCode(w, http.StatusBadRequest, "missing_agent_id", "agentId is required", false, nil)
 		return
 	}
 	req.ProfileID = strings.TrimSpace(req.ProfileID)
@@ -119,14 +123,14 @@ func (a *SessionAPI) handleCreate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	sessionID, token, err := a.store.Create(req.ProfileID, req.Label, req.Browser)
+	sessionID, token, err := a.store.Create(req.AgentID, req.ProfileID, req.Label, req.Browser)
 	if err != nil {
 		httpx.ErrorCode(w, http.StatusInternalServerError, "create_failed", "failed to create session", false, nil)
 		return
 	}
 	sess, _ := a.store.Get(sessionID)
-	activity.EnrichRequest(r, activity.Update{SessionID: sessionID, ProfileID: sess.ProfileID, Action: "sessions"})
-	resp := map[string]any{"id": sessionID, "profileId": sess.ProfileID, "sessionToken": token,
+	activity.EnrichRequest(r, activity.Update{SessionID: sessionID, AgentID: sess.AgentID, ProfileID: sess.ProfileID, Action: "sessions"})
+	resp := map[string]any{"id": sessionID, "agentId": sess.AgentID, "profileId": sess.ProfileID, "sessionToken": token,
 		"createdAt": sess.CreatedAt, "status": sess.Status}
 	if sess.Label != "" {
 		resp["label"] = sess.Label
@@ -229,9 +233,14 @@ func (a *SessionAPI) handleRevoke(w http.ResponseWriter, r *http.Request) {
 		httpx.ErrorCode(w, http.StatusForbidden, "forbidden", "not allowed to revoke this session", false, nil)
 		return
 	}
+	target, ok := a.store.Get(id)
+	if !ok {
+		respondSessionNotFound(w, id)
+		return
+	}
 	remainingTabIDs := []string{}
-	if a.sessionTabIDs != nil {
-		remainingTabIDs = append(remainingTabIDs, a.sessionTabIDs(id)...)
+	if a.principalTabIDs != nil {
+		remainingTabIDs = append(remainingTabIDs, a.principalTabIDs(target.ProfileID, target.AgentID)...)
 	}
 	if !a.store.Revoke(id) {
 		respondSessionNotFound(w, id)

@@ -45,6 +45,7 @@ func (o *Orchestrator) RouteForRequest(r *http.Request) (string, int, error) {
 	}
 
 	requestedBrowser := ExtractRequestedBrowser(r)
+	sess, sessionAuthenticated := session.FromRequest(r)
 	if requestedBrowser != "" {
 		var available []string
 		if cfg := o.cfg(); cfg != nil {
@@ -53,8 +54,15 @@ func (o *Orchestrator) RouteForRequest(r *http.Request) (string, int, error) {
 		if _, err := config.ParseBrowser(requestedBrowser, available); err != nil {
 			return "", http.StatusBadRequest, fmt.Errorf("unknown browser %q: %w", requestedBrowser, err)
 		}
-		if url := o.FirstRunningURLForBrowser(requestedBrowser); url != "" {
+		if url := o.firstRunningURL(requestRouteMatcher(r, browserMatcher(requestedBrowser))); url != "" {
 			return url, 0, nil
+		}
+		if sessionAuthenticated {
+			profileName, status, err := o.sessionRouteProfileName(sess.ProfileID)
+			if err != nil {
+				return "", status, err
+			}
+			return o.launchAndWaitForRequestRoute(profileName, requestedBrowser)
 		}
 		return o.launchAndWaitForRequestRoute(autoLaunchProfileName(requestedBrowser), requestedBrowser)
 	}
@@ -67,7 +75,25 @@ func (o *Orchestrator) RouteForRequest(r *http.Request) (string, int, error) {
 		return target, 0, nil
 	}
 
+	if sessionAuthenticated {
+		profileName, status, err := o.sessionRouteProfileName(sess.ProfileID)
+		if err != nil {
+			return "", status, err
+		}
+		return o.launchAndWaitForRequestRoute(profileName, "")
+	}
 	return o.launchAndWaitForRequestRoute("default", "")
+}
+
+func (o *Orchestrator) sessionRouteProfileName(profileID string) (string, int, error) {
+	if o.profiles == nil {
+		return "", http.StatusServiceUnavailable, fmt.Errorf("profile manager not configured")
+	}
+	name, err := o.profiles.FindByID(profileID)
+	if err != nil {
+		return "", http.StatusNotFound, fmt.Errorf("session profile not found")
+	}
+	return name, 0, nil
 }
 
 func (o *Orchestrator) launchAndWaitForRequestRoute(profileName, requestedTarget string) (string, int, error) {
@@ -172,11 +198,28 @@ func (o *Orchestrator) WrapShorthand(fallback http.HandlerFunc) http.HandlerFunc
 		return fallback
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
+		var tabID string
+		_, hasSession := session.FromRequest(r)
+		_, hasPrincipal := principalForRequest(r)
+		if hasSession && !hasPrincipal {
+			writeSessionResourceNotFound(w)
+			return
+		}
+		if hasPrincipal {
+			var err error
+			tabID, err = extractOwnedTabID(r)
+			if err != nil {
+				httpx.Error(w, httpx.StatusForJSONDecodeError(err), err)
+				return
+			}
+		} else {
+			tabID, _ = ExtractExplicitTabID(r)
+		}
 		if isCloseAllRequest(r) {
 			o.handleCloseAll(w, r)
 			return
 		}
-		if tabID, _ := ExtractExplicitTabID(r); tabID != "" {
+		if tabID != "" {
 			if o.routeByTabOwner(w, r, tabID) {
 				return
 			}
@@ -255,26 +298,11 @@ func writeBrowserConflict(w http.ResponseWriter, tabID string, inst *bridge.Inst
 }
 
 // resolveIdentityBinding implements precedence rules 2 and 3. Public
-// session-authenticated requests resolve from the authenticated session
-// context. Trusted internal proxy hops resolve from the propagated session
-// header. Raw public X-PinchTab-Session-Id is never trusted.
+// credential-authenticated requests resolve from the authenticated credential
+// context. Trusted internal proxy hops resolve from propagated profile and agent
+// headers. Raw public X-PinchTab-* identity headers are never trusted.
 func (o *Orchestrator) resolveIdentityBinding(*http.Request) (string, RoutingDecision, bool) {
 	return "", "", false
-}
-
-func sessionIDForRouting(r *http.Request) string {
-	if r == nil {
-		return ""
-	}
-	if sess, ok := session.FromRequest(r); ok && sess != nil {
-		if id := strings.TrimSpace(sess.ID); id != "" {
-			return id
-		}
-	}
-	if handlers.IsTrustedInternalProxy(r) {
-		return strings.TrimSpace(r.Header.Get(activity.HeaderPTSessionID))
-	}
-	return ""
 }
 
 func principalForRequest(r *http.Request) (Principal, bool) {
@@ -282,27 +310,27 @@ func principalForRequest(r *http.Request) (Principal, bool) {
 		return Principal{}, false
 	}
 	if sess, ok := session.FromRequest(r); ok && sess != nil {
-		return principalFor(sess.ProfileID, sess.ID)
-	}
-	if principal, ok := principalFor(r.Header.Get(activity.HeaderPTProfileID), r.Header.Get(activity.HeaderPTSessionID)); ok {
-		return principal, true
+		return principalFor(sess.ProfileID, sess.AgentID)
 	}
 	if handlers.IsTrustedInternalProxy(r) {
-		return principalFor(r.Header.Get(activity.HeaderPTProfileID), r.Header.Get(activity.HeaderPTSessionID))
+		return principalFor(r.Header.Get(activity.HeaderPTProfileID), r.Header.Get(activity.HeaderPTAgentID))
 	}
 	return Principal{}, false
 }
+
+type ownedTabHandleKey struct{}
 
 func rewriteExplicitTabID(r *http.Request, handle, targetID string) *http.Request {
 	if r == nil || handle == "" || targetID == "" {
 		return r
 	}
-	clone := r.Clone(r.Context())
+	clone := r.Clone(context.WithValue(r.Context(), ownedTabHandleKey{}, handle))
 	clone.URL.RawQuery = strings.ReplaceAll(clone.URL.RawQuery, handle, targetID)
 	clone.URL.Path = strings.ReplaceAll(clone.URL.Path, handle, targetID)
 	clone.RequestURI = strings.ReplaceAll(clone.RequestURI, handle, targetID)
+	clone.SetPathValue("id", targetID)
 	clone.Header.Set(activity.HeaderPTTabID, targetID)
-	if clone.Body != nil && httpx.MayHaveBody(clone) {
+	if !isUploadTabRequest(clone) && clone.Body != nil && httpx.MayHaveBody(clone) {
 		body, err := io.ReadAll(clone.Body)
 		if err == nil {
 			rewritten := bytes.ReplaceAll(body, []byte(handle), []byte(targetID))

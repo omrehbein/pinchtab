@@ -21,6 +21,7 @@ import (
 // Session represents a durable, revocable authenticated session.
 type Session struct {
 	ID        string    `json:"id"`
+	AgentID   string    `json:"agentId"`
 	ProfileID string    `json:"profileId"`
 	Label     string    `json:"label,omitempty"`
 	Browser   string    `json:"browser,omitempty"`
@@ -74,7 +75,7 @@ type Config struct {
 // may want to react to.
 type LifecycleEvent struct {
 	ProfileID string
-	SessionID string
+	AgentID   string
 	Reason    string
 }
 
@@ -210,9 +211,13 @@ func (s *Store) applyConfig(cfg Config) {
 
 // Create generates a new session and returns the session ID and
 // plaintext token. The token is returned exactly once and is never stored.
-func (s *Store) Create(profileID, label, browser string) (sessionID, sessionToken string, err error) {
+func (s *Store) Create(agentID, profileID, label, browser string) (sessionID, sessionToken string, err error) {
 	if s == nil {
 		return "", "", fmt.Errorf("store is nil")
+	}
+	agentID = strings.TrimSpace(agentID)
+	if agentID == "" {
+		return "", "", fmt.Errorf("agent id is required")
 	}
 	profileID = strings.TrimSpace(profileID)
 	if profileID == "" {
@@ -227,7 +232,7 @@ func (s *Store) Create(profileID, label, browser string) (sessionID, sessionToke
 		return "", "", err
 	}
 	session := &Session{
-		ID: id, ProfileID: profileID, Label: strings.TrimSpace(label), Browser: strings.TrimSpace(browser),
+		ID: id, AgentID: agentID, ProfileID: profileID, Label: strings.TrimSpace(label), Browser: strings.TrimSpace(browser),
 		TokenHash: hashToken(token), CreatedAt: s.now(), Status: StatusActive,
 	}
 	job, persist := s.registerSession(session)
@@ -344,7 +349,7 @@ func (s *Store) Revoke(sessionID string) bool {
 	}
 	sess.Status = StatusRevoked
 	job, persist := s.snapshotLocked()
-	event = LifecycleEvent{ProfileID: sess.ProfileID, SessionID: sess.ID, Reason: LifecycleReasonRevoked}
+	event = LifecycleEvent{ProfileID: sess.ProfileID, AgentID: sess.AgentID, Reason: LifecycleReasonRevoked}
 	s.mu.Unlock()
 	if persist {
 		s.writeSnapshot(job)
@@ -376,6 +381,7 @@ type persistedStore struct {
 
 type persistedSession struct {
 	ID        string    `json:"id"`
+	AgentID   string    `json:"agentId"`
 	ProfileID string    `json:"profileId"`
 	Label     string    `json:"label,omitempty"`
 	Browser   string    `json:"browser,omitempty"`
@@ -386,7 +392,7 @@ type persistedSession struct {
 
 // toPersisted maps an in-memory Session to its on-disk record.
 func (sess *Session) toPersisted() persistedSession {
-	return persistedSession{ID: sess.ID, ProfileID: sess.ProfileID, Label: sess.Label, Browser: sess.Browser,
+	return persistedSession{ID: sess.ID, AgentID: sess.AgentID, ProfileID: sess.ProfileID, Label: sess.Label, Browser: sess.Browser,
 		TokenHash: hex.EncodeToString(sess.TokenHash[:]), CreatedAt: sess.CreatedAt, Status: sess.Status}
 }
 
@@ -398,9 +404,15 @@ func (rec persistedSession) toSession() (*Session, bool) {
 	if err != nil || len(tokenHash) != sha256.Size || strings.TrimSpace(rec.ProfileID) == "" {
 		return nil, false
 	}
+	if strings.TrimSpace(rec.AgentID) == "" {
+		rec.AgentID = rec.ID
+	}
+	if strings.TrimSpace(rec.AgentID) == "" {
+		return nil, false
+	}
 	var hash [32]byte
 	copy(hash[:], tokenHash)
-	return &Session{ID: rec.ID, ProfileID: rec.ProfileID, Label: rec.Label, Browser: rec.Browser,
+	return &Session{ID: rec.ID, AgentID: rec.AgentID, ProfileID: rec.ProfileID, Label: rec.Label, Browser: rec.Browser,
 		TokenHash: hash, CreatedAt: rec.CreatedAt, Status: rec.Status}, true
 }
 

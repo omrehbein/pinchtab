@@ -17,11 +17,13 @@ export interface PluginConfig {
   screenshotQuality?: number;
   persistSessionTabs?: boolean;
   registerBrowserTool?: boolean;
+  profileId?: string;
   defaultProfile?: string;
   profiles?: Record<string, { instanceId?: string; attach?: boolean }>;
 }
 
 export interface PluginRuntimeContext {
+  profileId?: string;
   agentId?: string;
   sessionId?: string;
   sessionKey?: string;

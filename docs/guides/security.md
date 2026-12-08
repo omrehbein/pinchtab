@@ -184,7 +184,7 @@ CLI commands use the configured local server settings by default, and `PINCHTAB_
 Agent sessions are reduced-distribution credentials for trusted automation, not a sandbox for untrusted clients.
 
 - session-authenticated callers are blocked from dashboard/admin endpoint families such as config, session management, profile management, instance management, dashboard agent listings, and cache controls
-- session records can optionally carry explicit grants that narrow access further — set them at creation with `pinchtab session create --agent-id <id> --grant browse` or the `grants` field on `POST /sessions` (see [sessions](../reference/sessions.md#session-grants))
+- session records can optionally carry explicit grants that narrow access further — set them at creation with `pinchtab session create --agent-id <agent-id> --profile-id <profile-id> --grant browse` or the `grants` field on `POST /sessions` (see [sessions](../reference/sessions.md#session-grants))
 - sessions without explicit grants can still use the normal non-admin automation API by default
 - a grant only narrows: every server-level capability gate still applies on top, so `--grant evaluate` does not re-enable `security.allowEvaluate` and no grant reaches an admin route
 

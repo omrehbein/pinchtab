@@ -335,6 +335,9 @@ func (o *Orchestrator) handleInstanceTabs(w http.ResponseWriter, r *http.Request
 		httpx.Error(w, 404, fmt.Errorf("instance %q not found", id))
 		return
 	}
+	if !o.authorizeSessionInstance(w, r, inst) {
+		return
+	}
 
 	if inst.Status != "running" || !instanceIsActive(inst) {
 		httpx.Error(w, 503, fmt.Errorf("instance %q is not running (status: %s)", id, inst.Status))
@@ -342,6 +345,10 @@ func (o *Orchestrator) handleInstanceTabs(w http.ResponseWriter, r *http.Request
 	}
 
 	fresh := r.URL.Query().Get("fresh") == "1"
+	if tabs, authenticated := o.sessionOwnedTabs(r, id, fresh); authenticated {
+		httpx.JSON(w, 200, tabs)
+		return
+	}
 	tabs, err := o.instanceTabsCached(inst, fresh)
 	if err != nil {
 		httpx.Error(w, 502, fmt.Errorf("failed to fetch tabs for instance %q: %w", id, err))

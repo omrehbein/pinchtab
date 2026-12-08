@@ -55,7 +55,7 @@ func agentSessionsEnabled(fc *config.FileConfig, enabled bool) {
 func TestDisablingAgentSessionsTakesEffectWithoutARestart(t *testing.T) {
 	f := newFrontDoor(t, nil)
 
-	_, token, err := f.agentSessions.Create("agent-under-test", "", "")
+	_, token, err := f.agentSessions.Create("agent-under-test", "profile-under-test", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestModeOffDisablesAgentSessionsExactlyAsEnabledFalseDoes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFrontDoor(t, nil)
 
-			_, token, err := f.agentSessions.Create("agent-under-test", "", "")
+			_, token, err := f.agentSessions.Create("agent-under-test", "profile-under-test", "", "")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -265,7 +265,7 @@ func TestASaveKeepsTheAgentSessionStoreWritingToItsOriginalPath(t *testing.T) {
 	if got := f.agentSessions.PersistPath(); got != original {
 		t.Fatalf("persist path after the save = %q, want %q", got, original)
 	}
-	id, _, err := f.agentSessions.Create("agent-after-save", "", "")
+	id, _, err := f.agentSessions.Create("agent-after-save", "profile-under-test", "", "")
 	if err != nil {
 		t.Fatal(err)
 	}

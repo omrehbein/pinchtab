@@ -105,14 +105,6 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		return nil, err
 	}
 
-	profileID := o.idMgr.ProfileID(name)
-	instanceID := o.idMgr.InstanceID(profileID, name)
-
-	if inst, ok := o.instances[instanceID]; ok && inst.Status == "running" {
-		o.mu.Unlock()
-		return nil, fmt.Errorf("instance already running for profile %q", name)
-	}
-
 	if o.launchingProfiles == nil {
 		o.launchingProfiles = make(map[string]struct{})
 	}
@@ -134,12 +126,24 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 	}
 	reservedPorts = append(reservedPorts, cdpPort)
 
-	profilePath := filepath.Join(o.baseDir, name)
-	if o.profiles != nil {
-		if resolvedPath, err := o.profiles.ProfilePath(name); err == nil {
-			profilePath = resolvedPath
+	profileManager := o.profiles
+	if profileManager == nil {
+		profileManager = profiles.NewProfileManager(o.baseDir)
+	}
+	if !profileManager.Exists(name) {
+		if err := profileManager.Create(name); err != nil && !errors.Is(err, profiles.ErrProfileExists) {
+			return nil, fmt.Errorf("create launch profile: %w", err)
 		}
 	}
+	profilePath, err := profileManager.ProfilePath(name)
+	if err != nil {
+		return nil, fmt.Errorf("resolve launch profile: %w", err)
+	}
+	profileID := filepath.Base(profilePath)
+	if _, err := profileManager.FindByID(profileID); err != nil {
+		return nil, fmt.Errorf("resolve persisted launch profile id: %w", err)
+	}
+	instanceID := o.idMgr.InstanceID(profileID, name)
 	if err := os.MkdirAll(filepath.Join(profilePath, "Default"), 0755); err != nil {
 		return nil, fmt.Errorf("create profile dir: %w", err)
 	}

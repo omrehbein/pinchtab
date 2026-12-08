@@ -19,6 +19,7 @@ import (
 
 const (
 	HeaderAgentID     = "X-Agent-Id"
+	HeaderPTAgentID   = "X-PinchTab-Agent-Id"
 	HeaderPTSessionID = "X-PinchTab-Session-Id"
 	// HeaderPTSource and HeaderPTTabID are the two identity headers that also form
 	// part of the CLI/MCP wire contract, so their spelling lives once in api/types

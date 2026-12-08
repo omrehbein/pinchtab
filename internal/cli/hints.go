@@ -34,7 +34,7 @@ func WriteCommandHints(out io.Writer, heading string, hints []CommandHint, width
 
 // SessionCreateCommand is the one spelling of the create-a-session command, so
 // every place that recommends it stays in lockstep.
-const SessionCreateCommand = "export PINCHTAB_SESSION=$(pinchtab session create --agent-id <id>)"
+const SessionCreateCommand = "export PINCHTAB_SESSION=$(pinchtab session create --agent-id <agent-id> --profile-id <profile-id>)"
 
 // NoSessionHint is the single wording for "this caller has no agent session".
 // The CLI cannot tell whether the server has sessions enabled, so this must be

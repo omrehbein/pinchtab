@@ -95,7 +95,7 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	var sessionAPI *dashboard.SessionAPI
 	if sessionStore.Enabled() {
 		sessionAPI = dashboard.NewSessionAPI(sessionStore, cfg.BrowsersAvailable)
-		sessionAPI.SetSessionTabSource(orch.SessionTabIDs)
+		sessionAPI.SetPrincipalTabSource(orch.PrincipalTabIDs)
 		sessionAPI.SetProfileExists(func(profileID string) bool { _, err := profMgr.FindByID(profileID); return err == nil })
 	}
 
@@ -116,7 +116,7 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 				} else {
 					fmt.Println("READY")
 				}
-				fmt.Println("HINT: export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent) && pinchtab nav https://pinchtab.com --snap")
+				fmt.Println("HINT: export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id <immutable-profile-id>) && pinchtab nav https://pinchtab.com --snap")
 			})
 		}
 	})

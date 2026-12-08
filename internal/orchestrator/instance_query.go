@@ -13,6 +13,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
+	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // effectiveInstanceStatus reconciles a stored instance Status with whether the
@@ -237,6 +238,16 @@ func browserMatcher(browser string) func(*InstanceInternal) bool {
 	}
 }
 
+func requestRouteMatcher(r *http.Request, match func(*InstanceInternal) bool) func(*InstanceInternal) bool {
+	sess, authenticated := session.FromRequest(r)
+	if !authenticated {
+		return match
+	}
+	return func(inst *InstanceInternal) bool {
+		return inst != nil && inst.ProfileID == sess.ProfileID && (match == nil || match(inst))
+	}
+}
+
 func (o *Orchestrator) firstRunningURL(match func(*InstanceInternal) bool) string {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
@@ -293,7 +304,7 @@ func (o *Orchestrator) FirstRunningURLForRequest(r *http.Request) (string, int, 
 		if err != nil {
 			return "", status, err
 		}
-		return o.firstRunningURL(match), 0, nil
+		return o.firstRunningURL(requestRouteMatcher(r, match)), 0, nil
 	}
 
 	if _, err := config.ParseBrowser(requested, nil); err != nil {
@@ -306,14 +317,14 @@ func (o *Orchestrator) FirstRunningURLForRequest(r *http.Request) (string, int, 
 		if len(matches) == 0 {
 			return "", http.StatusBadRequest, fmt.Errorf("no browser target configured for browser %q", requested)
 		}
-		u := o.FirstRunningURLForBrowser(normalized)
+		u := o.firstRunningURL(requestRouteMatcher(r, browserMatcher(normalized)))
 		if u == "" {
 			return "", http.StatusConflict, fmt.Errorf("no running instance for browser %q", requested)
 		}
 		return u, 0, nil
 	}
 
-	if u := o.FirstRunningURLForBrowser(normalized); u != "" {
+	if u := o.firstRunningURL(requestRouteMatcher(r, browserMatcher(normalized))); u != "" {
 		return u, 0, nil
 	}
 	// The requested browser has no running instance. If a single instance with a
@@ -322,11 +333,13 @@ func (o *Orchestrator) FirstRunningURLForRequest(r *http.Request) (string, int, 
 	// would poll on until a misleading "instance not ready" timeout. On-demand
 	// cross-browser launch is the multi-instance (simple) strategy's job; a
 	// single always-on server serves one browser.
-	if only := o.singleRunningInstance(); only != nil && only.Browser != "" &&
-		config.NormalizeBrowser(only.Browser) != normalized {
-		return "", http.StatusConflict, fmt.Errorf(
-			"browser %q requested but %q is already running; restart the server with --browser %s or launch an instance with that browser",
-			requested, only.Browser, requested)
+	if _, authenticated := session.FromRequest(r); !authenticated {
+		if only := o.singleRunningInstance(); only != nil && only.Browser != "" &&
+			config.NormalizeBrowser(only.Browser) != normalized {
+			return "", http.StatusConflict, fmt.Errorf(
+				"browser %q requested but %q is already running; restart the server with --browser %s or launch an instance with that browser",
+				requested, only.Browser, requested)
+		}
 	}
 	return "", 0, nil
 }

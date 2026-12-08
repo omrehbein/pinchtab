@@ -81,6 +81,11 @@
         "description": "Register OpenClaw-compatible 'browser' tool",
         "default": true
       },
+      "profileId": {
+        "type": "string",
+        "minLength": 1,
+        "description": "PinchTab profile ID used for agent session ownership"
+      },
       "defaultProfile": {
         "type": "string",
         "description": "Default profile name",
@@ -97,7 +102,8 @@
           }
         }
       }
-    }
+    },
+    "required": ["profileId"]
   },
   "uiHints": {
     "baseUrl": { "label": "Base URL", "placeholder": "http://localhost:9867" },
@@ -113,6 +119,7 @@
     "screenshotQuality": { "label": "Screenshot Quality" },
     "persistSessionTabs": { "label": "Persist Tab Context" },
     "registerBrowserTool": { "label": "Register 'browser' Tool" },
+    "profileId": { "label": "Profile ID" },
     "defaultProfile": { "label": "Default Profile" },
     "profiles": { "label": "Profile Mappings" }
   }

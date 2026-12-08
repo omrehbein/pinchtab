@@ -14,6 +14,7 @@ import (
 
 type sessionCreateResult struct {
 	ID        string `json:"id"`
+	AgentID   string `json:"agentId"`
 	ProfileID string `json:"profileId"`
 	Token     string `json:"sessionToken"`
 	Status    string `json:"status"`
@@ -40,14 +41,19 @@ func init() {
 		runCLI(func(rt cliRuntime) { apiclient.DoGet(rt.client, rt.base, rt.token, "/sessions", nil) })
 	}}
 	createCmd := &cobra.Command{Use: "create", Short: "Create a browser workspace", Run: func(cmd *cobra.Command, args []string) {
+		agentID, _ := cmd.Flags().GetString("agent-id")
 		profileID, _ := cmd.Flags().GetString("profile-id")
 		label, _ := cmd.Flags().GetString("label")
 		jsonOutput, _ := cmd.Flags().GetBool("json")
+		if agentID == "" {
+			fmt.Fprintln(os.Stderr, "Error: --agent-id is required")
+			os.Exit(1)
+		}
 		if profileID == "" {
 			fmt.Fprintln(os.Stderr, "Error: --profile-id is required")
 			os.Exit(1)
 		}
-		body := map[string]any{"profileId": profileID}
+		body := map[string]any{"agentId": agentID, "profileId": profileID}
 		if label != "" {
 			body["label"] = label
 		}
@@ -73,7 +79,8 @@ func init() {
 			printSessionCreated(result)
 		})
 	}}
-	createCmd.Flags().String("profile-id", "", "Immutable profile ID for the session (required)")
+	createCmd.Flags().String("agent-id", "", "Immutable agent ID (required)")
+	createCmd.Flags().String("profile-id", "", "Immutable profile ID for the agent (required)")
 	createCmd.Flags().String("label", "", "Optional human-readable label")
 	addJSONFlag(createCmd)
 

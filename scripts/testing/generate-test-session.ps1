@@ -2,6 +2,7 @@ param(
     [string]$ConfigPath = (Join-Path $PSScriptRoot '..\..\.tools\pinchtab-debug\config.json'),
     [string]$Server = 'http://127.0.0.1:19867',
     [string]$ProfileName = 'session-auth-functional',
+    [string]$AgentId = 'functional-agent',
     [string]$Label = 'fixed-local-tests',
     [string]$OutputPath = (Join-Path $PSScriptRoot '..\..\.tools\pinchtab-debug\test-session.env')
 )
@@ -61,7 +62,7 @@ if ([string]::IsNullOrWhiteSpace($profileId)) {
 $createSessionOut = Join-Path ([System.IO.Path]::GetTempPath()) ("pinchtab-session-create-{0}.json" -f [guid]::NewGuid())
 $createSessionError = Join-Path ([System.IO.Path]::GetTempPath()) ("pinchtab-session-create-{0}.err" -f [guid]::NewGuid())
 try {
-    $process = Start-Process -FilePath $binary -ArgumentList @('session', 'create', '--profile-id', $profileId, '--label', $Label, '--json') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $createSessionOut -RedirectStandardError $createSessionError
+    $process = Start-Process -FilePath $binary -ArgumentList @('session', 'create', '--agent-id', $AgentId, '--profile-id', $profileId, '--label', $Label, '--json') -NoNewWindow -Wait -PassThru -RedirectStandardOutput $createSessionOut -RedirectStandardError $createSessionError
     if ($process.ExitCode -ne 0) {
         throw "Failed to create test session for profile '$profileId'"
     }
@@ -80,12 +81,13 @@ $content = @(
     '# Generated locally by RUN - Generate Test Session Credential. Do not commit.',
     "PINCHTAB_SESSION=$($session.sessionToken)"
     "PINCHTAB_SESSION_ID=$($session.id)"
+    "PINCHTAB_AGENT_ID=$AgentId"
     "PINCHTAB_PROFILE_ID=$profileId"
     "PINCHTAB_SERVER=$Server"
     "PINCHTAB_CONFIG=$configPath"
 ) -join [Environment]::NewLine
 [System.IO.File]::WriteAllText($outputPath, $content + [Environment]::NewLine, [System.Text.UTF8Encoding]::new($false))
 
-Write-Output "Created active local test session $($session.id) for $profileId."
+Write-Output "Created active local credential $($session.id) for agent $AgentId on $profileId."
 Write-Output "Credential written to ignored file: $outputPath"
 Write-Output 'Copy PINCHTAB_SESSION from that file into the local MCP environment; never commit the value.'

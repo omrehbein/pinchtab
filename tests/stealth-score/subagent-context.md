@@ -41,7 +41,7 @@ Read `$PROJECT_ROOT/skills/pinchtab/SKILL.md` for the full command surface.
 Create one session up-front and reuse it across all sites:
 
 ```bash
-export PINCHTAB_SESSION=$(./scripts/pt session create --agent-id stealth-${PROVIDER})
+export PINCHTAB_SESSION=$(./scripts/pt session create --agent-id stealth-${PROVIDER} --profile-id "$PINCHTAB_PROFILE_ID")
 ```
 
 ## Per-Site Loop

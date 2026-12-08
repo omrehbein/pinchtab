@@ -63,8 +63,12 @@ F15_NONCE=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 [[ "$F15_NONCE" =~ ^[0-9a-f]{32}$ ]] || { scenario_cleanup; f15_stop 'run nonce generation failed'; return 1; }
 F15_CURRENT_PID="$E2E_F15_INITIAL_PID"
 
+F15_PROFILE_NAME="f15-profile-$F15_NONCE"
+status=$(f15_request POST /profiles "Bearer $E2E_SERVER_TOKEN" "$(jq -nc --arg name "$F15_PROFILE_NAME" '{name:$name}')") || { f15_stop 'create profile transport failed'; return 1; }
+[ "$status" = 200 ] || { f15_stop "create profile expected HTTP 200, got $status"; return 1; }
+F15_PROFILE_ID=$(jq -er '.id' "$F15_RESPONSE") || { f15_stop 'missing profile id'; return 1; }
 
-status=$(f15_request POST /sessions "Bearer $E2E_SERVER_TOKEN" '{"agentId":"f15-persistence","grants":["browse"]}') || { f15_stop 'create session transport failed'; return 1; }
+status=$(f15_request POST /sessions "Bearer $E2E_SERVER_TOKEN" "$(jq -nc --arg profileId "$F15_PROFILE_ID" '{agentId:"f15-persistence",profileId:$profileId,grants:["browse"]}')") || { f15_stop 'create session transport failed'; return 1; }
 [ "$status" = 201 ] || { f15_stop "create session expected HTTP 201, got $status"; return 1; }
 F15_ID=$(jq -er '.id' "$F15_RESPONSE" 2>/dev/null) || { f15_stop 'missing session id'; return 1; }
 F15_TOKEN=$(jq -er '.sessionToken' "$F15_RESPONSE" 2>/dev/null) || { f15_stop 'missing session token'; return 1; }
@@ -91,7 +95,7 @@ F15_SECOND_SEEN=$(jq -er '.lastSeenAt' "$F15_RESPONSE") || { f15_stop 'second to
 pass_assert 'second touch within 30 seconds advances memory without changing persisted snapshot'
 
 # Creating owned A is a real mutation that must flush B's debounced lastSeenAt.
-status=$(f15_request POST /sessions "Bearer $E2E_SERVER_TOKEN" '{"agentId":"f15-overlap-a","grants":["browse"]}') || { f15_stop 'create A transport failed'; return 1; }
+status=$(f15_request POST /sessions "Bearer $E2E_SERVER_TOKEN" "$(jq -nc --arg profileId "$F15_PROFILE_ID" '{agentId:"f15-overlap-a",profileId:$profileId,grants:["browse"]}')") || { f15_stop 'create A transport failed'; return 1; }
 [ "$status" = 201 ] || { f15_stop 'create A failed'; return 1; }
 F15_A_ID=$(jq -er '.id' "$F15_RESPONSE") || { f15_stop 'A id missing'; return 1; }
 F15_A_TOKEN=$(jq -er '.sessionToken' "$F15_RESPONSE") || { f15_stop 'A token missing'; return 1; }

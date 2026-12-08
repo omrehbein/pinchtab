@@ -241,9 +241,10 @@ func AuthMiddlewareWithSessions(live *config.Live, sessions *browsersession.Mana
 				httpx.ErrorCode(w, 401, "bad_session", "invalid or expired agent session", false, nil)
 				return
 			}
+			r.Header.Set(activity.HeaderAgentID, sess.AgentID)
+			r.Header.Set(activity.HeaderPTAgentID, sess.AgentID)
 			r.Header.Set(activity.HeaderPTProfileID, sess.ProfileID)
-			r.Header.Set(activity.HeaderPTSessionID, sess.ID)
-			activity.EnrichRequest(r, activity.Update{ProfileID: sess.ProfileID, SessionID: sess.ID})
+			activity.EnrichRequest(r, activity.Update{ProfileID: sess.ProfileID, AgentID: sess.AgentID, SessionID: sess.ID})
 			r = session.WithSession(r, sess)
 			sessValue := creds.Value
 			revalidate = func() bool {

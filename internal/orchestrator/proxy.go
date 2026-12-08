@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	iproxy "github.com/pinchtab/pinchtab/internal/proxy"
+	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // proxyTabRequest is a generic handler that proxies requests to the instance
@@ -23,6 +24,32 @@ func (o *Orchestrator) proxyTabRequest(w http.ResponseWriter, r *http.Request) {
 	tabID := r.PathValue("id")
 	if tabID == "" {
 		httpx.Error(w, 400, fmt.Errorf("tab id required"))
+		return
+	}
+	if sess, authenticated := session.FromRequest(r); authenticated {
+		if _, err := extractOwnedTabID(r); err != nil {
+			httpx.Error(w, httpx.StatusForJSONDecodeError(err), err)
+			return
+		}
+		principal, ok := principalFor(sess.ProfileID, sess.AgentID)
+		if !ok || o.bindings == nil {
+			writeSessionResourceNotFound(w)
+			return
+		}
+		binding, ok := o.bindings.ResolveOwned(principal, tabID)
+		if !ok {
+			writeSessionResourceNotFound(w)
+			return
+		}
+		o.mu.RLock()
+		inst := o.instances[binding.InstanceID]
+		o.mu.RUnlock()
+		if inst == nil || inst.Status != "running" || !instanceIsActive(inst) || inst.ProfileID != sess.ProfileID {
+			writeSessionResourceNotFound(w)
+			return
+		}
+		activity.EnrichRouteActivity(r)
+		o.proxyResolvedTab(w, rewriteExplicitTabID(r, tabID, binding.TargetID), &inst.Instance, binding.TargetID)
 		return
 	}
 
@@ -95,6 +122,9 @@ func (o *Orchestrator) proxyToInstance(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 404, fmt.Errorf("instance %q not found", id))
 		return
 	}
+	if !o.authorizeSessionInstance(w, r, inst) {
+		return
+	}
 
 	if inst.Status != "running" {
 		httpx.Error(w, 503, fmt.Errorf("instance %q is not running (status: %s)", id, inst.Status))
@@ -156,17 +186,27 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
+	if !o.authorizeSessionInstance(w, r, targetInst) {
+		return
+	}
+	if r.Method == http.MethodGet && targetURL.Path == "/tabs" {
+		if tabs, authenticated := o.sessionOwnedTabs(r, targetInst.ID, r.URL.Query().Get("fresh") == "1"); authenticated {
+			httpx.JSON(w, http.StatusOK, map[string]any{"tabs": tabs})
+			return
+		}
+	}
 	headers := make(http.Header)
 	trusted := r.Clone(r.Context())
 	trusted.Header = headers
 	activity.PropagateHeaders(r.Context(), trusted)
-	if principal, ok := principalForRequest(r); ok {
+	principal, hasPrincipal := principalForRequest(r)
+	if hasPrincipal {
 		headers.Set(activity.HeaderPTProfileID, principal.ProfileID)
-		headers.Set(activity.HeaderPTSessionID, principal.SessionID)
+		headers.Set(activity.HeaderPTAgentID, principal.AgentID)
 	}
 	if targetInst != nil {
 		headers.Set(activity.HeaderPTInstance, targetInst.ID)
-		if targetInst.ProfileID != "" {
+		if !hasPrincipal && targetInst.ProfileID != "" {
 			headers.Set(activity.HeaderPTProfileID, targetInst.ProfileID)
 		}
 		if targetInst.ProfileName != "" {
@@ -196,6 +236,68 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 		},
 		OnResponseBody: o.enrichAndRewriteProxyResponse,
 	})
+}
+
+func (o *Orchestrator) authorizeSessionInstance(w http.ResponseWriter, r *http.Request, inst *InstanceInternal) bool {
+	sess, authenticated := session.FromRequest(r)
+	if !authenticated {
+		return true
+	}
+	if inst == nil || strings.TrimSpace(inst.ProfileID) == "" || inst.ProfileID != sess.ProfileID {
+		writeSessionResourceNotFound(w)
+		return false
+	}
+	return true
+}
+
+func writeSessionResourceNotFound(w http.ResponseWriter) {
+	httpx.Error(w, http.StatusNotFound, fmt.Errorf("resource not found"))
+}
+
+func sessionAdminOnly(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if _, authenticated := session.FromRequest(r); authenticated {
+			writeSessionResourceNotFound(w)
+			return
+		}
+		next(w, r)
+	}
+}
+
+func (o *Orchestrator) sessionOwnedTabs(r *http.Request, instanceID string, fresh bool) ([]bridge.InstanceTab, bool) {
+	sess, authenticated := session.FromRequest(r)
+	if !authenticated {
+		return nil, false
+	}
+	principal, ok := principalFor(sess.ProfileID, sess.AgentID)
+	if !ok || o.bindings == nil {
+		return []bridge.InstanceTab{}, true
+	}
+	bindings := o.bindings.OwnedTabs(principal)
+	result := make([]bridge.InstanceTab, 0, len(bindings))
+	for _, binding := range bindings {
+		if instanceID != "" && binding.InstanceID != instanceID {
+			continue
+		}
+		o.mu.RLock()
+		inst := o.instances[binding.InstanceID]
+		o.mu.RUnlock()
+		if inst == nil || inst.ProfileID != sess.ProfileID || inst.Status != "running" || !instanceIsActive(inst) {
+			continue
+		}
+		tabs, err := o.instanceTabsCached(inst, fresh)
+		if err != nil {
+			continue
+		}
+		for _, tab := range tabs {
+			if tab.ID == binding.TargetID {
+				tab.ID = binding.Handle
+				result = append(result, tab)
+				break
+			}
+		}
+	}
+	return result, true
 }
 
 // ProxyToTarget proxies a shorthand dashboard request to a managed instance URL,
@@ -244,6 +346,9 @@ func (o *Orchestrator) handleProxyScreencast(w http.ResponseWriter, r *http.Requ
 	o.mu.RUnlock()
 	if !ok || inst.Status != "running" {
 		httpx.Error(w, 404, fmt.Errorf("instance not found or not running"))
+		return
+	}
+	if !o.authorizeSessionInstance(w, r, inst) {
 		return
 	}
 	activity.EnrichRequest(r, activity.Update{
@@ -436,14 +541,25 @@ func (o *Orchestrator) enrichAndRewriteProxyResponse(origReq *http.Request, body
 		return body
 	}
 	binding, ok := o.bindings.ResolveTargetOwned(principal, resp.TabID)
-	if !ok {
-		return body
-	}
 	var payload map[string]any
 	if json.Unmarshal(body, &payload) != nil {
 		return body
 	}
-	payload["tabId"] = binding.Handle
+	if ok {
+		payload["tabId"] = binding.Handle
+	} else if handle, found := origReq.Context().Value(ownedTabHandleKey{}).(string); found && resp.TabID == origReq.PathValue("id") {
+		// Successful close releases the binding before the body is rewritten.
+		payload["tabId"] = handle
+	} else {
+		delete(payload, "tabId")
+	}
+	if replacement, ok := payload["replacementTabId"].(string); ok && replacement != "" {
+		if owned, found := o.bindings.ResolveTargetOwned(principal, replacement); found {
+			payload["replacementTabId"] = owned.Handle
+		} else {
+			delete(payload, "replacementTabId")
+		}
+	}
 	rewritten, err := json.Marshal(payload)
 	if err != nil {
 		return body

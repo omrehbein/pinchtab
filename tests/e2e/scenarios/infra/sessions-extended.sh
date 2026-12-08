@@ -4,10 +4,24 @@
 GROUP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${GROUP_DIR}/../../helpers/api.sh"
 
+SESSION_PROFILE_ID=""
+scenario_cleanup() {
+  local id
+  for id in "${SESSION_ID:-}" "${SESSION_ID_2:-}" "${ACTION_SESSION_ID:-}"; do
+    [ -z "$id" ] || pt_post "/sessions/${id}/revoke" '{}' >/dev/null 2>&1
+  done
+  if [ -n "$SESSION_PROFILE_ID" ]; then
+    pt_delete "/profiles/${SESSION_PROFILE_ID}"
+  fi
+}
+
+pt_post /profiles "$(jq -nc --arg name "e2e-sessions-$$-$(date +%s)" '{name:$name}')"
+SESSION_PROFILE_ID=$(echo "$RESULT" | jq -r '.id // empty')
+
 # ─────────────────────────────────────────────────────────────────
 start_test "POST /sessions creates a session"
 
-pt_post /sessions '{"agentId":"e2e-agent","label":"e2e-run"}'
+pt_post /sessions "$(jq -nc --arg profileId "$SESSION_PROFILE_ID" '{agentId:"e2e-agent",profileId:$profileId,label:"e2e-run"}')"
 assert_ok "session created"
 assert_result_exists ".id" "has id"
 assert_result_exists ".sessionToken" "has sessionToken"
@@ -23,7 +37,7 @@ end_test
 # ─────────────────────────────────────────────────────────────────
 start_test "POST /sessions rejects missing agentId"
 
-pt_post /sessions '{}'
+pt_post /sessions "$(jq -nc --arg profileId "$SESSION_PROFILE_ID" '{profileId:$profileId}')"
 assert_http_status 400 "missing agentId rejected"
 
 end_test
@@ -130,7 +144,7 @@ end_test
 # ─────────────────────────────────────────────────────────────────
 start_test "POST /sessions creates a second session for scope checks"
 
-pt_post /sessions '{"agentId":"e2e-agent-2","label":"scope-check"}'
+pt_post /sessions "$(jq -nc --arg profileId "$SESSION_PROFILE_ID" '{agentId:"e2e-agent-2",profileId:$profileId,label:"scope-check"}')"
 assert_ok "second session created"
 assert_result_exists ".id" "has second session id"
 assert_result_exists ".sessionToken" "has second session token"
@@ -199,8 +213,9 @@ end_test
 # ─────────────────────────────────────────────────────────────────
 start_test "session token authenticates browser actions"
 
-pt_post /sessions '{"agentId":"e2e-action-agent"}'
+pt_post /sessions "$(jq -nc --arg profileId "$SESSION_PROFILE_ID" '{agentId:"e2e-action-agent",profileId:$profileId}')"
 assert_ok "session created for action test"
+ACTION_SESSION_ID=$(echo "$RESULT" | jq -r '.id')
 ACTION_TOKEN=$(echo "$RESULT" | jq -r '.sessionToken')
 
 ACTION_STATUS=$(e2e_curl --token "" -s -o /dev/null -w "%{http_code}" \
