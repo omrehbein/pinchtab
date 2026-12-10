@@ -10,10 +10,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // effectiveInstanceStatus reconciles a stored instance Status with whether the
@@ -239,7 +240,7 @@ func browserMatcher(browser string) func(*InstanceInternal) bool {
 }
 
 func requestRouteMatcher(r *http.Request, match func(*InstanceInternal) bool) func(*InstanceInternal) bool {
-	sess, authenticated := session.FromRequest(r)
+	sess, authenticated := workspace.FromRequest(r)
 	if !authenticated {
 		return match
 	}
@@ -333,7 +334,7 @@ func (o *Orchestrator) FirstRunningURLForRequest(r *http.Request) (string, int, 
 	// would poll on until a misleading "instance not ready" timeout. On-demand
 	// cross-browser launch is the multi-instance (simple) strategy's job; a
 	// single always-on server serves one browser.
-	if _, authenticated := session.FromRequest(r); !authenticated {
+	if _, authenticated := workspace.FromRequest(r); !authenticated {
 		if only := o.singleRunningInstance(); only != nil && only.Browser != "" &&
 			config.NormalizeBrowser(only.Browser) != normalized {
 			return "", http.StatusConflict, fmt.Errorf(

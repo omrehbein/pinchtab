@@ -15,7 +15,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/dashboard"
 	"github.com/pinchtab/pinchtab/internal/orchestrator"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 const frontDoorLiveToken = "front-door-live-token"
@@ -28,7 +27,7 @@ type frontDoor struct {
 	handler       http.Handler
 	api           *dashboard.ConfigAPI
 	sessions      *browsersession.Manager
-	agentSessions *session.Store
+	agentSessions *agent.Store
 	live          *config.Live
 }
 
@@ -57,7 +56,7 @@ func newFrontDoor(t *testing.T, boot func(*config.FileConfig)) frontDoor {
 	live := orch.LiveConfig()
 
 	sessions := browsersession.NewManager(dashboard.BrowserSessionConfig(cfg))
-	agentSessions := session.NewStore(dashboard.AgentSessionConfig(cfg, dashboard.AgentSessionStatePath(cfg)))
+	agentSessions := agent.NewStore(dashboard.WorkspaceConfig(cfg, dashboard.WorkspaceStatePath(cfg)))
 	api := dashboard.NewConfigAPI(live, orch, nil, orch, nil, "test", time.Now())
 	api.SetSessionManager(sessions)
 	api.SetAgentSessionStore(agentSessions)
@@ -76,7 +75,7 @@ func newFrontDoor(t *testing.T, boot func(*config.FileConfig)) frontDoor {
 	})
 	api.RegisterHandlers(mux)
 	if agentSessions.Enabled() {
-		dashboard.NewSessionAPI(agentSessions, cfg.BrowsersAvailable).RegisterHandlers(mux)
+		dashboard.NewWorkspaceAPI(agentSessions, cfg.BrowsersAvailable).RegisterHandlers(mux)
 	} else {
 		RegisterSessionsDisabled(mux, agentSessions.DisabledBy())
 	}

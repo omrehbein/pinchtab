@@ -25,7 +25,7 @@ Notes:
 
 ## Auth, errors and ref tokens
 
-- Every request needs `Authorization: Bearer <server.token>` (or `Authorization: Session ses_...`, see below); even `/health` answers 401 without it.
+- Every request needs `Authorization: Bearer <server.token>` (or `Authorization: Agent <token>`, see below); even `/health` answers 401 without it.
 - A disabled capability answers 403 `<capability>_disabled` with `details.setting` and `details.remedy`. Off by default: `/evaluate` and `/wait` with `fn` (`security.allowEvaluate`), `/upload` (`allowUpload`), `/download` (`allowDownload`), memory snapshots (`allowMemory`).
 - Refs belong to a vocabulary. `/snapshot`, `/capture`, `/extract` and `/a11y/audit` return `vocabularyToken` (also the `X-PinchTab-Vocab` header); `/find`, `/annotate`, `/action`, `/actions` and `/macro` send the header when they renumbered the tab's refs. Echo it as `"vocab"` in an `/action` body; a stale token answers 409 `vocab_superseded`, which means re-snapshot. `X-PinchTab-Tab-Id` names the tab the server resolved.
 - While a JavaScript dialog is open, page-touching routes (navigate, wait, find, evaluate, element reads, actions, storage, …) answer 409 `dialog_blocked` immediately, with `details.dialogType`/`dialogMessage`. Answer it with `POST /dialog {"action":"accept"|"dismiss","text":"..."}`, or pass `"dialogAction"` on the action that opens it.
@@ -554,10 +554,10 @@ Formats are pluggable. `GET /network/export?format=unknown` returns 400 `{"code"
 curl /health
 ```
 
-## Session Auth
+## Agent Authentication
 
-If the user already gives you an agent session token, send it as:
+Register with `POST /profiles/{profileId}/agents` and JSON `{agentId, label?, browser?}` using server bearer authentication. Registration returns identity metadata without a token. `GET` on that collection lists unique identities; append `/{agentId}` to inspect one. Encode each path component.
 
-```bash
-curl -H "Authorization: Session ses_..." /health
-```
+Issue with `POST /profiles/{profileId}/agents/{agentId}/credentials`; the response is `{credentialId, agentId, profileId, token, createdAt, status}`. Store the token securely: it is returned once. Automation uses `Authorization: Agent <token>` or CLI `PINCHTAB_AGENT_TOKEN`. `GET /agent/me` returns authenticated identity and credentialId without a token. Revoke with `POST /profiles/{profileId}/agents/{agentId}/credentials/{credentialId}/revoke` using server bearer authentication.
+
+Credentials for the same `[profileId, agentId]` share browser tabs and the current tab; credential rotation does not create another workspace. Configure `agents.enabled: true`, `agents.mode: "preferred"`. Agent credentials cannot call management/dashboard routes. Legacy `Authorization: Session <token>` and `PINCHTAB_SESSION` remain compatibility inputs. Dashboard login sessions and browser sessions keep their session terminology.

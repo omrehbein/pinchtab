@@ -6,7 +6,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
+	"github.com/pinchtab/pinchtab/internal/httpx"
 )
 
 // InternalTokenHeader carries the shared secret on orchestrator → instance
@@ -58,6 +60,12 @@ func TrustedInternalProxyStripMiddleware(secret string) func(http.Handler) http.
 
 			if trusted {
 				r = r.WithContext(MarkTrustedInternalProxy(r.Context()))
+				if r.Header.Get(activity.HeaderWorkspaceID) != "" || r.Header.Get(activity.HeaderPTAgentID) != "" || r.Header.Get(activity.HeaderCredentialID) != "" {
+					if _, ok := WorkspaceOwner(r); !ok {
+						httpx.ErrorCode(w, http.StatusNotFound, "workspace_not_found", "workspace not found", false, nil)
+						return
+					}
+				}
 			} else {
 				stripPinchtabHeaders(r.Header)
 			}
@@ -67,6 +75,8 @@ func TrustedInternalProxyStripMiddleware(secret string) func(http.Handler) http.
 }
 
 func stripPinchtabHeaders(h http.Header) {
+	h.Del(activity.HeaderWorkspaceID)
+	h.Del(activity.HeaderCredentialID)
 	for name := range h {
 		if strings.HasPrefix(http.CanonicalHeaderKey(name), types.HeaderPrefix) {
 			h.Del(name)

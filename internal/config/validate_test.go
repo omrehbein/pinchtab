@@ -1379,7 +1379,7 @@ func TestBothModeConsumersAgreeOnEveryValue(t *testing.T) {
 		{"prefered", false},
 	} {
 		fromFile := SessionsFileConfig{Agent: AgentSessionFileConfig{Enabled: &enabled, Mode: tt.mode}}.AgentEnabled()
-		fromStore := session.NewStore(session.Config{Enabled: true, Mode: tt.mode}).Enabled()
+		fromStore := agent.NewStore(agent.Config{Enabled: true, Mode: tt.mode}).Enabled()
 		if fromFile != tt.want || fromStore != tt.want {
 			t.Errorf("mode=%q: file config says %v, the live store says %v, want %v — one predicate, two readers, and a value the validator refuses must never serve",
 				tt.mode, fromFile, fromStore, tt.want)
@@ -1446,7 +1446,7 @@ func TestTheEditorStillRepairsAConfigTheLoadRefuses(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the editor cannot even read the file it must repair: %v", err)
 	}
-	if err := SetConfigValue(fc, "sessions.agent.mode", session.ModeOff); err != nil {
+	if err := SetConfigValue(fc, "sessions.agent.mode", agent.ModeOff); err != nil {
 		t.Fatalf("the editor refused the repair: %v", err)
 	}
 	if err := SaveFileConfig(fc, loadedPath); err != nil {

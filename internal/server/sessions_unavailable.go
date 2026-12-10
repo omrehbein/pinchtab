@@ -3,9 +3,10 @@ package server
 import (
 	"net/http"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/remedy"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // Three states used to be one bare mux 404, so the CLI mapped all of them onto the only
@@ -19,14 +20,14 @@ const (
 	CodeSessionsUnavailableInBridgeMode = "sessions_unavailable_bridge_mode"
 	// CodeSessionsDisabled: mounted by config and switched off, where the config remedy
 	// this family always printed is the correct one.
-	CodeSessionsDisabled = session.CodeDisabled
+	CodeSessionsDisabled = workspace.CodeDisabled
 )
 
 const (
 	msgSessionsUnavailableInBridgeMode = "agent sessions are unavailable in bridge mode"
 	hintSessionsUnavailableInBridge    = "no config value mounts the session family on a bridge; the full server is what serves it."
 
-	msgSessionsDisabled = session.MsgDisabled
+	msgSessionsDisabled = workspace.MsgDisabled
 )
 
 // Running the full server is the bridge's whole remedy. The verb it used to lead with —
@@ -46,7 +47,7 @@ func registerSessionsUnavailable(mux *http.ServeMux, code, message, hint string,
 	handler := func(w http.ResponseWriter, _ *http.Request) {
 		httpx.ErrorCode(w, http.StatusNotFound, code, message, false, remedy.Details(hint, r))
 	}
-	for _, pattern := range session.RoutePatterns() {
+	for _, pattern := range workspace.RoutePatterns() {
 		mux.HandleFunc(pattern, handler)
 	}
 }
@@ -63,6 +64,6 @@ func RegisterSessionsUnavailableInBridgeMode(mux *http.ServeMux) {
 // remedy, because reaching a family this process never mounted needs a restart as
 // well as an edit and that is not one command.
 func RegisterSessionsDisabled(mux *http.ServeMux, off []string) {
-	hint, r := session.DisabledGuidance(off, false)
+	hint, r := workspace.DisabledGuidance(off, false)
 	registerSessionsUnavailable(mux, CodeSessionsDisabled, msgSessionsDisabled, hint, r)
 }

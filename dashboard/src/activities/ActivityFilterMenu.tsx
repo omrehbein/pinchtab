@@ -1,9 +1,9 @@
-import { useState, type ChangeEvent } from "react";
+import { type ChangeEvent, useState } from "react";
 import { Button, Input, Select } from "../components/atoms";
 import { SidebarPanelFooterActions } from "../components/molecules";
-import type { Profile, Instance, InstanceTab } from "../types";
+import type { Instance, InstanceTab, Profile } from "../types";
 import type { ActivityFilters } from "./types";
-import { actionOptions } from "./helpers";
+import { actionOptions, activityAgentLabel } from "./helpers";
 
 interface Props {
   filters: ActivityFilters;
@@ -99,11 +99,14 @@ export function ActivityFilterFields({
       <div className="space-y-3 border-t border-border-subtle pt-4">
         {showAgentFilter && (
           <FilterSelect
-            label="Run"
+            label="Agent"
             value={filters.agentId}
             options={[
-              { value: "", label: "Any run" },
-              ...agentOptions.map((id) => ({ value: id, label: id })),
+              { value: "", label: "Any agent" },
+              ...agentOptions.map((id) => ({
+                value: id,
+                label: activityAgentLabel(id),
+              })),
             ]}
             onChange={(event) => onFilterChange("agentId", event.target.value)}
           />
@@ -150,6 +153,27 @@ export function ActivityFilterFields({
                 })),
               ]}
               onChange={(event) => onInstanceChange(event.target.value)}
+            />
+            <Input
+              label="Workspace profile ID"
+              value={filters.profileId ?? ""}
+              onChange={(event) =>
+                onFilterChange("profileId", event.target.value)
+              }
+            />
+            <Input
+              label="Workspace ID"
+              value={filters.workspaceId ?? ""}
+              onChange={(event) =>
+                onFilterChange("workspaceId", event.target.value)
+              }
+            />
+            <Input
+              label="Credential ID"
+              value={filters.credentialId ?? ""}
+              onChange={(event) =>
+                onFilterChange("credentialId", event.target.value)
+              }
             />
             <Input
               label="Path prefix"

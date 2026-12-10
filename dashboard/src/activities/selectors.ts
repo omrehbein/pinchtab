@@ -1,7 +1,17 @@
 import type { ActivityEvent, Agent } from "../types";
-import type * as api from "../services/api";
-import { eventTsMs, withClearedSessionFilter } from "./helpers";
-import type { ActivityFilters, DashboardActivityEvent } from "./types";
+import type {
+  ActivityFilters,
+  ActivityGroup,
+  DashboardActivityEvent,
+} from "./types";
+import {
+  activityAgentKey,
+  activityGroupKey,
+  eventTsMs,
+  matchesActivityGroup,
+  parseActivityAgentKey,
+  withClearedSessionFilter,
+} from "./helpers";
 
 const ANONYMOUS_AGENT_ID = "anonymous";
 
@@ -41,6 +51,8 @@ export function toDashboardActivityEvent(
     durationMs: detailNumber(details, "durationMs"),
     instanceId: detailString(details, "instanceId"),
     profileId: detailString(details, "profileId"),
+    workspaceId: detailString(details, "workspaceId"),
+    credentialId: detailString(details, "credentialId"),
     profileName: detailString(details, "profileName"),
     tabId: detailString(details, "tabId"),
     url: detailString(details, "url"),
@@ -65,7 +77,7 @@ export function normalizeDashboardActivityEvent(
 export function eventIdentity(event: DashboardActivityEvent): string {
   const agentId = (event.agentId || "").trim();
   if (agentId) {
-    return agentId;
+    return activityAgentKey(event.profileId, agentId);
   }
   return "";
 }
@@ -87,9 +99,14 @@ export function matchesVisibleEvent(
   if (requireAgentIdentity && !identity) {
     return false;
   }
-  if (filters.agentId && event.agentId !== filters.agentId) {
+  if (filters.agentId && eventIdentity(event) !== filters.agentId) {
     return false;
   }
+  if (filters.profileId && event.profileId !== filters.profileId) return false;
+  if (filters.workspaceId && event.workspaceId !== filters.workspaceId)
+    return false;
+  if (filters.credentialId && event.credentialId !== filters.credentialId)
+    return false;
   if (filters.tabId && event.tabId !== filters.tabId) {
     return false;
   }
@@ -99,7 +116,7 @@ export function matchesVisibleEvent(
   if (filters.profileName && event.profileName !== filters.profileName) {
     return false;
   }
-  if (filters.sessionId && event.sessionId !== filters.sessionId) {
+  if (filters.sessionId && !matchesActivityGroup(event, filters.sessionId)) {
     return false;
   }
   if (filters.action && event.action !== filters.action) {
@@ -158,10 +175,7 @@ export function filterAgentThreadEvents(
   requireAgentIdentity: boolean,
 ): DashboardActivityEvent[] {
   return events.filter((event) => {
-    if (
-      filters.agentId &&
-      eventIdentity(event).toLowerCase() !== filters.agentId.toLowerCase()
-    ) {
+    if (filters.agentId && eventIdentity(event) !== filters.agentId) {
       return false;
     }
     return matchesVisibleEvent(
@@ -203,11 +217,11 @@ export function partitionCatalogEvents(
       continue;
     }
     agentCatalogEvents.push(event);
-    if (filters.agentId && event.agentId !== filters.agentId) {
+    if (filters.agentId && eventIdentity(event) !== filters.agentId) {
       continue;
     }
     sessionCatalogEvents.push(event);
-    if (filters.sessionId && event.sessionId !== filters.sessionId) {
+    if (filters.sessionId && !matchesActivityGroup(event, filters.sessionId)) {
       continue;
     }
     visibleEvents.push(event);
@@ -236,10 +250,7 @@ export function partitionAgentThreadEvents(
   const agentThreadSessionCatalogEvents: DashboardActivityEvent[] = [];
 
   for (const event of events) {
-    if (
-      filters.agentId &&
-      eventIdentity(event).toLowerCase() !== filters.agentId.toLowerCase()
-    ) {
+    if (filters.agentId && eventIdentity(event) !== filters.agentId) {
       continue;
     }
     if (
@@ -253,7 +264,7 @@ export function partitionAgentThreadEvents(
       continue;
     }
     agentThreadSessionCatalogEvents.push(event);
-    if (filters.sessionId && event.sessionId !== filters.sessionId) {
+    if (filters.sessionId && !matchesActivityGroup(event, filters.sessionId)) {
       continue;
     }
     agentThreadEvents.push(event);
@@ -267,7 +278,7 @@ export function deriveAgentOptions(
 ): string[] {
   const ids = new Set<string>();
   for (const event of catalogEvents) {
-    const agentId = (event.agentId || "").trim();
+    const agentId = eventIdentity(event);
     if (agentId) {
       ids.add(agentId);
     }
@@ -275,76 +286,37 @@ export function deriveAgentOptions(
   return Array.from(ids).sort();
 }
 
-export function deriveSessions(
-  agentSessions: api.Session[],
+export function deriveActivityGroups(
+  knownGroups: ActivityGroup[],
   sourceEvents: DashboardActivityEvent[],
-): api.Session[] {
-  const bySession = new Map<
-    string,
-    {
-      agentId: string;
-      label?: string;
-      earliest: string;
-      earliestMs: number;
-      latest: string;
-      latestMs: number;
-    }
-  >();
-
-  for (const s of agentSessions) {
-    const latest = s.lastSeenAt || s.createdAt;
-    bySession.set(s.id, {
-      agentId: s.agentId,
-      label: s.label,
-      earliest: s.createdAt,
-      earliestMs: Date.parse(s.createdAt),
-      latest,
-      latestMs: Date.parse(latest),
-    });
-  }
-
+): ActivityGroup[] {
+  const groups = new Map(knownGroups.map((group) => [group.id, { ...group }]));
   for (const event of sourceEvents) {
-    const sid = event.sessionId?.trim();
-    if (!sid) continue;
-    const identity = eventIdentity(event);
-    const ts = eventTsMs(event);
-
-    const existing = bySession.get(sid);
+    if (!event.sessionId) continue;
+    const id = activityGroupKey(event);
+    const existing = groups.get(id);
     if (!existing) {
-      bySession.set(sid, {
-        agentId: identity,
-        earliest: event.timestamp,
-        earliestMs: ts,
-        latest: event.timestamp,
-        latestMs: ts,
+      groups.set(id, {
+        id,
+        sessionId: event.sessionId,
+        profileId: event.profileId,
+        workspaceId: event.workspaceId,
+        agentId: event.agentId || "",
+        createdAt: event.timestamp,
+        lastSeenAt: event.timestamp,
+        expiresAt: "",
+        status: "active",
       });
-      continue;
-    }
-
-    if (ts < existing.earliestMs) {
-      existing.earliest = event.timestamp;
-      existing.earliestMs = ts;
-    }
-    if (ts > existing.latestMs) {
-      existing.latest = event.timestamp;
-      existing.latestMs = ts;
+    } else {
+      if (eventTsMs(event) < Date.parse(existing.createdAt))
+        existing.createdAt = event.timestamp;
+      if (eventTsMs(event) > Date.parse(existing.lastSeenAt))
+        existing.lastSeenAt = event.timestamp;
     }
   }
-
-  return [...bySession.entries()]
-    .map(([id, info]) => ({
-      id,
-      agentId: info.agentId,
-      label: info.label,
-      createdAt: info.earliest,
-      lastSeenAt: info.latest,
-      expiresAt: "",
-      status: "active",
-    }))
-    .sort(
-      (a, b) =>
-        new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime(),
-    );
+  return [...groups.values()].sort(
+    (a, b) => Date.parse(b.lastSeenAt) - Date.parse(a.lastSeenAt),
+  );
 }
 
 export function deriveAgents(
@@ -362,7 +334,9 @@ export function deriveAgents(
     if (!existing) {
       byId.set(identity, {
         id: identity,
-        name: identity,
+        name: event.profileId
+          ? event.agentId + " · " + (event.profileName || event.profileId)
+          : event.agentId,
         connectedAt: event.timestamp,
         lastActivity: event.timestamp,
         requestCount: 1,
@@ -401,6 +375,13 @@ export function mergeVisibleAgents(
     merged.set(agent.id, agent);
   }
   for (const agent of knownAgents) {
+    if (
+      derivedAgents.some((derived) => {
+        const identity = parseActivityAgentKey(derived.id);
+        return identity.profileId && identity.agentId === agent.id;
+      })
+    )
+      continue;
     merged.set(agent.id, {
       ...merged.get(agent.id),
       ...agent,

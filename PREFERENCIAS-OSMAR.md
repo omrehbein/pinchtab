@@ -38,8 +38,14 @@ Este arquivo registra somente preferências estáveis e repetidas. Instruções 
 
 - Usar IntelliJ e Serena por meio de servidores de Protocolo de Contexto de Modelo para leitura, navegação, alteração, build, execução e verificação do projeto.
 - Preferir operações estruturadas e semânticas adequadas à operação.
+- Iniciar o aplicativo para testes exclusivamente pelas configurações Run do IntelliJ vinculadas ao projeto PinchTab.
+- Reutilizar a configuração Run existente adequada à inicialização do aplicativo para testes.
+- Nunca iniciar o aplicativo para testes pelo terminal do IntelliJ, terminal externo, shell/CLI do sistema operacional ou execução direta de processos fora dessas configurações Run.
+- Quando a configuração Run necessária para iniciar o aplicativo para testes não existir, configurá-la pelo IntelliJ autorizado antes de iniciar.
+- Quando faltar capacidade autorizada para configurar ou executar essa Run, interromper somente a inicialização afetada e informar a limitação, sem recorrer a outro canal.
+- Esta regra limita a inicialização do aplicativo para testes; não altera as regras de Git, build, diagnóstico, leitura, edição e interações autorizadas pelo navegador.
 - Para executar o PinchTab, usar exclusivamente o binário padrão produzido pela configuração IntelliJ `BUILD - All Platforms`: no Windows AMD64, `C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe`.
-- Iniciar esse próprio `pinchtab.exe` pelo console do IntelliJ, com `PINCHTAB_CONFIG` apontando para a configuração isolada necessária e os argumentos do servidor; confirmar pelo PID e pelo caminho do executável que o processo em uso é exatamente o arquivo da saída.
+- Iniciar esse próprio `pinchtab.exe` por uma configuração Run do IntelliJ vinculada ao projeto PinchTab, com `PINCHTAB_CONFIG` apontando para a configuração isolada necessária e os argumentos do servidor; confirmar pelo PID e pelo caminho do executável que o processo em uso é exatamente o arquivo da saída.
 - Na validação pelos MCPs do PinchTab, comprovar antes da operação que o endpoint MCP está conectado à instância iniciada pelo binário gerado. Registrar o identificador da instância retornado pelo MCP e correlacioná-lo com o processo, porta, configuração e caminho `C:\utc\dev\pinchtab\bin\windows-amd64\pinchtab.exe`.
 - Uma operação MCP executada por uma instância gerenciada pelo plugin ou por qualquer instância sem essa correlação não valida o binário gerado. Relatar essa operação apenas como validação do plugin ou do MCP, nunca como validação do build.
 - Executar o fluxo real pelo MCP somente depois dessa comprovação e registrar a instância usada, a operação, o resultado e a evidência de que o binário gerado processou a solicitação.

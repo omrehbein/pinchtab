@@ -27,7 +27,7 @@ CLI-first browser skill. Use `pinchtab` commands.
 
 ## Core Workflow
 
-1. Initialize the task browser workspace before the first browser command. Use the task-provided `PINCHTAB_SESSION`.
+1. Initialize the task browser workspace before the first browser command. Use the task-provided `PINCHTAB_AGENT_TOKEN`.
 2. Navigate: `pinchtab nav <url> --snap` — auto-starts the local server if needed, then returns tab ID + interactive snapshot in one call.
 3. Interact: `pinchtab click <ref> --snap-diff` — returns OK + only changed elements (most token-efficient).
    - Click behavior: omit `--mode` for the normal click path, use `--mode dom`, or use `--mode dispatch`.
@@ -53,7 +53,7 @@ Fallback observation (when `--snap` wasn't used):
 - `pinchtab snap --full` — all nodes as JSON (for debugging).
 - `pinchtab text` — content only (use when snap is missing prose you need).
 
-Rules: only `nav <url>` and `session create` auto-start the default local server; `snap`, `text`, `html`, `find`, and action commands operate on an already-running server/current tab. Explicit `--server` / `PINCHTAB_SERVER` targets are never auto-started. Never act on stale refs; screenshots only for visual/debug; choose the instance/profile up front for multi-site work.
+Rules: only `nav <url>` and `agent create` auto-start the default local server; `snap`, `text`, `html`, `find`, and action commands operate on an already-running server/current tab. Explicit `--server` / `PINCHTAB_SERVER` targets are never auto-started. Never act on stale refs; screenshots only for visual/debug; choose the instance/profile up front for multi-site work.
 
 ## Safety Defaults
 
@@ -141,10 +141,10 @@ Create a browser workspace before the first `nav` so unscoped commands consisten
 
 ```bash
 export PINCHTAB_PROFILE_ID=$(pinchtab profiles --json | jq -r '.[] | select(.name == "work") | .id')
-export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
+export PINCHTAB_AGENT_TOKEN=$(pinchtab agent create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
 ```
 
-After `PINCHTAB_SESSION` is set, subsequent commands use the current tab automatically — no `--new-tab` or `--tab <id>` needed.
+After `PINCHTAB_AGENT_TOKEN` is set, subsequent commands use the current tab automatically — no `--new-tab` or `--tab <id>` needed.
 
 State commands are sensitive and only belong in a user-approved diagnostics workflow:
 

@@ -72,7 +72,7 @@ func AuthorizationHeaderValue(token string) string {
 		return ""
 	}
 	if strings.HasPrefix(token, "ses_") {
-		return "Session " + token
+		return "Agent " + token
 	}
 	return "Bearer " + token
 }

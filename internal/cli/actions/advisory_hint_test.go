@@ -73,10 +73,10 @@ func TestTheNoSessionAdvisoryPrintsOncePerRunWhileOccurrenceHintsRepeat(t *testi
 	first := captureStderr(t, nav)
 	second := captureStderr(t, nav)
 
-	if !strings.Contains(first, cli.NoSessionHint) {
+	if !strings.Contains(first, cli.NoWorkspaceHint) {
 		t.Fatalf("first navigation printed no session advisory: %q", first)
 	}
-	if strings.Contains(second, cli.SessionCreateCommand) {
+	if strings.Contains(second, cli.WorkspaceCreateCommand) {
 		t.Errorf("the advisory repeated on the second navigation of the same run: %q", second)
 	}
 	for i, out := range []string{first, second} {
@@ -119,7 +119,7 @@ func TestSilencingAdvisoriesKeepsOccurrenceHints(t *testing.T) {
 
 	out := captureStderr(t, nav)
 
-	if strings.Contains(out, cli.SessionCreateCommand) {
+	if strings.Contains(out, cli.WorkspaceCreateCommand) {
 		t.Errorf("the advisory printed with hints silenced: %q", out)
 	}
 	if strings.Contains(out, output.SilenceAdvisoryHint) {

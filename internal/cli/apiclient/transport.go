@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/api/types"
@@ -94,7 +95,9 @@ func doRequest(client *http.Client, token string, r request) (int, []byte, error
 	if r.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	setClientHeaders(req, token)
+	if err := setClientHeaders(req, token); err != nil {
+		return 0, nil, err
+	}
 	for key, value := range r.headers {
 		req.Header.Set(key, value)
 	}
@@ -116,14 +119,38 @@ func doRequest(client *http.Client, token string, r request) (int, []byte, error
 	return resp.StatusCode, body, nil
 }
 
-func setClientHeaders(req *http.Request, token string) {
+// ResolveWorkspaceToken preserves exact credential bytes and rejects conflicting aliases.
+func ResolveWorkspaceToken(values ...string) (string, error) {
+	var selected string
+	for _, value := range values {
+		if value == "" {
+			continue
+		}
+		if selected != "" && selected != value {
+			return "", fmt.Errorf("conflicting workspace credentials")
+		}
+		selected = value
+	}
+	return selected, nil
+}
+
+// WorkspaceTokenFromEnv resolves the primary token and legacy input aliases once.
+func WorkspaceTokenFromEnv() (string, error) {
+	return ResolveWorkspaceToken(os.Getenv("BROWSER_WORKSPACE_TOKEN"), os.Getenv("PINCHTAB_AGENT_TOKEN"), os.Getenv("PINCHTAB_SESSION"))
+}
+func setClientHeaders(req *http.Request, token string) error {
+	workspaceToken, err := WorkspaceTokenFromEnv()
+	if err != nil {
+		return err
+	}
 	req.Header.Set(types.HeaderSource, "client")
 	if token == "" {
-		return
+		return nil
 	}
-	if strings.HasPrefix(token, "ses_") {
-		req.Header.Set("Authorization", "Session "+token)
+	if token == workspaceToken || strings.HasPrefix(token, "ses_") {
+		req.Header.Set("Authorization", "Workspace "+token)
 	} else {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
+	return nil
 }

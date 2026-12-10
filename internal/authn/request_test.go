@@ -76,8 +76,8 @@ func TestCredentialsFromRequest_SessionAuth(t *testing.T) {
 	req.Header.Set("Authorization", "Session ses_abc123")
 
 	creds := CredentialsFromRequest(req)
-	if creds.Method != MethodSession {
-		t.Fatalf("Method = %q, want %q", creds.Method, MethodSession)
+	if creds.Method != MethodWorkspace {
+		t.Fatalf("Method = %q, want %q", creds.Method, MethodWorkspace)
 	}
 	if creds.Value != "ses_abc123" {
 		t.Fatalf("Value = %q, want %q", creds.Value, "ses_abc123")
@@ -89,8 +89,8 @@ func TestCredentialsFromRequest_SessionAuthCaseInsensitive(t *testing.T) {
 	req.Header.Set("Authorization", "SESSION ses_token")
 
 	creds := CredentialsFromRequest(req)
-	if creds.Method != MethodSession {
-		t.Fatalf("Method = %q, want %q", creds.Method, MethodSession)
+	if creds.Method != MethodWorkspace {
+		t.Fatalf("Method = %q, want %q", creds.Method, MethodWorkspace)
 	}
 }
 

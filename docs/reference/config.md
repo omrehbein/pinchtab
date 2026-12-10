@@ -351,6 +351,10 @@ Current nested file-config shape:
       }
     }
   },
+  "workspaces": {
+    "enabled": true,
+    "mode": "preferred"
+  },
   "sessions": {
     "dashboard": {
       "persist": true,
@@ -359,19 +363,12 @@ Current nested file-config shape:
       "elevationWindowSec": 900,
       "persistElevationAcrossRestart": false,
       "requireElevation": false
-    },
-    "agent": {
-      "enabled": true,
-      "mode": "preferred",
-      "idleTimeoutSec": 1800,
-      "maxLifetimeSec": 86400
     }
   }
 }
 ```
 
-`sessions.agent.*` is described in [Agent Identity](../guides/agent-identity.md);
-`sessions.agent.mode` accepts `off` or `preferred`. `browser.proxy`,
+`workspaces.enabled` and `workspaces.mode` configure profile-scoped Workspace credentials at the root. `workspaces.mode` accepts `off` and `preferred`; `required` is rejected. Credentials are durable and revocable, with no idle expiry, maximum lifetime or grants. Legacy `agents` and `sessions.agent` values remain migration/rollback inputs; saved TTL values do not enable active expiry. Dashboard sessions remain under `sessions.dashboard`. See [Browser Workspace Identity](../guides/agent-identity.md). `browser.proxy`,
 `browser.targets`, `browser.defaultTarget` and `browser.fallbackOrder` are covered
 under Browser Selection below.
 
@@ -604,7 +601,8 @@ Rationale: humanized input is useful for compatibility with pages that react poo
 | `timeouts` | Action, navigation, shutdown, and navigation wait delays |
 | `scheduler` | Optional task queue |
 | `observability` | Activity logging, source selection, and retention |
-| `sessions` | Dashboard session cookies and agent sessions |
+| `sessions` | Dashboard session cookies |
+| `workspaces` | Profile-scoped Workspace credential enablement and mode |
 | `autoSolver` | Challenge auto-solver behavior, provider keys, and credentials |
 
 ## `config get` And `config set` Support
@@ -623,6 +621,7 @@ these top-level sections:
 - `scheduler`
 - `observability`
 - `sessions`
+- `workspaces`
 - `autoSolver`
 
 Every leaf in those sections is reachable, with these exceptions:
@@ -844,7 +843,7 @@ Use `pinchtab config init` to create the current nested format.
   with `uploadMaxFileBytes <= uploadMaxTotalBytes`
 - non-negative `security.idpi.scanTimeoutSec`
 - non-negative `observability.activity.sessionIdleSec` and positive `retentionDays`
-- valid `sessions.agent.mode` and positive `sessions.dashboard.*Sec` values
+- valid `workspaces.mode` and positive `sessions.dashboard.*Sec` values
 - `server.engine` and `browser.provider` are rejected as removed settings
 
 Valid enum values:
@@ -860,7 +859,7 @@ Valid enum values:
 | `multiInstance.allocationPolicy` | `fcfs`, `round_robin`, `random` |
 | `security.attach.allowSchemes` | `ws`, `wss`, `http`, `https` |
 | `security.attach.forwardProxyAuth` | `true`, `false` |
-| `sessions.agent.mode` | `off`, `preferred` |
+| `workspaces.mode` | `off`, `preferred` |
 
 ## Notes
 

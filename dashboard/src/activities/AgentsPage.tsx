@@ -1,10 +1,10 @@
-import AgentActivityWorkspace from "./AgentActivityWorkspace";
+import ActivityConsole from "./ActivityConsole.tsx";
 
 const AGENT_PAGE_INITIAL_FILTERS = { ageSec: "", limit: "1000" } as const;
 
 export default function AgentsPage() {
   return (
-    <AgentActivityWorkspace
+    <ActivityConsole
       initialFilters={AGENT_PAGE_INITIAL_FILTERS}
       defaultSidebarTab="agents"
       requireAgentIdentity

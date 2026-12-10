@@ -13,6 +13,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/browsers"
 	"github.com/pinchtab/pinchtab/internal/browsers/runtimekit"
+	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 	"github.com/pinchtab/pinchtab/internal/cli/output"
 	"github.com/pinchtab/pinchtab/internal/config"
@@ -200,9 +201,13 @@ func canAutoStartServerForCLI(cfg *config.RuntimeConfig, baseURL string) bool {
 // ever sent to a loopback base, so a typo'd or hostile --server host cannot
 // receive it — an explicit env credential travels anywhere the caller says.
 func resolveCLIToken(cfg *config.RuntimeConfig, base string) (string, error) {
-	if s := os.Getenv("PINCHTAB_SESSION"); s != "" {
-		apiclient.UseTokenSource("the PINCHTAB_SESSION environment variable")
-		return s, nil
+	workspaceToken, err := cli.WorkspaceTokenFromEnv()
+	if err != nil {
+		return "", err
+	}
+	if workspaceToken != "" {
+		apiclient.UseTokenSource("the workspace credential environment variable")
+		return workspaceToken, nil
 	}
 	if t := os.Getenv("PINCHTAB_TOKEN"); t != "" {
 		apiclient.UseTokenSource("the PINCHTAB_TOKEN environment variable")
@@ -217,7 +222,7 @@ func resolveCLIToken(cfg *config.RuntimeConfig, base string) (string, error) {
 		return "", nil
 	}
 	if !loopbackBase(base) {
-		return "", fmt.Errorf("refusing to send the local config's server.token to %s: set PINCHTAB_TOKEN (or PINCHTAB_SESSION) with the credential for that host", base)
+		return "", fmt.Errorf("refusing to send the local config's server.token to %s: set PINCHTAB_TOKEN (or BROWSER_WORKSPACE_TOKEN) with the credential for that host", base)
 	}
 	apiclient.UseTokenSource("server.token in " + cliTokenConfigPath())
 	return cfg.Token, nil

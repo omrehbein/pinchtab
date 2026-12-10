@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/api/types"
+	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 	"github.com/pinchtab/pinchtab/internal/cli/clistate"
 	"github.com/spf13/cobra"
@@ -27,10 +28,10 @@ type tabStateStore struct{}
 var defaultTabState = tabStateStore{}
 
 // useLocal reports whether anonymous local tab-state should be used. Identified
-// callers (PINCHTAB_SESSION, --agent-id, or PINCHTAB_AGENT_ID) defer to the
+// callers (workspace credentials, --agent-id, or PINCHTAB_AGENT_ID) defer to the
 // server-side scoped current-tab store instead.
 func (tabStateStore) useLocal() bool {
-	if strings.TrimSpace(os.Getenv("PINCHTAB_SESSION")) != "" {
+	if token, err := cli.WorkspaceTokenFromEnv(); token != "" || err != nil {
 		return false
 	}
 	if base, _ := resolveTabStateEndpoint(); base == "" {
@@ -170,7 +171,7 @@ func (tabStateStore) probe(tabID string) tabProbeResult {
 	req.Header.Set(types.HeaderSource, "client")
 	if token != "" {
 		if strings.HasPrefix(token, "ses_") {
-			req.Header.Set("Authorization", "Session "+token)
+			req.Header.Set("Authorization", "Agent "+token)
 		} else {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}

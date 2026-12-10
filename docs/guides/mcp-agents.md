@@ -141,10 +141,16 @@ proc = subprocess.Popen(
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `PINCHTAB_TOKEN` | *(from config)* | Bearer token for auth-protected servers |
+| `BROWSER_WORKSPACE_TOKEN` | *(unset)* | Credential for one exact `(profileId,workspaceId)`; sent with `Authorization: Workspace` |
+| `PINCHTAB_AGENT_TOKEN` | *(unset)* | Legacy compatibility alias for the Workspace credential |
+| `PINCHTAB_SESSION` | *(unset)* | Legacy compatibility alias for the Workspace credential |
 
-For remote servers, use the `--server` flag with that host's credential — a non-loopback host
-requires `PINCHTAB_TOKEN` (or `PINCHTAB_SESSION`), since the CLI refuses to send the local
-config's `server.token` off the machine:
+Equal nonempty Workspace token inputs are accepted; conflicting values are rejected before transmission. Workspace authentication failure is never retried with the server bearer token. See [Profile Workspaces and Credentials](../reference/sessions.md) for issuance and revocation.
+
+For remote servers, use the `--server` flag with that host's credential. Set
+`BROWSER_WORKSPACE_TOKEN` for Workspace authentication. Set `PINCHTAB_TOKEN` for
+operator bearer authentication, with Workspace token inputs unset. The CLI refuses
+to send the local config's `server.token` to a non-loopback host:
 
 ```bash
 PINCHTAB_TOKEN=<that-host-token> pinchtab --server http://remote:9867 mcp

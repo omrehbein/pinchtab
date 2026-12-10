@@ -57,14 +57,16 @@ Global flags such as `--server` and `--agent-id` apply to direct command mode. `
 
 ## Agent Attribution
 
-CLI requests carry agent identity over the `X-Agent-Id` request header.
+CLI requests carry optional executor Agent attribution over the `X-Agent-Id` request header. This is separate from the authenticated Workspace owner `(profileId,workspaceId)`.
 
 - `--agent-id <value>` sets the header explicitly for that command
 - `PINCHTAB_AGENT_ID` sets the default agent ID for the current shell or script
-- if neither is set, the CLI sends no `X-Agent-Id`; a request authenticated with an
-  agent session (`PINCHTAB_SESSION`) is attributed to that session's agent ID
+- if neither is set, the CLI sends no `X-Agent-Id`; Workspace authentication does not
+  supply a fallback executor Agent ID
 
-That agent ID is what appears as `agentId` in `/api/activity`, the Agents page, and scheduler-driven activity.
+The executor ID is recorded as `agentId` in activity. Workspace-authenticated requests carry separate `profileId`, `workspaceId`, and `credentialId` attribution. Setting `--agent-id` or `PINCHTAB_AGENT_ID` does not select a Workspace or grant access to its tabs.
+
+Use `BROWSER_WORKSPACE_TOKEN` for Workspace authentication. `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain legacy credential aliases, not executor attribution inputs. See [Profile Workspaces and Credentials](sessions.md).
 
 Example:
 

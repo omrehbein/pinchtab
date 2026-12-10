@@ -55,7 +55,7 @@ The background daemon (`pinchtab daemon install`) is a convenience for persisten
 
 As an alternative to the daemon, run `pinchtab server` in the foreground — it stops when the terminal closes.
 
-An idle browser workspace expires after **30 minutes** by default (`sessions.agent.idleTimeoutSec`), and its tab can auto-close via `instanceDefaults.tabPolicy.lifecycle: "close_idle"` or freeze via `"freeze_idle"`.
+Agent credentials authenticate a registered `[profileId, agentId]` identity; multiple credentials share that identity’s tabs and current tab. Credential expiry and revocation are not browser-session lifecycle settings. Tabs can auto-close via `instanceDefaults.tabPolicy.lifecycle: "close_idle"` or freeze via `"freeze_idle"`.
 
 ## Builds & Verification
 

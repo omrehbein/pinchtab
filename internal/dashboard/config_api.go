@@ -10,12 +10,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 type profileLister interface {
@@ -37,7 +38,7 @@ type ConfigAPI struct {
 	applier       runtimeConfigApplier
 	agents        agentCounter
 	sessions      *browsersession.Manager
-	agentSessions *session.Store
+	agentSessions *workspace.Store
 	version       string
 	startedAt     time.Time
 	boot          config.FileConfig
@@ -106,7 +107,7 @@ func (c *ConfigAPI) SetSessionManager(sessions *browsersession.Manager) {
 
 // SetAgentSessionStore wires the agent session store so a save of the
 // sessions.agent block reaches the running store instead of only the file.
-func (c *ConfigAPI) SetAgentSessionStore(store *session.Store) {
+func (c *ConfigAPI) SetAgentSessionStore(store *workspace.Store) {
 	if c == nil {
 		return
 	}
@@ -248,7 +249,7 @@ func (c *ConfigAPI) persistAndApply(w http.ResponseWriter, normalized *config.Fi
 		c.sessions.UpdateConfig(browserSessionConfig(next, c.sessions.PersistPath()))
 	}
 	if c.agentSessions != nil {
-		c.agentSessions.UpdateConfig(AgentSessionConfig(next, c.agentSessions.PersistPath()))
+		c.agentSessions.UpdateConfig(WorkspaceConfig(next, c.agentSessions.PersistPath()))
 	}
 	if c.applier != nil {
 		c.applier.ApplyRuntimeConfig(next)

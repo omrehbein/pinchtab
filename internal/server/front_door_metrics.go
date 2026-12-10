@@ -3,13 +3,14 @@ package server
 import (
 	"net/http"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // FrontDoorHandler is the orchestrator front door's whole middleware chain. It
@@ -27,7 +28,7 @@ func FrontDoorHandler(
 	live *config.Live,
 	recorder activity.Recorder,
 	sessions *browsersession.Manager,
-	sessionStore *session.Store,
+	sessionStore *workspace.Store,
 	mux http.Handler,
 ) http.Handler {
 	return handlers.StripInternalHeadersMiddleware(

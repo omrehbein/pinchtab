@@ -6,19 +6,19 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/pinchtab/pinchtab/internal/activity"
-	"github.com/pinchtab/pinchtab/internal/session"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
-	currentTabScopeGlobal  = "global"
-	currentTabScopeSession = "session"
-	currentTabScopeAgent   = "agent"
+	currentTabScopeGlobal    = "global"
+	currentTabScopeSession   = "session"
+	currentTabScopeWorkspace = "workspace"
 )
 
 type currentTabScope struct {
 	kind  string
 	key   string
+	owner workspace.WorkspaceKey
 	label string
 }
 
@@ -57,14 +57,14 @@ type currentTabEntry struct {
 // bridge's existing current-tab behavior for backward compatibility.
 type CurrentTabStore struct {
 	mu      sync.RWMutex
-	entries map[string]currentTabEntry
+	entries map[workspace.WorkspaceKey]currentTabEntry
 	cap     int
 	touches uint64
 }
 
 func NewCurrentTabStore() *CurrentTabStore {
 	return &CurrentTabStore{
-		entries: make(map[string]currentTabEntry),
+		entries: make(map[workspace.WorkspaceKey]currentTabEntry),
 		cap:     defaultCurrentTabCap,
 	}
 }
@@ -86,13 +86,13 @@ func (s *CurrentTabStore) Get(scope currentTabScope) (string, bool) {
 		return "", false
 	}
 	s.mu.Lock()
-	entry, ok := s.entries[scope.key]
+	entry, ok := s.entries[scope.owner]
 	if !ok || entry.tabID == "" {
 		s.mu.Unlock()
 		return "", false
 	}
 	entry.touchedAt = s.nextTouchLocked()
-	s.entries[scope.key] = entry
+	s.entries[scope.owner] = entry
 	s.mu.Unlock()
 	return entry.tabID, true
 }
@@ -106,7 +106,7 @@ func (s *CurrentTabStore) Set(scope currentTabScope, tabID string) {
 		return
 	}
 	s.mu.Lock()
-	s.entries[scope.key] = currentTabEntry{tabID: tabID, touchedAt: s.nextTouchLocked()}
+	s.entries[scope.owner] = currentTabEntry{tabID: tabID, touchedAt: s.nextTouchLocked()}
 	s.evictExcessLocked()
 	s.mu.Unlock()
 }
@@ -121,7 +121,7 @@ func (s *CurrentTabStore) evictExcessLocked() {
 	// because evictions are rare (only fire on Set when at the cap).
 	for len(s.entries) > s.cap {
 		var (
-			oldestKey string
+			oldestKey workspace.WorkspaceKey
 			oldestAt  uint64
 			first     = true
 		)
@@ -148,7 +148,7 @@ func (s *CurrentTabStore) Clear(scope currentTabScope) {
 		return
 	}
 	s.mu.Lock()
-	delete(s.entries, scope.key)
+	delete(s.entries, scope.owner)
 	s.mu.Unlock()
 }
 
@@ -170,17 +170,8 @@ func (s *CurrentTabStore) ClearTab(tabID string) {
 }
 
 func currentTabScopeFromRequest(r *http.Request) currentTabScope {
-	if sess, ok := session.FromRequest(r); ok && sess != nil {
-		if sess.ProfileID != "" && sess.AgentID != "" {
-			return scopedCurrentTab(currentTabScopeAgent, sess.ProfileID+":"+sess.AgentID)
-		}
-	}
-	if r != nil && IsTrustedInternalProxy(r) {
-		profileID := strings.TrimSpace(r.Header.Get(activity.HeaderPTProfileID))
-		agentID := strings.TrimSpace(r.Header.Get(activity.HeaderPTAgentID))
-		if profileID != "" && agentID != "" {
-			return scopedCurrentTab(currentTabScopeAgent, profileID+":"+agentID)
-		}
+	if owner, ok := WorkspaceOwner(r); ok {
+		return currentTabScope{kind: currentTabScopeWorkspace, owner: owner, key: workspaceOwnerString(owner), label: fmt.Sprintf("workspace %q in profile %q", owner.WorkspaceID, owner.ProfileID)}
 	}
 	return currentTabScope{kind: currentTabScopeGlobal, key: currentTabScopeGlobal, label: "global"}
 }

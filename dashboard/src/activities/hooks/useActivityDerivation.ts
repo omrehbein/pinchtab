@@ -2,25 +2,28 @@ import { useEffect, useMemo } from "react";
 import * as api from "../../services/api";
 import type { ActivityEvent, Agent, Instance, InstanceTab } from "../../types";
 import { computeHandoffTabs, deriveHandoffIndex } from "../handoffState";
+import { parseActivityAgentKey } from "../helpers";
 import {
+  deriveActivityGroups,
   deriveAgentOptions,
   deriveAgents,
-  deriveSessions,
   mergeDashboardActivityEvents,
   mergeVisibleAgents,
   partitionAgentThreadEvents,
   partitionCatalogEvents,
   toDashboardActivityEvent,
 } from "../selectors";
-import type { ActivityFilters, DashboardActivityEvent } from "../types";
-
-type WorkspaceTab = "agents" | "activities";
+import type {
+  ActivityFilters,
+  ActivityGroup,
+  ActivitySidebarTab,
+  DashboardActivityEvent,
+} from "../types";
 
 interface UseActivityDerivationOptions {
   catalogEvents: DashboardActivityEvent[];
   threadEvents: DashboardActivityEvent[];
-  agentSessions: api.Session[];
-  setAgentSessions: React.Dispatch<React.SetStateAction<api.Session[]>>;
+  profileWorkspaces: api.Workspace[];
   liveEvents: ActivityEvent[];
   agentEventsById: Record<string, ActivityEvent[]>;
   agents: Agent[];
@@ -28,7 +31,7 @@ interface UseActivityDerivationOptions {
   tabs: InstanceTab[];
   filters: ActivityFilters;
   setFilters: React.Dispatch<React.SetStateAction<ActivityFilters>>;
-  sidebarTab: WorkspaceTab;
+  sidebarTab: ActivitySidebarTab;
   usesAgentThreadView: boolean;
   normalizedHiddenSources: string[];
   requireAgentIdentity: boolean;
@@ -43,7 +46,7 @@ export interface UseActivityDerivationResult {
   handoffTabs: Set<string>;
   sessionsWithHandoff: Set<string>;
   agentsWithHandoff: Set<string>;
-  derivedSessions: api.Session[];
+  derivedSessions: ActivityGroup[];
   visibleAgents: Agent[];
   displayedEvents: DashboardActivityEvent[];
 }
@@ -51,8 +54,7 @@ export interface UseActivityDerivationResult {
 export function useActivityDerivation({
   catalogEvents,
   threadEvents,
-  agentSessions,
-  setAgentSessions,
+  profileWorkspaces,
   liveEvents,
   agentEventsById,
   agents,
@@ -118,15 +120,21 @@ export function useActivityDerivation({
         catalogEvents,
         filters,
         normalizedHiddenSources,
-        requireAgentIdentity,
+        requireAgentIdentity && sidebarTab === "agents",
       ),
-    [catalogEvents, filters, normalizedHiddenSources, requireAgentIdentity],
+    [
+      catalogEvents,
+      filters,
+      normalizedHiddenSources,
+      requireAgentIdentity,
+      sidebarTab,
+    ],
   );
 
   const agentThreadBaseEvents = useMemo(() => {
-    const liveEvents = (agentEventsById[filters.agentId] ?? []).map(
-      toDashboardActivityEvent,
-    );
+    const liveEvents = (
+      agentEventsById[parseActivityAgentKey(filters.agentId).agentId] ?? []
+    ).map(toDashboardActivityEvent);
     return mergeDashboardActivityEvents(threadEvents, liveEvents);
   }, [agentEventsById, filters.agentId, threadEvents]);
 
@@ -152,46 +160,26 @@ export function useActivityDerivation({
     ? agentThreadEvents
     : visibleEvents;
 
-  const derivedSessions = useMemo<api.Session[]>(() => {
+  const derivedSessions = useMemo<ActivityGroup[]>(() => {
     const sourceEvents =
       usesAgentThreadView && filters.agentId
         ? agentThreadSessionCatalogEvents
         : sessionCatalogEvents;
-    return deriveSessions(agentSessions, sourceEvents);
+    return deriveActivityGroups([], sourceEvents).map((session) => {
+      const identity = profileWorkspaces.find(
+        (workspace) =>
+          workspace.workspaceId === session.workspaceId &&
+          workspace.profileId === session.profileId,
+      );
+      return { ...session, label: identity?.label };
+    });
   }, [
     usesAgentThreadView,
     filters.agentId,
     agentThreadSessionCatalogEvents,
     sessionCatalogEvents,
-    agentSessions,
+    profileWorkspaces,
   ]);
-
-  const unlabeledPtsKey = useMemo(() => {
-    const apiIds = new Set(agentSessions.map((s) => s.id));
-    return derivedSessions
-      .filter((s) => s.id.startsWith("ses_") && !apiIds.has(s.id))
-      .map((s) => s.id)
-      .sort()
-      .join(",");
-  }, [derivedSessions, agentSessions]);
-
-  useEffect(() => {
-    if (!unlabeledPtsKey) return;
-
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      void api
-        .fetchSessions()
-        .then((sessions) => {
-          if (!cancelled) setAgentSessions(sessions);
-        })
-        .catch(() => {});
-    }, 500);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [unlabeledPtsKey, setAgentSessions]);
 
   const derivedAgents = useMemo<Agent[]>(
     () => deriveAgents(agentCatalogEvents),

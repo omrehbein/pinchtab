@@ -1,6 +1,6 @@
 import type {
-  Agent,
   ActivityEvent,
+  Agent,
   BrowserSettings,
   CreateProfileRequest,
   Instance,
@@ -69,6 +69,11 @@ export interface BackendDashboardSessionConfig {
   elevationWindowSec: number;
   persistElevationAcrossRestart: boolean;
   requireElevation: boolean;
+}
+
+export interface BackendWorkspacesConfig {
+  enabled: boolean;
+  mode: "off" | "preferred";
 }
 
 export interface BackendSessionsConfig {
@@ -234,6 +239,7 @@ export interface BackendConfig {
   multiInstance: BackendMultiInstanceConfig;
   timeouts: BackendTimeoutsConfig;
   observability: BackendObservabilityConfig;
+  workspaces: BackendWorkspacesConfig;
   sessions: BackendSessionsConfig;
   autoSolver: BackendAutoSolverConfig;
 }
@@ -359,6 +365,7 @@ export const defaultBackendConfig: BackendConfig = {
       },
     },
   },
+  workspaces: { enabled: true, mode: "preferred" },
   sessions: {
     dashboard: {
       persist: true,
@@ -385,7 +392,9 @@ export const defaultBackendConfig: BackendConfig = {
 };
 
 export function normalizeBackendConfig(
-  input?: Partial<BackendConfig> | null,
+  input?:
+    | (Partial<BackendConfig> & { agents?: Partial<BackendWorkspacesConfig> })
+    | null,
 ): BackendConfig {
   return {
     server: {
@@ -464,6 +473,11 @@ export function normalizeBackendConfig(
           ...(input?.observability?.activity?.events ?? {}),
         },
       },
+    },
+    workspaces: {
+      ...defaultBackendConfig.workspaces,
+      ...(input?.agents ?? {}),
+      ...(input?.workspaces ?? {}),
     },
     sessions: {
       ...defaultBackendConfig.sessions,

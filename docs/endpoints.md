@@ -1038,27 +1038,33 @@ Activity attribution and source behavior:
 
 Scheduler routes are only present when `scheduler.enabled` is true.
 
-## Agent Sessions
+<a id="profile-agents-and-credentials"></a>
+
+## Profile Workspaces and Credentials
 
 | Method | Path | Description |
-|--------|------|-------------|
-| `POST` | `/sessions` | Create a browser workspace session (body: `{agentId, label?, grants?, browser?}`) |
-| `GET` | `/sessions` | List browser workspace sessions |
-| `GET` | `/sessions/me` | Get current session (requires `Authorization: Session` auth) |
-| `GET` | `/sessions/{id}` | Get session details by ID |
-| `POST` | `/sessions/{id}/revoke` | Revoke session |
+| --- | --- | --- |
+| `POST` | `/profiles/{profileId}/workspaces` | Register `{workspaceId,label?,browser?}`; returns an identity, no token |
+| `GET` | `/profiles/{profileId}/workspaces` | List unique Workspace identities in one profile |
+| `GET` | `/profiles/{profileId}/workspaces/{workspaceId}` | Inspect one identity |
+| `POST` | `/profiles/{profileId}/workspaces/{workspaceId}/credentials` | Issue a durable, revocable credential |
+| `GET` | `/profiles/{profileId}/workspaces/{workspaceId}/credentials` | List credential metadata, without plaintext tokens |
+| `POST` | `/profiles/{profileId}/workspaces/{workspaceId}/credentials/{credentialId}/revoke` | Revoke one credential |
+| `GET` | `/workspace/me` | Inspect own identity plus `credentialId` |
 
-`POST /sessions`, `GET /sessions`, and `GET /sessions/{id}` require dashboard auth (bearer or cookie). The `/me` endpoint requires session auth. `POST /sessions/{id}/revoke` allows dashboard auth or the owning session.
+Registration and management require operator authentication (server bearer token or dashboard cookie). `/workspace/me` requires Workspace authentication. Revocation also requires operator authority; Workspace credentials cannot revoke themselves. URL-encode every profile, Workspace, and credential path component.
 
-Create returns `sessionToken` — the plaintext token shown only once.
+Issuance returns `{credentialId,workspaceId,profileId,token,createdAt,status}`. The plaintext `token` is returned only at issuance. Registration is separate and never returns a token. Credentials do not expire automatically and do not carry capability grants.
 
-Agent session routes are only present in full server mode with agent sessions on — `sessions.agent.enabled` true and `sessions.agent.mode` not `off`. The family always answers, so the state is readable from the error code rather than from a bare 404: a bridge returns `sessions_unavailable_bridge_mode`, whose remedy is to run `pinchtab server`, and a full server with them switched off returns `sessions_disabled`. No config value mounts the family in bridge mode.
+Use `Authorization: Workspace <token>`. Existing `ses_` values and the legacy `Agent` and `Session` authorization schemes remain compatibility inputs. CLI/native MCP use `BROWSER_WORKSPACE_TOKEN`; `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain legacy input aliases. Conflicting nonempty values are rejected before transmission. Authentication failure never triggers a bearer retry.
 
-`sessions_disabled` covers two states, and its `details.hint` says which one. A server that BOOTED with agent sessions off never mounted the family, so switching them on needs a config edit *and* a restart, and the refusal carries no `details.remedy` because that is not one command. A server that booted with them on and was switched off by a config save already mounted the family: the edit applies live, needs no restart, and is carried as the refusal's `details.remedy`.
+All credentials for the same immutable `(profileId,workspaceId)` share tabs and current-tab state. Revocation does not close tabs, even when no credential remains. Executor Agent attribution is separate from Workspace ownership. The old `/sessions` agent endpoints are removed.
 
-Two settings switch agent sessions off, so the guidance names the one that actually is off — `sessions.agent.enabled` false, `sessions.agent.mode` `off`, or both, in which case the remedy sets both. Following the prescribed command restores the service on a save-disabled server; there is no state in which running it leaves you on the same refusal.
+The `/profiles/{profileId}/agents` route family, `agentId` wire field and `/agent/me` remain compatibility adapters to the same Workspace model. They do not define a separate owner or credential store.
 
-Session-authenticated callers cannot reach dashboard/admin endpoint families such as config, dashboard agent listings, dashboard event streams, session management, profile management, instance management, or cache controls. They are intended for trusted automation in controlled environments, not for untrusted multi-tenant isolation.
+The family requires full server mode, `workspaces.enabled: true`, and `workspaces.mode: preferred`. `workspaces.mode: off` disables it. Legacy `agents` and `sessions.agent` settings remain compatibility inputs. Bridge mode returns `sessions_unavailable_bridge_mode`; disabled full servers return `workspaces_disabled`. Refusal guidance names the affected settings and whether restart is required. `required` mode is rejected.
+
+Workspace credentials cannot access dashboard/admin management surfaces and do not bypass server-level security settings. They are intended for trusted automation in controlled environments, not hostile multi-tenant isolation. See [Profile Workspaces and Credentials](reference/sessions.md).
 
 ## Feature Gates
 

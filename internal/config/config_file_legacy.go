@@ -78,7 +78,7 @@ func isLegacyConfig(data []byte) bool {
 		return false
 	}
 
-	newKeys := []string{"server", "browser", "instanceDefaults", "profiles", "multiInstance", "security", "attach", "timeouts", "sessions"}
+	newKeys := []string{"server", "browser", "instanceDefaults", "profiles", "multiInstance", "security", "attach", "timeouts", "sessions", "agents", "workspaces"}
 	for _, key := range newKeys {
 		if _, has := probe[key]; has {
 			return false

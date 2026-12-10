@@ -263,13 +263,8 @@ func LoadConfig() (*RuntimeConfig, []LoadDiagnostic, error) {
 			},
 		},
 
+		Workspaces: WorkspaceRuntimeConfig{Enabled: DefaultAgentSessionsEnabled, Mode: "preferred"},
 		Sessions: SessionsRuntimeConfig{
-			Agent: AgentSessionRuntimeConfig{
-				Enabled:     DefaultAgentSessionsEnabled,
-				Mode:        "preferred",
-				IdleTimeout: 30 * time.Minute,
-				MaxLifetime: 24 * time.Hour,
-			},
 			Dashboard: DashboardSessionRuntimeConfig{
 				Persist:                       true,
 				IdleTimeout:                   7 * 24 * time.Hour,
@@ -422,6 +417,7 @@ func applyFileConfig(cfg *RuntimeConfig, fc *FileConfig) []LoadDiagnostic {
 	applySecurityConfig(cfg, fc.Security)
 	applyObservabilityConfig(cfg, fc.Observability)
 	applySessionsConfig(cfg, fc.Sessions)
+	applyAgentsConfig(cfg, fc.Workspaces)
 	diags := applyBrowserConfig(cfg, &fc.Browser, fc.Browsers)
 	applyInstanceDefaultsConfig(cfg, &fc.InstanceDefaults)
 	applyProfilesConfig(cfg, fc.Profiles)
@@ -604,17 +600,14 @@ func applySessionsConfig(cfg *RuntimeConfig, s SessionsFileConfig) {
 	if s.Dashboard.RequireElevation != nil {
 		cfg.Sessions.Dashboard.RequireElevation = *s.Dashboard.RequireElevation
 	}
-	if s.Agent.Enabled != nil {
-		cfg.Sessions.Agent.Enabled = *s.Agent.Enabled
+}
+
+func applyAgentsConfig(cfg *RuntimeConfig, a WorkspaceFileConfig) {
+	if a.Enabled != nil {
+		cfg.Workspaces.Enabled = *a.Enabled
 	}
-	if s.Agent.Mode != "" {
-		cfg.Sessions.Agent.Mode = s.Agent.Mode
-	}
-	if s.Agent.IdleTimeoutSec != nil && *s.Agent.IdleTimeoutSec > 0 {
-		cfg.Sessions.Agent.IdleTimeout = time.Duration(*s.Agent.IdleTimeoutSec) * time.Second
-	}
-	if s.Agent.MaxLifetimeSec != nil && *s.Agent.MaxLifetimeSec > 0 {
-		cfg.Sessions.Agent.MaxLifetime = time.Duration(*s.Agent.MaxLifetimeSec) * time.Second
+	if a.Mode != "" {
+		cfg.Workspaces.Mode = a.Mode
 	}
 }
 

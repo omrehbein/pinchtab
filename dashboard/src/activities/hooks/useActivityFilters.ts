@@ -1,12 +1,10 @@
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import type { Instance, InstanceTab } from "../../types";
 import { defaultActivityFilters, sameActivityFilters } from "../helpers";
-import type { ActivityFilters } from "../types";
-
-type WorkspaceTab = "agents" | "activities";
+import type { ActivityFilters, ActivitySidebarTab } from "../types";
 
 interface UseActivityFiltersOptions {
-  defaultSidebarTab: WorkspaceTab;
+  defaultSidebarTab: ActivitySidebarTab;
   clearToInitialFilters: boolean;
   requireSelectedAgent: boolean;
   // Refs holding the latest derived instance/tab lists. The profile/instance
@@ -18,8 +16,8 @@ interface UseActivityFiltersOptions {
 }
 
 export interface UseActivityFiltersResult {
-  sidebarTab: WorkspaceTab;
-  setSidebarTab: React.Dispatch<React.SetStateAction<WorkspaceTab>>;
+  sidebarTab: ActivitySidebarTab;
+  setSidebarTab: React.Dispatch<React.SetStateAction<ActivitySidebarTab>>;
   filters: ActivityFilters;
   setFilters: React.Dispatch<React.SetStateAction<ActivityFilters>>;
   activityScopedAgentId: string;
@@ -52,7 +50,8 @@ export function useActivityFilters(
     [initialFilters],
   );
 
-  const [sidebarTab, setSidebarTab] = useState<WorkspaceTab>(defaultSidebarTab);
+  const [sidebarTab, setSidebarTab] =
+    useState<ActivitySidebarTab>(defaultSidebarTab);
   const [filters, setFilters] = useState<ActivityFilters>(initialBaseFilters);
   const [activityScopedAgentId, setActivityScopedAgentId] = useState(
     initialBaseFilters.agentId,
@@ -77,6 +76,19 @@ export function useActivityFilters(
   }, [initialBaseFilters]);
 
   const updateFilter = (key: keyof ActivityFilters, value: string) => {
+    if (key === "profileId" || key === "workspaceId") {
+      setActivityScopedAgentId("");
+      setActivityScopedSessionId("");
+      setFilters((current) => ({
+        ...current,
+        [key]: value,
+        agentId: "",
+        credentialId: "",
+        sessionId: "",
+        ...(key === "profileId" ? { workspaceId: "" } : {}),
+      }));
+      return;
+    }
     if (sidebarTab === "activities") {
       if (key === "agentId") {
         setActivityScopedAgentId(value);
@@ -97,9 +109,16 @@ export function useActivityFilters(
 
   const handleProfileChange = (value: string) => {
     const filteredInstances = filteredInstancesRef.current;
+    setActivityScopedAgentId("");
+    setActivityScopedSessionId("");
     setFilters((current) => ({
       ...current,
       profileName: value,
+      agentId: "",
+      profileId: "",
+      workspaceId: "",
+      credentialId: "",
+      sessionId: "",
       instanceId:
         value === "" ||
         filteredInstances.some((instance) => instance.id === current.instanceId)

@@ -9,10 +9,10 @@ import (
 type Method string
 
 const (
-	MethodNone    Method = ""
-	MethodHeader  Method = "header"
-	MethodCookie  Method = "cookie"
-	MethodSession Method = "session"
+	MethodNone      Method = ""
+	MethodHeader    Method = "header"
+	MethodCookie    Method = "cookie"
+	MethodWorkspace Method = "agent"
 )
 
 type Credentials struct {
@@ -36,7 +36,7 @@ func CredentialsFromRequest(r *http.Request) Credentials {
 		return Credentials{}
 	}
 	if session != "" {
-		return Credentials{Value: session, Method: MethodSession}
+		return Credentials{Value: session, Method: MethodWorkspace}
 	}
 	if bearer != "" {
 		return Credentials{Value: bearer, Method: MethodHeader}
@@ -79,6 +79,13 @@ func parseAuthorizationHeader(auth string) (bearer, session string) {
 		return "", ""
 	}
 	lower := strings.ToLower(auth)
+	if strings.HasPrefix(lower, "workspace ") {
+		return "", strings.TrimSpace(auth[10:])
+	}
+	if strings.HasPrefix(lower, "agent ") {
+		return "", strings.TrimSpace(auth[6:])
+	}
+	// Legacy credentials keep working during client migration.
 	if strings.HasPrefix(lower, "session ") {
 		return "", strings.TrimSpace(auth[8:])
 	}

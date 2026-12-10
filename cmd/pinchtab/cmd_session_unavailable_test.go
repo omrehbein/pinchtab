@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/pinchtab/pinchtab/internal/server"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // The three states are produced by the REAL registrars rather than hand-written JSON, so
@@ -55,7 +54,7 @@ func TestSessionCreateAdviceDiffersPerUnavailableState(t *testing.T) {
 		},
 		{
 			name:         "server with sessions disabled",
-			register:     func(mux *http.ServeMux) { server.RegisterSessionsDisabled(mux, []string{session.SettingEnabled}) },
+			register:     func(mux *http.ServeMux) { server.RegisterSessionsDisabled(mux, []string{agent.SettingEnabled}) },
 			path:         "/sessions",
 			wantAdvice:   true,
 			wantGuidance: "sessions.agent.enabled",
@@ -73,7 +72,7 @@ func TestSessionCreateAdviceDiffersPerUnavailableState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			body := sessionCreateResponse(t, tc.register, tc.path)
 
-			message, hint, remedy, ok := sessionUnavailableAdvice(body)
+			message, hint, remedy, ok := workspaceUnavailableAdvice(body)
 			guidance := hint + " " + remedy
 			if ok != tc.wantAdvice {
 				t.Fatalf("advice recognised = %v, want %v; %s (body=%s)", ok, tc.wantAdvice, tc.why, body)
@@ -105,7 +104,7 @@ func TestAnUnrecognisedCodeGetsNoSessionAdvice(t *testing.T) {
 		`404 page not found`,
 		``,
 	} {
-		if _, _, _, ok := sessionUnavailableAdvice([]byte(body)); ok {
+		if _, _, _, ok := workspaceUnavailableAdvice([]byte(body)); ok {
 			t.Errorf("body %q was treated as a known unavailable state; an unrecognised code must fall through to the generic error", body)
 		}
 	}

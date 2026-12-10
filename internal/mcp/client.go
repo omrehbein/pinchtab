@@ -9,13 +9,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
+	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 )
 
 const vocabHeader = types.HeaderVocab
@@ -48,7 +48,12 @@ func (v *vocabStore) get(tabKey string) string {
 
 // Client is an HTTP client for PinchTab's REST API.
 type Client struct {
+	WorkspaceToken string
+	// AgentToken is retained for callers using the legacy field.
+	AgentToken string
+	// SessionToken is retained for callers using the legacy field.
 	SessionToken string
+	authErr      error
 	BaseURL      string
 	Token        string
 	HTTPClient   *http.Client
@@ -57,10 +62,12 @@ type Client struct {
 
 // NewClient creates a Client for the given PinchTab base URL.
 func NewClient(baseURL, token string) *Client {
+	workspaceToken, err := apiclient.WorkspaceTokenFromEnv()
 	return &Client{
-		SessionToken: os.Getenv("PINCHTAB_SESSION"),
-		BaseURL:      baseURL,
-		Token:        token,
+		WorkspaceToken: workspaceToken,
+		authErr:        err,
+		BaseURL:        baseURL,
+		Token:          token,
 		HTTPClient: &http.Client{
 			Timeout: 120 * time.Second,
 		},
@@ -97,8 +104,18 @@ func (c *Client) do(req *http.Request) ([]byte, int, error) {
 }
 
 func (c *Client) doWithHeaders(req *http.Request) ([]byte, int, http.Header, error) {
-	if c.SessionToken != "" {
-		req.Header.Set("Authorization", "Session "+c.SessionToken)
+	if c.authErr != nil {
+		return nil, 0, nil, c.authErr
+	}
+	workspaceToken, err := apiclient.ResolveWorkspaceToken(c.WorkspaceToken, c.AgentToken, c.SessionToken)
+	if err != nil {
+		return nil, 0, nil, err
+	}
+	if workspaceToken == "" && strings.HasPrefix(c.Token, "ses_") {
+		workspaceToken = c.Token
+	}
+	if workspaceToken != "" {
+		req.Header.Set("Authorization", "Workspace "+workspaceToken)
 	} else if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}

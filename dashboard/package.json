@@ -6,11 +6,12 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "bun run types:generate && tsc -b && vite build",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "format": "prettier --write 'src/**/*.{ts,tsx,css}'",
     "format:check": "prettier --check 'src/**/*.{ts,tsx,css}'",
+    "types:generate": "tygo generate && bun run types:format",
     "types:format": "prettier --write src/generated/types.ts",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",

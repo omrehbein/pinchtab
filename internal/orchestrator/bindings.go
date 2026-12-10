@@ -6,25 +6,22 @@ import (
 	"sort"
 	"strings"
 	"sync"
-)
 
-type Principal struct {
-	ProfileID string
-	AgentID   string
-}
+	"github.com/pinchtab/pinchtab/internal/workspace"
+)
 
 type BindingState string
 
 const BindingActive BindingState = "active"
 
 type TabBinding struct {
-	Handle     string       `json:"handle"`
-	ProfileID  string       `json:"profileId"`
-	AgentID    string       `json:"agentId"`
-	InstanceID string       `json:"instanceId"`
-	TargetID   string       `json:"targetId"`
-	Generation uint64       `json:"generation"`
-	State      BindingState `json:"state"`
+	Handle      string       `json:"handle"`
+	ProfileID   string       `json:"profileId"`
+	WorkspaceID string       `json:"workspaceId"`
+	InstanceID  string       `json:"instanceId"`
+	TargetID    string       `json:"targetId"`
+	Generation  uint64       `json:"generation"`
+	State       BindingState `json:"state"`
 }
 
 type Bindings struct {
@@ -38,49 +35,49 @@ func NewBindings(interface{}) *Bindings {
 	return &Bindings{byHandle: make(map[string]TabBinding), byTarget: make(map[string]string)}
 }
 
-func principalFor(profileID, agentID string) (Principal, bool) {
-	p := Principal{ProfileID: strings.TrimSpace(profileID), AgentID: strings.TrimSpace(agentID)}
-	return p, p.ProfileID != "" && p.AgentID != ""
+func principalFor(profileID, workspaceID string) (workspace.WorkspaceKey, bool) {
+	p := workspace.WorkspaceKey{ProfileID: profileID, WorkspaceID: workspaceID}
+	return p, p.ProfileID != "" && p.WorkspaceID != ""
 }
 
-func (b *Bindings) BindTab(p Principal, instanceID, targetID string) (TabBinding, bool) {
-	if b == nil || p.ProfileID == "" || p.AgentID == "" || instanceID == "" || targetID == "" {
+func (b *Bindings) BindTab(p workspace.WorkspaceKey, instanceID, targetID string) (TabBinding, bool) {
+	if b == nil || p.ProfileID == "" || p.WorkspaceID == "" || instanceID == "" || targetID == "" {
 		return TabBinding{}, false
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	if handle := b.byTarget[targetID]; handle != "" {
 		old := b.byHandle[handle]
-		if old.ProfileID == p.ProfileID && old.AgentID == p.AgentID {
+		if old.ProfileID == p.ProfileID && old.WorkspaceID == p.WorkspaceID {
 			old.InstanceID = instanceID
 			b.byHandle[handle] = old
 			return old, true
 		}
-		delete(b.byHandle, handle)
+		return TabBinding{}, false
 	}
 	handle, ok := newTabHandle()
 	if !ok {
 		return TabBinding{}, false
 	}
 	b.nextGen++
-	binding := TabBinding{Handle: handle, ProfileID: p.ProfileID, AgentID: p.AgentID, InstanceID: instanceID,
+	binding := TabBinding{Handle: handle, ProfileID: p.ProfileID, WorkspaceID: p.WorkspaceID, InstanceID: instanceID,
 		TargetID: targetID, Generation: b.nextGen, State: BindingActive}
 	b.byHandle[handle] = binding
 	b.byTarget[targetID] = handle
 	return binding, true
 }
 
-func (b *Bindings) ResolveOwned(p Principal, handle string) (TabBinding, bool) {
+func (b *Bindings) ResolveOwned(p workspace.WorkspaceKey, handle string) (TabBinding, bool) {
 	if b == nil {
 		return TabBinding{}, false
 	}
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	binding, ok := b.byHandle[strings.TrimSpace(handle)]
-	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.AgentID == p.AgentID
+	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.WorkspaceID == p.WorkspaceID
 }
 
-func (b *Bindings) ResolveTargetOwned(p Principal, targetID string) (TabBinding, bool) {
+func (b *Bindings) ResolveTargetOwned(p workspace.WorkspaceKey, targetID string) (TabBinding, bool) {
 	if b == nil {
 		return TabBinding{}, false
 	}
@@ -88,7 +85,7 @@ func (b *Bindings) ResolveTargetOwned(p Principal, targetID string) (TabBinding,
 	handle := b.byTarget[strings.TrimSpace(targetID)]
 	binding, ok := b.byHandle[handle]
 	b.mu.RUnlock()
-	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.AgentID == p.AgentID
+	return binding, ok && binding.State == BindingActive && binding.ProfileID == p.ProfileID && binding.WorkspaceID == p.WorkspaceID
 }
 
 func (b *Bindings) ReleaseTab(id string) {
@@ -109,14 +106,14 @@ func (b *Bindings) ReleaseTab(id string) {
 	delete(b.byHandle, handle)
 }
 
-func (b *Bindings) OwnedTabs(p Principal) []TabBinding {
-	if b == nil || p.ProfileID == "" || p.AgentID == "" {
+func (b *Bindings) OwnedTabs(p workspace.WorkspaceKey) []TabBinding {
+	if b == nil || p.ProfileID == "" || p.WorkspaceID == "" {
 		return []TabBinding{}
 	}
 	b.mu.RLock()
 	tabs := make([]TabBinding, 0)
 	for _, binding := range b.byHandle {
-		if binding.ProfileID == p.ProfileID && binding.AgentID == p.AgentID && binding.State == BindingActive {
+		if binding.ProfileID == p.ProfileID && binding.WorkspaceID == p.WorkspaceID && binding.State == BindingActive {
 			tabs = append(tabs, binding)
 		}
 	}
@@ -125,14 +122,14 @@ func (b *Bindings) OwnedTabs(p Principal) []TabBinding {
 	return tabs
 }
 
-func (b *Bindings) PrincipalTabIDs(profileID, agentID string) []string {
+func (b *Bindings) PrincipalTabIDs(profileID, workspaceID string) []string {
 	if b == nil {
 		return []string{}
 	}
 	b.mu.RLock()
 	ids := make([]string, 0)
 	for _, binding := range b.byHandle {
-		if binding.ProfileID == profileID && binding.AgentID == agentID && binding.State == BindingActive {
+		if binding.ProfileID == profileID && binding.WorkspaceID == workspaceID && binding.State == BindingActive {
 			ids = append(ids, binding.Handle)
 		}
 	}

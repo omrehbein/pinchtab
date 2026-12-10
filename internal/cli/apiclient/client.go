@@ -185,6 +185,11 @@ func DoGetRaw(client *http.Client, base, token, path string, params url.Values, 
 	return execute(client, token, newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...))
 }
 
+// DoGetQuietE sends one GET without printing or applying the process-exit policy.
+func DoGetQuietE(client *http.Client, base, token, path string, params url.Values, opts ...RequestOption) (int, []byte, error) {
+	return doRequest(client, token, newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...))
+}
+
 func DoPost(client *http.Client, base, token, path string, body map[string]any, opts ...RequestOption) map[string]any {
 	r := newRequest(http.MethodPost, base, path, prepend(WithBody(body), opts)...)
 	return render(r, execute(client, token, r))

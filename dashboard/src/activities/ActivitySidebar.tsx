@@ -1,21 +1,29 @@
 import { useMemo } from "react";
+import WorkspacePanel from "./WorkspacePanel";
+import type { Workspace, WorkspaceIdentity } from "../services/api/workspaces";
+import { activityAgentKey } from "./helpers";
 import { AgentItem, SidebarPanel } from "../components/molecules";
 import type { Agent, Instance, InstanceTab, Profile } from "../types";
-import type { Session } from "../services/api";
+import type {
+  ActivityFilters,
+  ActivityGroup,
+  ActivitySidebarTab,
+} from "./types";
 import {
   ActivityFilterActions,
   ActivityFilterFields,
 } from "./ActivityFilterMenu";
-import type { ActivityFilters } from "./types";
 
-type WorkspaceTab = "agents" | "activities";
-
-interface AgentWorkspaceSidebarProps {
-  sidebarTab: WorkspaceTab;
+interface ActivitySidebarProps {
+  sidebarTab: ActivitySidebarTab;
+  profileWorkspaces: Workspace[];
+  workspaceLoading: boolean;
+  workspaceError: string;
+  onSelectWorkspace: (identity?: WorkspaceIdentity) => void;
   visibleAgents: Agent[];
   activeAgentId: string;
   filters: ActivityFilters;
-  sessions: Session[];
+  sessions: ActivityGroup[];
   sessionsWithHandoff?: Set<string>;
   agentsWithHandoff?: Set<string>;
   showAllAgentsOption?: boolean;
@@ -25,7 +33,7 @@ interface AgentWorkspaceSidebarProps {
   visibleTabs: InstanceTab[];
   agentOptions?: string[];
   loading: boolean;
-  onSidebarTabChange: (tab: WorkspaceTab) => void;
+  onSidebarTabChange: (tab: ActivitySidebarTab) => void;
   onSelectAgent: (agentId: string, autoSessionId?: string) => void;
   onSelectSession: (sessionId: string) => void;
   onClearFilters: () => void;
@@ -35,8 +43,12 @@ interface AgentWorkspaceSidebarProps {
   onInstanceChange: (value: string) => void;
 }
 
-export default function AgentWorkspaceSidebar({
+export default function ActivitySidebar({
   sidebarTab,
+  profileWorkspaces,
+  workspaceLoading,
+  workspaceError,
+  onSelectWorkspace,
   visibleAgents,
   activeAgentId,
   filters,
@@ -58,11 +70,14 @@ export default function AgentWorkspaceSidebar({
   onFilterChange,
   onProfileChange,
   onInstanceChange,
-}: AgentWorkspaceSidebarProps) {
+}: ActivitySidebarProps) {
   const sessionsByAgent = useMemo(() => {
-    const map = new Map<string, Session[]>();
+    const map = new Map<string, ActivityGroup[]>();
     for (const session of sessions) {
-      const agentId = session.agentId || "";
+      const agentId = activityAgentKey(
+        session.profileId,
+        session.agentId || "",
+      );
       if (!agentId) continue;
       const list = map.get(agentId) || [];
       list.push(session);
@@ -87,7 +102,8 @@ export default function AgentWorkspaceSidebar({
       header={
         <div className="flex">
           {[
-            { id: "agents" as const, label: "Runs" },
+            { id: "workspaces" as const, label: "Workspaces" },
+            { id: "agents" as const, label: "Agents" },
             { id: "activities" as const, label: "Events" },
           ].map((tab) => (
             <button
@@ -116,7 +132,24 @@ export default function AgentWorkspaceSidebar({
       }
       headerPadding="none"
     >
-      {sidebarTab === "agents" ? (
+      <div hidden={sidebarTab !== "workspaces"}>
+        <WorkspacePanel
+          profileWorkspaces={profileWorkspaces}
+          selected={
+            filters.profileId && filters.workspaceId
+              ? {
+                  profileId: filters.profileId,
+                  workspaceId: filters.workspaceId,
+                }
+              : undefined
+          }
+          error={workspaceError}
+          loading={workspaceLoading}
+          onSelect={onSelectWorkspace}
+          onRefresh={onRefresh}
+        />
+      </div>
+      {sidebarTab === "workspaces" ? null : sidebarTab === "agents" ? (
         visibleAgents.length === 0 ? (
           <div className="py-8 text-center text-sm text-text-muted">
             <div className="mb-2 text-2xl">🦀</div>

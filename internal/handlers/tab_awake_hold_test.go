@@ -14,7 +14,6 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
-	"github.com/pinchtab/pinchtab/internal/session"
 	"github.com/pinchtab/pinchtab/internal/testbrowser"
 )
 
@@ -99,7 +98,7 @@ func TestAFailedUnfreezeIsARetryable503AndKeepsTheSessionsCurrentTab(t *testing.
 			h.RegisterRoutes(mux, nil)
 			serve := func() *httptest.ResponseRecorder {
 				w := httptest.NewRecorder()
-				mux.ServeHTTP(w, session.WithSession(route.request(), &session.Session{ID: "ses_frozen"}))
+				mux.ServeHTTP(w, agent.WithSession(route.request(), &agent.Session{ID: "ses_frozen"}))
 				return w
 			}
 

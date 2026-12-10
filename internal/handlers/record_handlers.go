@@ -6,14 +6,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
-	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/fileout"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // HandleRecordStart starts a recording session for a tab.
@@ -183,58 +180,25 @@ func (h *Handlers) HandleRecordStatus(w http.ResponseWriter, r *http.Request) {
 		h.writeCapabilityDisabled(w, routes.CapScreencast)
 		return
 	}
-	httpx.JSON(w, 200, h.recorder.status())
-}
-
-// recordingIdentity is the transport-extracted caller identity for a recording
-// request, carried independently of the owner-key policy in authenticatedOwner.
-type recordingIdentity struct {
-	sessionID string
-	agentID   string
-	proxy     bool // derived from trusted-proxy headers rather than an authed session
-}
-
-// recordingOwnerIdentity extracts the caller identity from the request transport:
-// the authenticated session if present, else the trusted-internal-proxy headers.
-// It performs NO owner-key policy — that lives in authenticatedOwner.
-func recordingOwnerIdentity(r *http.Request) (recordingIdentity, bool) {
-	if sess, ok := session.FromRequest(r); ok && sess != nil {
-		return recordingIdentity{
-			sessionID: strings.TrimSpace(sess.ID),
-			agentID:   strings.TrimSpace(sess.ProfileID),
-		}, true
+	// A verified child-hop bearer must not override its workspace owner.
+	if _, scoped := WorkspaceOwner(r); !scoped && authenticatedAdmin(r) {
+		httpx.JSON(w, http.StatusOK, h.recorder.status())
+		return
 	}
-	if IsTrustedInternalProxy(r) {
-		return recordingIdentity{
-			sessionID: strings.TrimSpace(r.Header.Get(activity.HeaderPTSessionID)),
-			agentID:   strings.TrimSpace(r.Header.Get(activity.HeaderAgentID)),
-			proxy:     true,
-		}, true
+	status, err := h.recorder.statusForOwner(authenticatedOwner(r))
+	if err != nil {
+		httpx.ErrorCode(w, http.StatusNotFound, "recording_not_found", "recording not found", false, nil)
+		return
 	}
-	return recordingIdentity{}, false
+	httpx.JSON(w, 200, status)
 }
 
-// authenticatedOwner derives a non-secret, in-memory owner key from the request.
-// Recordings are SESSION-SCOPED: the session ID wins so two browser sessions for
-// the same agent get distinct owners and cannot stop each other's recordings. The
-// agent ID is only a fallback when no session ID is available (e.g. a proxy that
-// forwards an agent header but no session header). Returns "" for anonymous
-// (unauthenticated) requests — anonymous recordings can be stopped by any caller,
-// intentional for the single-user local model.
+// authenticatedOwner adapts the stable profile/workspace pair to recorder ownership.
+// Credential rotation and trusted forwarding do not change this key.
 func authenticatedOwner(r *http.Request) string {
-	id, ok := recordingOwnerIdentity(r)
+	owner, ok := WorkspaceOwner(r)
 	if !ok {
 		return ""
 	}
-	sessionPrefix, agentPrefix := "session:", "agent:"
-	if id.proxy {
-		sessionPrefix, agentPrefix = "proxy-session:", "proxy-agent:"
-	}
-	if id.sessionID != "" {
-		return sessionPrefix + id.sessionID
-	}
-	if id.agentID != "" {
-		return agentPrefix + id.agentID
-	}
-	return ""
+	return workspaceOwnerString(owner)
 }

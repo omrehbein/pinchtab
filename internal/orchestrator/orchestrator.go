@@ -42,13 +42,6 @@ type Orchestrator struct {
 	// shutdown paths) can wait for them instead of leaking goroutines that
 	// race with stubbed package vars.
 	detachedStops sync.WaitGroup
-	sessionCloses sync.WaitGroup
-
-	sessionCloseMu      sync.Mutex
-	sessionCloseCtx     context.Context
-	cancelSessionCloses context.CancelFunc
-	sessionCloseSlotSem chan struct{}
-	sessionClosesEnded  bool
 
 	// monitors tracks the per-instance startup monitors for the same reason.
 	// A monitor writes instance state for up to instanceStartupTimeout after

@@ -2,17 +2,15 @@ import { useEffect, useMemo, useRef } from "react";
 import { useAppStore } from "../stores/useAppStore";
 import type { Instance, InstanceTab } from "../types";
 import AgentStreamPanel from "./AgentStreamPanel";
-import AgentWorkspaceSidebar from "./AgentWorkspaceSidebar";
+import ActivitySidebar from "./ActivitySidebar.tsx";
 import { useActivityData } from "./hooks/useActivityData";
 import { useActivityDerivation } from "./hooks/useActivityDerivation";
 import { useActivityFilters } from "./hooks/useActivityFilters";
-import type { ActivityFilters } from "./types";
-
-type WorkspaceTab = "agents" | "activities";
+import type { ActivityFilters, ActivitySidebarTab } from "./types";
 
 interface Props {
   initialFilters?: Partial<ActivityFilters>;
-  defaultSidebarTab?: WorkspaceTab;
+  defaultSidebarTab?: ActivitySidebarTab;
   hiddenSources?: string[];
   requireAgentIdentity?: boolean;
   requireSelectedAgent?: boolean;
@@ -24,7 +22,7 @@ interface Props {
   clearToInitialFilters?: boolean;
 }
 
-export default function AgentActivityWorkspace({
+export default function ActivityConsole({
   initialFilters,
   defaultSidebarTab = "agents",
   hiddenSources = [],
@@ -59,7 +57,9 @@ export default function AgentActivityWorkspace({
     filters,
     setFilters,
     activityScopedAgentId,
+    setActivityScopedAgentId,
     activityScopedSessionId,
+    setActivityScopedSessionId,
     deferredFilters,
     updateFilter,
     handleProfileChange,
@@ -80,8 +80,9 @@ export default function AgentActivityWorkspace({
     catalogEvents,
     threadEvents,
     tabs,
-    agentSessions,
-    setAgentSessions,
+    profileWorkspaces,
+    workspaceLoading,
+    workspaceError,
     activityLoading,
     agentLoading,
     error,
@@ -106,8 +107,7 @@ export default function AgentActivityWorkspace({
   } = useActivityDerivation({
     catalogEvents,
     threadEvents,
-    agentSessions,
-    setAgentSessions,
+    profileWorkspaces,
     liveEvents,
     agentEventsById,
     agents,
@@ -137,8 +137,26 @@ export default function AgentActivityWorkspace({
 
   return (
     <div className="flex h-full min-h-0 flex-col overflow-hidden lg:flex-row">
-      <AgentWorkspaceSidebar
+      <ActivitySidebar
         sidebarTab={sidebarTab}
+        profileWorkspaces={profileWorkspaces}
+        workspaceLoading={workspaceLoading}
+        workspaceError={workspaceError}
+        onSelectWorkspace={(identity) => {
+          setActivityScopedAgentId("");
+          setActivityScopedSessionId("");
+          setFilters((current) => ({
+            ...current,
+            profileId: identity?.profileId ?? "",
+            workspaceId: identity?.workspaceId ?? "",
+            credentialId: "",
+            profileName: "",
+            instanceId: "",
+            tabId: "",
+            agentId: "",
+            sessionId: "",
+          }));
+        }}
         visibleAgents={visibleAgents}
         activeAgentId={filters.agentId}
         filters={filters}

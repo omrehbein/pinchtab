@@ -1,11 +1,11 @@
-import { IconRobot, IconBolt } from "../atoms/Icon";
+import { IconBolt, IconRobot } from "../atoms/Icon";
 import type { Agent } from "../../types";
-import type { Session } from "../../services/api";
+import type { ActivityGroup } from "../../activities/types";
 
 interface Props {
   agent: Agent;
   selected: boolean;
-  sessions: Session[];
+  sessions: ActivityGroup[];
   activeSessionId?: string;
   hasHandoff?: boolean;
   sessionsWithHandoff?: Set<string>;
@@ -39,11 +39,11 @@ function formatSessionTime(ts: string): string {
   });
 }
 
-function sessionDisplayName(session: Session): string {
+function sessionDisplayName(session: ActivityGroup): string {
   if (session.label) return session.label;
   const start = formatSessionTime(session.createdAt);
   const end = formatSessionTime(session.lastSeenAt || session.createdAt);
-  return start === end ? `Session ${start}` : `Session ${start}–${end}`;
+  return start === end ? `Activity ${start}` : `Activity ${start}–${end}`;
 }
 
 export default function AgentItem({

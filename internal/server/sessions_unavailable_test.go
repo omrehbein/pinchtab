@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/pinchtab/pinchtab/internal/config"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // Both guidance fields are decoded because the two modes carry it in different ones: only
@@ -36,7 +35,7 @@ func decodeSessionRefusal(t *testing.T, w *httptest.ResponseRecorder) (code, mes
 // bound so the tables below keep their func(*http.ServeMux) shape. Which setting is
 // off is the subject of the front-door guidance test, not of these.
 func registerDisabledByEnabled(mux *http.ServeMux) {
-	RegisterSessionsDisabled(mux, []string{session.SettingEnabled})
+	RegisterSessionsDisabled(mux, []string{agent.SettingEnabled})
 }
 
 func requestFor(pattern string) *http.Request {
@@ -65,7 +64,7 @@ func TestBothUnavailableModesAnswerEveryRouteInTheFamilyWithACode(t *testing.T) 
 			mux := http.NewServeMux()
 			mode.register(mux)
 
-			patterns := session.RoutePatterns()
+			patterns := agent.RoutePatterns()
 			if len(patterns) == 0 {
 				t.Fatal("the shared route list is empty, so this test would pass over nothing")
 			}

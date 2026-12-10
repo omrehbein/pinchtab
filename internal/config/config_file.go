@@ -167,6 +167,7 @@ func DefaultFileConfig() FileConfig {
 				},
 			},
 		},
+		Workspaces: WorkspaceFileConfig{Enabled: ptr(DefaultAgentSessionsEnabled), Mode: "preferred"},
 		Sessions: SessionsFileConfig{
 			Dashboard: DashboardSessionFileConfig{
 				Persist:                       &dashboardSessionPersist,

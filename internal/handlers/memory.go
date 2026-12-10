@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/heapsnap"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -151,6 +153,12 @@ func (h *Handlers) HandleMemorySnapshot(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if owner, scoped := WorkspaceOwner(r); scoped {
+		if err := writeSnapshotOwner(path, owner); err != nil {
+			httpx.Error(w, 500, fmt.Errorf("save heap snapshot owner: %w", err))
+			return
+		}
+	}
 	kept = true
 	httpx.JSON(w, 200, memorySnapshotResponse{
 		ID:         heapsnap.IDFromPath(path),
@@ -195,7 +203,7 @@ func (h *Handlers) HandleMemorySnapshotSummary(w http.ResponseWriter, r *http.Re
 	}
 
 	id := strings.TrimSpace(r.PathValue("snapshotId"))
-	path, ok := h.snapshotPathOrRespond(w, id)
+	path, ok := h.snapshotPathOrRespond(w, r, id)
 	if !ok {
 		return
 	}
@@ -228,11 +236,11 @@ func (h *Handlers) HandleMemoryCompare(w http.ResponseWriter, r *http.Request) {
 		httpx.ErrorCode(w, 400, "bad_snapshot_id", "base and head are both required: pass the ids two POST /memory/snapshot calls returned", false, nil)
 		return
 	}
-	basePath, ok := h.snapshotPathOrRespond(w, baseID)
+	basePath, ok := h.snapshotPathOrRespond(w, r, baseID)
 	if !ok {
 		return
 	}
-	headPath, ok := h.snapshotPathOrRespond(w, headID)
+	headPath, ok := h.snapshotPathOrRespond(w, r, headID)
 	if !ok {
 		return
 	}
@@ -267,13 +275,42 @@ func (h *Handlers) HandleMemoryCompare(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, 200, memoryCompareResponse{Top: top, Retained: retained, Comparison: cmp})
 }
 
-func (h *Handlers) snapshotPathOrRespond(w http.ResponseWriter, id string) (string, bool) {
+func (h *Handlers) snapshotPathOrRespond(w http.ResponseWriter, r *http.Request, id string) (string, bool) {
 	path, err := heapsnap.PathForID(h.memorySnapshotDir(), id)
 	if err != nil {
 		httpx.ErrorCode(w, 400, "bad_snapshot_id", err.Error(), false, nil)
 		return "", false
 	}
+	if owner, scoped := WorkspaceOwner(r); scoped {
+		data, err := os.ReadFile(path + ".owner.json")
+		var stored workspace.WorkspaceKey
+		if err != nil || json.Unmarshal(data, &stored) != nil || stored != owner {
+			httpx.ErrorCode(w, http.StatusNotFound, memorySnapshotNotFoundCode, "heap snapshot not found", false, nil)
+			return "", false
+		}
+	}
 	return path, true
+}
+
+// writeSnapshotOwner persists only the missing owner association. A missing or invalid
+// sidecar never grants a workspace access to an existing heap artifact.
+func writeSnapshotOwner(path string, owner workspace.WorkspaceKey) error {
+	data, err := json.Marshal(owner)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path+".owner.json", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		_ = os.Remove(path + ".owner.json")
+	}
+	return err
 }
 
 func memoryTopOrRespond(w http.ResponseWriter, r *http.Request) (int, bool) {

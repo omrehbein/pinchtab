@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"time"
 
-	"github.com/pinchtab/pinchtab/internal/session"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const defaultPort = "9867"
@@ -145,21 +145,19 @@ type RuntimeConfig struct {
 
 	Observability ObservabilityConfig
 
-	Sessions SessionsRuntimeConfig
+	Sessions   SessionsRuntimeConfig
+	Workspaces WorkspaceRuntimeConfig
 
 	AutoSolver AutoSolverConfig
 }
 
 type SessionsRuntimeConfig struct {
 	Dashboard DashboardSessionRuntimeConfig `json:"dashboard,omitempty"`
-	Agent     AgentSessionRuntimeConfig     `json:"agent,omitempty"`
 }
 
-type AgentSessionRuntimeConfig struct {
-	Enabled     bool          `json:"enabled,omitempty"`
-	Mode        string        `json:"mode,omitempty"`
-	IdleTimeout time.Duration `json:"idleTimeout,omitempty"`
-	MaxLifetime time.Duration `json:"maxLifetime,omitempty"`
+type WorkspaceRuntimeConfig struct {
+	Enabled bool   `json:"enabled"`
+	Mode    string `json:"mode"`
 }
 
 type DashboardSessionRuntimeConfig struct {
@@ -277,6 +275,7 @@ type FileConfig struct {
 	Scheduler        SchedulerFileConfig     `json:"scheduler,omitempty"`
 	Observability    ObservabilityFileConfig `json:"observability,omitempty"`
 	Sessions         SessionsFileConfig      `json:"sessions,omitempty"`
+	Workspaces       WorkspaceFileConfig     `json:"workspaces,omitempty"`
 	AutoSolver       AutoSolverFileConfig    `json:"autoSolver,omitempty"`
 	Browsers         BrowsersConfig          `json:"browsers,omitempty"`
 }
@@ -299,34 +298,31 @@ type ServerConfig struct {
 
 type SessionsFileConfig struct {
 	Dashboard DashboardSessionFileConfig `json:"dashboard,omitempty"`
-	Agent     AgentSessionFileConfig     `json:"agent,omitempty"`
 }
 
-// DefaultAgentSessionsEnabled is the effective value of sessions.agent.enabled
+// DefaultAgentSessionsEnabled is the effective value of agents.enabled
 // when the file leaves the key out.
 const DefaultAgentSessionsEnabled = true
 
-// AgentEnabled is the file-config twin of session.Store.Enabled: whether this
+// WorkspaceEnabled is the file-config twin of agent.Store.Enabled: whether this
 // config leaves agent sessions serving. It resolves an absent enabled key against
 // the default, so a comparison of two file configs never reads absence as
 // disabled, and it honours mode — mode "off" disables the family exactly as
 // enabled false does, so a restart-reason comparison built on this cannot miss
 // the transition through the other field.
-func (s SessionsFileConfig) AgentEnabled() bool {
-	if !session.ModeServes(s.Agent.Mode) {
+func (s WorkspaceFileConfig) WorkspaceEnabled() bool {
+	if !workspace.ModeServes(s.Mode) {
 		return false
 	}
-	if s.Agent.Enabled == nil {
+	if s.Enabled == nil {
 		return DefaultAgentSessionsEnabled
 	}
-	return *s.Agent.Enabled
+	return *s.Enabled
 }
 
-type AgentSessionFileConfig struct {
-	Enabled        *bool  `json:"enabled,omitempty"`
-	Mode           string `json:"mode,omitempty"`
-	IdleTimeoutSec *int   `json:"idleTimeoutSec,omitempty"`
-	MaxLifetimeSec *int   `json:"maxLifetimeSec,omitempty"`
+type WorkspaceFileConfig struct {
+	Enabled *bool  `json:"enabled,omitempty"`
+	Mode    string `json:"mode,omitempty"`
 }
 
 type DashboardSessionFileConfig struct {

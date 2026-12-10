@@ -38,8 +38,7 @@ func cookieAuthAllowed(r *http.Request) bool {
 			path == "/api/agents",
 			path == "/api/events",
 			path == "/api/config",
-			path == "/sessions",
-			strings.HasPrefix(path, "/sessions/"),
+			agentManagementPath(path),
 			path == "/profiles",
 			path == "/instances",
 			path == "/instances/tabs",
@@ -57,6 +56,8 @@ func cookieAuthAllowed(r *http.Request) bool {
 		}
 	case http.MethodPost:
 		switch {
+		case agentManagementPath(path):
+			return true
 		case path == "/api/auth/elevate":
 			return true
 		case strings.HasPrefix(path, "/api/agents/") && strings.HasSuffix(path, "/events"):

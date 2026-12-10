@@ -10,33 +10,34 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/autosolver/catalog"
 	"github.com/pinchtab/pinchtab/internal/browsers"
 	"github.com/pinchtab/pinchtab/internal/config/geo"
 	"github.com/pinchtab/pinchtab/internal/safelog"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
-// validateAgentSessionMode gates sessions.agent.mode. "required" is refused
+// validateWorkspaceMode gates workspaces.mode. "required" is refused
 // rather than accepted-and-ignored: it names a real posture — the session
 // credential as the only accepted agent credential — that this server does not
 // enforce, and an operator who sets it believes they have session-only auth while
 // the bearer token and the dashboard cookie still authenticate. Refusing is
 // operator-visible and small-radius (the default is preferred, so only an explicit
 // setter is hit) and it replaces a silent security misapprehension with a loud one.
-func validateAgentSessionMode(mode string) []error {
-	switch session.NormalizeMode(mode) {
-	case "", session.ModeOff, session.ModePreferred:
+func validateWorkspaceMode(mode string) []error {
+	switch workspace.NormalizeMode(mode) {
+	case "", workspace.ModeOff, workspace.ModePreferred:
 		return nil
-	case session.ModeRequired:
+	case workspace.ModeRequired:
 		return []error{ValidationError{
-			Field:       "sessions.agent.mode",
-			Message:     fmt.Sprintf("%q is not implemented: the server bearer token and the dashboard cookie still authenticate, so this value cannot deliver the session-only auth it names (must be off or preferred)", session.ModeRequired),
+			Field:       "workspaces.mode",
+			Message:     fmt.Sprintf("%q is not implemented: the server bearer token and the dashboard cookie still authenticate, so this value cannot deliver the session-only auth it names (must be off or preferred)", workspace.ModeRequired),
 			FatalAtLoad: true,
 		}}
 	default:
 		return []error{ValidationError{
-			Field:       "sessions.agent.mode",
+			Field:       "workspaces.mode",
 			Message:     fmt.Sprintf("invalid value %q (must be off or preferred)", mode),
 			FatalAtLoad: true,
 		}}
@@ -51,7 +52,7 @@ type ValidationError struct {
 	// Membership is an explicit opt-in with a reason per field, so the class stays
 	// readable in the type rather than being re-decided from a message:
 	//
-	//   sessions.agent.mode — an auth posture. A value the server cannot interpret
+	//   workspaces.mode — an auth posture. A value the server cannot interpret
 	//     would otherwise be read as the default and leave agent sessions serving,
 	//     which is the misapprehension refusing it exists to end. Choosing a posture
 	//     on the operator's behalf is what a load must not do.
@@ -363,7 +364,7 @@ func ValidateFileConfig(fc *FileConfig) []error {
 			Message: fmt.Sprintf("must be > 0 (got %d)", *fc.Observability.Activity.RetentionDays),
 		})
 	}
-	errs = append(errs, validateAgentSessionMode(fc.Sessions.Agent.Mode)...)
+	errs = append(errs, validateWorkspaceMode(fc.Workspaces.Mode)...)
 	if fc.Sessions.Dashboard.IdleTimeoutSec != nil && *fc.Sessions.Dashboard.IdleTimeoutSec <= 0 {
 		errs = append(errs, ValidationError{
 			Field:   "sessions.dashboard.idleTimeoutSec",

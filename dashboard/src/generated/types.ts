@@ -170,6 +170,8 @@ export interface ActivityLogEvent {
   source: string;
   requestId?: string;
   sessionId?: string;
+  workspaceId?: string;
+  credentialId?: string;
   agentId?: string;
   method: string;
   path: string;

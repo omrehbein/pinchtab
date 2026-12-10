@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/pinchtab/pinchtab/internal/session"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -31,8 +31,8 @@ func Unauthorized(w http.ResponseWriter, code, presented string) {
 // one wants the it-belongs-to-another-host cue. No remedy anywhere: a
 // credential's value is a secret the product cannot spell into a runnable line.
 func UnauthorizedHint(code, presented string) string {
-	if strings.HasPrefix(strings.TrimSpace(presented), session.IDPrefix) {
-		return "that looks like an agent session token; send it as 'Authorization: Session <token>', not Bearer"
+	if strings.HasPrefix(strings.TrimSpace(presented), workspace.IDPrefix) {
+		return "that looks like an agent credential; send it as 'Authorization: Agent <token>', not Bearer"
 	}
 	if code == CodeMissingToken {
 		return "no credential was sent; set PINCHTAB_TOKEN — it pairs with a remote destination on one line: PINCHTAB_TOKEN=<token> pinchtab --server <url> ..."

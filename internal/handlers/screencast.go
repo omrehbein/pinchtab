@@ -21,7 +21,7 @@ func (h *Handlers) HandleScreencast(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tabID := r.URL.Query().Get("tabId")
-	if tabID == "" {
+	if tabID == "" && currentTabScopeFromRequest(r).IsGlobal() {
 		targets, err := h.Bridge.ListTargets()
 		if err == nil && len(targets) > 0 {
 			tabID = targets[0].TargetID
@@ -159,6 +159,10 @@ func (h *Handlers) HandleScreencast(w http.ResponseWriter, r *http.Request) {
 
 // HandleScreencastAll returns info for building a multi-tab screencast view.
 func (h *Handlers) HandleScreencastAll(w http.ResponseWriter, r *http.Request) {
+	if _, owned := WorkspaceOwner(r); owned {
+		httpx.Error(w, http.StatusNotFound, fmt.Errorf("resource not found"))
+		return
+	}
 	if !h.Config.AllowScreencast {
 		h.writeCapabilityDisabled(w, routes.CapScreencast)
 		return

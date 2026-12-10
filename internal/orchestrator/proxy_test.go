@@ -17,7 +17,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/handlers"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 func TestFindRunningInstanceByTabID_SeesTransientTabs(t *testing.T) {
@@ -80,7 +79,7 @@ func TestProxyResponseTracksOnlySuccessfullyCreatedSessionTabs(t *testing.T) {
 	created := func(sessionID, instanceID, tabID string) {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, "/tab", nil)
-		req = session.WithSession(req, &session.Session{ID: sessionID, AgentID: sessionID, ProfileID: "profile_1"})
+		req = agent.WithSession(req, &agent.Session{ID: sessionID, AgentID: sessionID, ProfileID: "profile_1"})
 		resp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
 		resp.Header.Set(activity.HeaderPTTabID, tabID)
 		resp.Header.Set(activity.HeaderPTTabCreated, "true")
@@ -93,7 +92,7 @@ func TestProxyResponseTracksOnlySuccessfullyCreatedSessionTabs(t *testing.T) {
 
 	// Merely using another tab must not silently claim it for this session.
 	used := httptest.NewRequest(http.MethodGet, "/tabs/tab_foreign/title", nil)
-	used = session.WithSession(used, &session.Session{ID: "ses_1"})
+	used = agent.WithSession(used, &agent.Session{ID: "ses_1"})
 	usedResp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
 	usedResp.Header.Set(activity.HeaderPTTabID, "tab_foreign")
 	o.handleProxyResponseHeaders(used, usedResp, "inst_b")
@@ -107,7 +106,7 @@ func TestProxyResponseTracksOnlySuccessfullyCreatedSessionTabs(t *testing.T) {
 
 	closed := httptest.NewRequest(http.MethodPost, "/tabs/tab_1/close", nil)
 	closed.SetPathValue("id", "tab_1")
-	closed = session.WithSession(closed, &session.Session{ID: "ses_2"})
+	closed = agent.WithSession(closed, &agent.Session{ID: "ses_2"})
 	closedResp := &http.Response{StatusCode: http.StatusOK, Header: http.Header{}}
 	closedResp.Header.Set(activity.HeaderPTTabID, "tab_1")
 	o.handleProxyResponseHeaders(closed, closedResp, "inst_a")

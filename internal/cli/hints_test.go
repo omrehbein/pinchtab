@@ -11,7 +11,7 @@ import (
 // properties that make that so, not on the sentence, because the sentence will be
 // reworded again and a full-string compare would only pin today's phrasing.
 func TestNoSessionHintHoldsWhetherOrNotSessionsAreEnabled(t *testing.T) {
-	hint := NoSessionHint
+	hint := NoWorkspaceHint
 
 	// The enabled server is the state the previous wording got wrong: it asserted the
 	// prerequisite as an unmet requirement, so a correctly configured user was told to
@@ -29,7 +29,7 @@ func TestNoSessionHintHoldsWhetherOrNotSessionsAreEnabled(t *testing.T) {
 	// The disabled server keeps the no-dead-end property: the prerequisite is still
 	// named, so a reader following the hint top to bottom does not land in the command's
 	// own "agent sessions are not enabled on this server" with nowhere to go.
-	for _, needed := range []string{"sessions.agent.enabled = true", "restart", SessionCreateCommand} {
+	for _, needed := range []string{"sessions.agent.enabled = true", "restart", WorkspaceCreateCommand} {
 		if !strings.Contains(hint, needed) {
 			t.Errorf("hint no longer carries %q; a reader on default config dead-ends without it: %q", needed, hint)
 		}
@@ -65,31 +65,31 @@ func TestNoSessionHintHoldsWhetherOrNotSessionsAreEnabled(t *testing.T) {
 // assigned value silently. The separator check is kept as its own assertion
 // because it names the sharpest failure.
 func TestNoSessionHintEndsWithTheCommandSoItCanBeLifted(t *testing.T) {
-	command := strings.Index(NoSessionHint, SessionCreateCommand)
+	command := strings.Index(NoWorkspaceHint, WorkspaceCreateCommand)
 	if command < 0 {
-		t.Fatalf("hint no longer carries the create command: %q", NoSessionHint)
+		t.Fatalf("hint no longer carries the create command: %q", NoWorkspaceHint)
 	}
-	trailing := NoSessionHint[command+len(SessionCreateCommand):]
+	trailing := NoWorkspaceHint[command+len(WorkspaceCreateCommand):]
 
 	for _, separator := range []string{";", "&&", "||", "|", "&"} {
 		if strings.HasPrefix(trailing, separator) {
 			t.Errorf("the create command is followed by %q, so lifting the line to end-of-line runs the prose after it as a command: %q",
-				separator, NoSessionHint)
+				separator, NoWorkspaceHint)
 		}
 	}
 	if trailing != "" {
 		t.Errorf("the create command is not last (followed by %q); it carries $(...) and an assignment, so anything after it lands inside what gets run: %q",
-			trailing, NoSessionHint)
+			trailing, NoWorkspaceHint)
 	}
 }
 
 // One constant, rendered by both call sites. The temptation once a hint has two halves is
 // to specialise it per caller, which is how the two states drift apart again.
 func TestNoSessionHintIsOneLineSoBothCallSitesRenderItWhole(t *testing.T) {
-	if strings.Contains(NoSessionHint, "\n") {
-		t.Errorf("hint spans lines; output.Hint prefixes a single HINT: line, so a newline breaks both call sites' formatting: %q", NoSessionHint)
+	if strings.Contains(NoWorkspaceHint, "\n") {
+		t.Errorf("hint spans lines; output.Hint prefixes a single HINT: line, so a newline breaks both call sites' formatting: %q", NoWorkspaceHint)
 	}
-	if strings.TrimSpace(NoSessionHint) != NoSessionHint {
-		t.Errorf("hint has surrounding whitespace, which shows up after HINT:: %q", NoSessionHint)
+	if strings.TrimSpace(NoWorkspaceHint) != NoWorkspaceHint {
+		t.Errorf("hint has surrounding whitespace, which shows up after HINT:: %q", NoWorkspaceHint)
 	}
 }

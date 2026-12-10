@@ -187,7 +187,7 @@ func TestSessionCLI_Info_SendsSessionAuthHeader(t *testing.T) {
 // swallow it: withholding it is what forced a list-and-correlate detour.
 func TestSessionCreatePrintsTheTokenOnStdoutAndTheIDOnStderr(t *testing.T) {
 	stdout, stderr := captureStdoutStderr(t, func() {
-		printSessionCreated(sessionCreateResult{ID: "ses_0123456789abcdef", Token: "ses_thetoken", Status: "active"})
+		printCredentialIssued(CredentialIssueResult{ID: "ses_0123456789abcdef", Token: "ses_thetoken", Status: "active"})
 	})
 
 	if stdout != "ses_thetoken\n" {
@@ -204,7 +204,7 @@ func TestSessionCreatePrintsTheTokenOnStdoutAndTheIDOnStderr(t *testing.T) {
 // A response without an id gets no hint rather than a hint naming nothing.
 func TestSessionCreateSaysNothingExtraWithoutAnID(t *testing.T) {
 	stdout, stderr := captureStdoutStderr(t, func() {
-		printSessionCreated(sessionCreateResult{Token: "ses_thetoken", Status: "active"})
+		printCredentialIssued(CredentialIssueResult{Token: "ses_thetoken", Status: "active"})
 	})
 
 	if stdout != "ses_thetoken\n" {

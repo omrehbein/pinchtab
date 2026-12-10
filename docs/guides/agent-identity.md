@@ -17,9 +17,9 @@ pinchtab nav https://example.com
 
 **Limitation:** All requests appear under the same activity source.
 
-## Agent ID
+## Legacy Agent ID Attribution
 
-Adding an agent ID tags every request with a name. This shows up in the activity feed and the dashboard's Agents page. The server still authenticates via the bearer token, but now each request carries an identity.
+The existing `--agent-id`, `PINCHTAB_AGENT_ID` and `X-Agent-Id` inputs retain legacy activity attribution. They are not Workspace credentials and do not replace an authenticated `(profileId, workspaceId)` pair. The executor Agent remains a separate host concept.
 
 ```bash
 pinchtab --agent-id bosch nav https://example.com
@@ -40,109 +40,36 @@ PinchTab keeps the current browser tab for multi-step flows, so `tabId` may be o
 
 **Limitation:** No revocation, no idle tracking, no labels. The agent ID is self-declared — any caller can claim any identity.
 
-## Browser Workspace Sessions
+## Registered Workspaces and Credentials
 
-> **⚠️ Security notice:** Agent sessions are designed for **trusted, controlled environments** — local machines, private networks, CI, and setups where all agents are under your control. Do not expose the session management API (`/sessions`) to the public internet. Any authenticated caller (bearer token or dashboard cookie) can create, list, and inspect sessions for any agent. Session-authenticated callers are blocked from dashboard/admin endpoint families, but sessions are still not a multi-tenant isolation boundary.
+A Workspace is identified by the immutable pair `(profileId, workspaceId)` within a browser profile. Credentials authenticate access; they are not ownership identities or browser sessions. A real executor Agent, its host chat session, the browser profile and the Workspace remain distinct. Use this API only on trusted, controlled servers. Workspace credentials cannot manage profiles, instances, credentials, dashboard settings, or configuration, and are not a multi-tenant isolation boundary.
 
-A browser workspace session is a revocable, server-managed credential with activity attribution. Sessions provide:
+### Enable Workspaces
 
-- **Labels** — human-readable names like "research task" or "daily scrape"
-- **Activity grouping** — all requests within a session are grouped in the dashboard
-- **Idle timeout** — sessions expire after 30 minutes of inactivity (configurable)
-- **Max lifetime** — hard expiry after 24 hours (configurable)
-- **Revocation** — kill a session without rotating the server token
+Set `workspaces.enabled: true` and `workspaces.mode: "preferred"` in your configuration. Mode `off` disables Workspace authentication; `required` is not implemented and is refused at configuration load. Dashboard login sessions remain under `sessions.dashboard`. Workspaces have no automatic expiry, exclusive reservation or release/delete API. Credentials have no idle expiry, maximum lifetime or capability grants.
 
-### Enable Sessions
+### Register an Identity
 
-Add to your `config.json`:
+Send `POST /profiles/{profileId}/workspaces` with server bearer authentication and JSON `{"workspaceId":"bosch","label":"research task","browser":"chrome"}`. Encode each profile and Workspace path component. Registration returns `profileId, workspaceId, label, browser, createdAt, status`, never a token. Re-registering the same pair returns the existing identity.
 
-```json
-{
-  "sessions": {
-    "agent": {
-      "enabled": true,
-      "mode": "preferred"
-    }
-  }
-}
-```
+- `GET /profiles/{profileId}/workspaces` lists unique registered identities.
+- `GET /profiles/{profileId}/workspaces/{workspaceId}` returns one identity.
 
-Modes:
+### Issue and Use a Credential
 
-| Mode | Behavior |
-|------|----------|
-| `off` | Agent sessions disabled |
-| `preferred` | Both bearer and session auth accepted (default when enabled) |
-| `required` | Not implemented; refused at config load (see [Configuration](#configuration)) |
+Send `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials` with server bearer authentication. The response contains `credentialId, workspaceId, profileId, token, createdAt, status`. Store the token securely: it is returned once, and the server persists only its hash. Never expose it through activity telemetry or logs.
 
-### Create a Session
+Use `Authorization: Workspace <token>` for HTTP automation requests, or set `BROWSER_WORKSPACE_TOKEN` for the CLI. `GET /workspace/me` returns the authenticated Workspace and credential ID without its token. The identity takes precedence over self-declared `X-Agent-Id` attribution.
 
-```bash
-curl -X POST http://localhost:9867/sessions \
-  -H "Authorization: Bearer $PINCHTAB_TOKEN" \
-  -H "Content-Type: application/json" \
-  -d '{"agentId": "bosch", "profileId": "<immutable-profile-id>", "label": "research task"}'
-```
+Current-tab ownership belongs to `[profileId, workspaceId]`. Multiple credentials for the same pair share browser tabs and the current tab. A different Workspace in the same profile has distinct ownership. Revoking a credential does not create a Workspace, transfer ownership or close its tabs.
 
-Response:
+### Revoke a Credential
 
-```json
-{
-  "id": "ses_e6ac8132fe7e7016",
-  "agentId": "bosch",
-  "profileId": "<immutable-profile-id>",
-  "label": "research task",
-  "sessionToken": "ses_1138f72e77f23c49...",
-  "status": "active"
-}
-```
+Send `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials/{credentialId}/revoke` with server bearer authentication. Revocation affects that credential, not the Workspace or other credentials.
 
-The `sessionToken` is returned exactly once. Store it — PinchTab only persists the hash.
+### Compatibility
 
-### Use a Session
-
-```bash
-export PINCHTAB_SESSION=ses_1138f72e77f23c49...
-pinchtab nav https://example.com
-pinchtab snap -i -c
-pinchtab click e5
-```
-
-Or pass the header directly:
-
-```bash
-curl -X POST http://localhost:9867/navigate \
-  -H "Authorization: Session ses_1138f72e77f23c49..." \
-  -H "Content-Type: application/json" \
-  -d '{"url": "https://example.com"}'
-```
-
-No need to set `--agent-id` — the session carries the agent identity.
-
-Current-tab state is session-scoped. Two sessions for the same `agentId` keep separate current tabs, and session scope takes priority over any `X-Agent-Id` header.
-
-### Manage Sessions
-
-```bash
-# List all sessions
-curl http://localhost:9867/sessions \
-  -H "Authorization: Bearer $PINCHTAB_TOKEN"
-
-# Revoke
-curl -X POST http://localhost:9867/sessions/ses_e6ac8132fe7e7016/revoke \
-  -H "Authorization: Bearer $PINCHTAB_TOKEN"
-```
-
-### Configuration
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `sessions.agent.enabled` | `true` | Enable agent sessions |
-| `sessions.agent.mode` | `preferred` | Auth mode. `preferred` serves agent sessions alongside the server token; `off` disables them exactly as `enabled: false` does. `required` is **not implemented** and is refused at config load — the bearer token and the dashboard cookie still authenticate, so the value cannot deliver the session-only auth it names |
-| `sessions.agent.idleTimeoutSec` | `1800` (30m) | Session expires after this many seconds of inactivity |
-| `sessions.agent.maxLifetimeSec` | `86400` (24h) | Hard session expiry |
-
-If a session record carries explicit grants, those grants narrow which endpoint groups the session may call. Grants are set when the session is created — `pinchtab session create --agent-id <agent-id> --profile-id <profile-id> --grant browse`, or the `grants` field on `POST /sessions` — and are reported by `session list` and `session info`. If a session has no explicit grants, it can use the normal non-admin automation API by default, while dashboard/admin routes remain blocked. That default is meant for trusted automation only. A grant never widens: server-level capability gates still apply on top of it.
+The `/profiles/{profileId}/agents` route family, `agentId` wire field, `/agent/me`, `Authorization: Agent <token>`, `Authorization: Session <token>`, `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain compatibility adapters. New integrations use Workspace routes, `workspaceId`, Workspace authentication and `BROWSER_WORKSPACE_TOKEN`. Conflicting nonempty token environment aliases are rejected before transmission. The `agent` CLI command and `workspace create --agent-id` remain aliases; conflicting `--workspace-id` and `--agent-id` values are rejected. Legacy `agents` and `sessions.agent` configuration is migration/rollback input, not another ownership model. Saved TTL fields do not enable active expiry. Browser sessions, dashboard login sessions and activity grouping retain their session terminology; `/api/agents` remains a legacy activity-attribution surface.
 
 ## Choosing the Right Level
 
@@ -150,5 +77,5 @@ If a session record carries explicit grants, those grants narrow which endpoint 
 |----------|----------------|
 | Local automation | Server token is enough |
 | Named automation runs | Add `--agent-id` or `PINCHTAB_AGENT_ID` |
-| Revocable automation credentials | Use a browser workspace session |
+| Revocable automation credentials | Register a profile Workspace and issue a credential |
 | Untrusted automation | Deploy a separate PinchTab service boundary |

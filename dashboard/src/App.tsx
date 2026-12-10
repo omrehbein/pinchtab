@@ -15,8 +15,8 @@ import {
   AUTH_REQUIRED_EVENT,
   AUTH_STATE_CHANGED_EVENT,
   INSECURE_DASHBOARD_TRANSPORT_WARNING,
-  SERVER_UNREACHABLE_EVENT,
   isInsecureDashboardTransport,
+  SERVER_UNREACHABLE_EVENT,
 } from "./services/auth";
 import { acquireDashboardRealtime } from "./services/dashboardRealtime";
 import { useAppStore } from "./stores/useAppStore";
@@ -25,6 +25,17 @@ type AuthMode = "probing" | "required" | "open" | "unreachable";
 const AUTH_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000] as const;
 
 function AppContent() {
+  const delivery = useAppStore((state) => state.credentialDelivery);
+  const dismissDelivery = useAppStore(
+    (state) => state.dismissCredentialDelivery,
+  );
+  const authorizeDelivery = useAppStore(
+    (state) => state.authorizeCredentialDelivery,
+  );
+  const endDeliveryLifetime = useAppStore(
+    (state) => state.endCredentialDeliveryLifetime,
+  );
+  useEffect(() => () => endDeliveryLifetime(), [endDeliveryLifetime]);
   const setInstances = useAppStore((state) => state.setInstances);
   const setProfiles = useAppStore((state) => state.setProfiles);
   const setAgents = useAppStore((state) => state.setAgents);
@@ -55,12 +66,18 @@ function AppContent() {
     }
 
     let cancelled = false;
+    const deliveryEpoch = useAppStore.getState().credentialDeliveryEpoch;
     api
       .probeBackendAuth()
       .then((result) => {
-        if (cancelled) {
+        if (
+          cancelled ||
+          useAppStore.getState().credentialDeliveryEpoch !== deliveryEpoch
+        ) {
           return;
         }
+        if (result.mode === "required") endDeliveryLifetime();
+        else authorizeDelivery();
         setAuthProtected(result.mode !== "open");
         setAuthMode(result.mode === "required" ? "required" : "open");
         setAuthRetryCount(0);
@@ -69,7 +86,10 @@ function AppContent() {
         }
       })
       .catch((error) => {
-        if (cancelled) {
+        if (
+          cancelled ||
+          useAppStore.getState().credentialDeliveryEpoch !== deliveryEpoch
+        ) {
           return;
         }
         console.error("Failed to probe backend auth", error);
@@ -79,7 +99,7 @@ function AppContent() {
     return () => {
       cancelled = true;
     };
-  }, [authMode, setServerInfo]);
+  }, [authMode, setServerInfo, authorizeDelivery, endDeliveryLifetime]);
 
   useEffect(() => {
     if (
@@ -101,6 +121,7 @@ function AppContent() {
 
   useEffect(() => {
     const handleAuthRequired = () => {
+      endDeliveryLifetime();
       setAuthProtected(true);
       setAuthMode("required");
       setAuthRetryCount(0);
@@ -110,6 +131,7 @@ function AppContent() {
       });
     };
     const handleAuthStateChanged = () => {
+      endDeliveryLifetime();
       setAuthMode("probing");
       setAuthRetryCount(0);
     };
@@ -131,7 +153,7 @@ function AppContent() {
         handleServerUnreachable,
       );
     };
-  }, [location.pathname, navigate]);
+  }, [location.pathname, navigate, endDeliveryLifetime]);
 
   useEffect(() => {
     if (loginRequired && location.pathname !== "/login") {
@@ -253,6 +275,42 @@ function AppContent() {
         </div>
       )}
       <HandoffNotifications />
+      {delivery && (
+        <section
+          aria-label="Workspace credential delivery"
+          className="space-y-2 border-b border-border-subtle p-3 text-xs"
+        >
+          <p className="break-all">Profile: {delivery.identity.profileId}</p>
+          <p className="break-all">
+            Workspace: {delivery.identity.workspaceId}
+          </p>
+          {delivery.pending && <p role="status">Issuing credential…</p>}
+          {delivery.error && <p role="alert">{delivery.error}</p>}
+          {delivery.issued && (
+            <>
+              <p>
+                Copy this token now. It is only returned once. Reloading or
+                closing this page loses it.
+              </p>
+              <p className="break-all">
+                Credential: {delivery.issued.credentialId}
+              </p>
+              <input
+                aria-label="New credential token"
+                readOnly
+                value={delivery.issued.token}
+                className="w-full font-mono"
+                onFocus={(event) => event.currentTarget.select()}
+              />
+            </>
+          )}
+          {!delivery.pending && (
+            <button type="button" onClick={dismissDelivery}>
+              Dismiss credential delivery
+            </button>
+          )}
+        </section>
+      )}
       <main className="dashboard-grid flex-1 overflow-hidden">
         <Routes>
           <Route

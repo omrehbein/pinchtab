@@ -1,140 +1,65 @@
-# Browser Workspace Sessions
+# Profile Workspaces and Credentials
 
-A browser workspace session gives an automation run durable, revocable authentication and activity attribution without exposing the server bearer token.
-
-## Overview
-
-- **Session token**: `ses_<48 hex chars>` (24 random bytes) — never stored raw (only SHA-256 hash persisted)
-- **Session ID**: `ses_<16 hex chars>` — public identifier for management
-- **Auth header**: `Authorization: Session <token>`
-- **Env var**: `PINCHTAB_SESSION` — CLI auto-detects and uses session auth
+A Workspace is identified by the immutable pair `(profileId, workspaceId)`. Credentials authenticate access to that Workspace; registering a Workspace does not issue a token. The executor Agent, host chat session and browser profile remain separate concepts.
 
 ## Configuration
 
-In `config.json`:
+`config.json` uses the root Workspace settings:
 
 ```json
-{
-  "sessions": {
-    "agent": {
-      "enabled": true,
-      "mode": "preferred",
-      "idleTimeoutSec": 1800,
-      "maxLifetimeSec": 86400
-    }
-  }
-}
+{"workspaces":{"enabled":true,"mode":"preferred"}}
 ```
 
-### Modes
+`workspaces.mode` accepts `off` and `preferred`. `off` and `enabled: false` disable Workspace authentication and management. `preferred` accepts Workspace credentials alongside server bearer authentication and dashboard cookies. `required` is not implemented and is rejected. Dashboard cookie settings remain under `sessions.dashboard`. Legacy `agents` and `sessions.agent` settings remain migration/rollback inputs. Saved TTL values do not enable active expiry.
 
-| Mode | Behavior |
-|------|----------|
-| `off` | Agent sessions disabled, exactly as `enabled: false` |
-| `preferred` | Both bearer and session auth accepted (default) |
-| `required` | **Not implemented — refused at config load.** It would mean only session auth is accepted for agents, but the bearer token and the dashboard cookie still authenticate, so the value is refused rather than accepted and ignored |
+## Identity and credential lifecycle
 
-Mode values are case-insensitive and surrounding space is ignored: `"Off"`, `"OFF"`
-and `" off "` all mean off. A capitalisation slip in this switch turns agent sessions
-off, as written, rather than being read as anything else.
+1. Register `POST /profiles/{profileId}/workspaces` with `{workspaceId,label?,browser?}`. This returns the identity, not a token.
+2. Issue `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials`. The response contains `credentialId`, `workspaceId`, `profileId`, `token`, `createdAt`, and `status`. Save the plaintext token now; it is returned only at issuance.
+3. Authenticate with `Authorization: Workspace <token>`. Existing `ses_` token values and the legacy `Agent` and `Session` schemes remain compatibility inputs.
+4. Revoke one credential through `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials/{credentialId}/revoke`.
 
-**A mode the server cannot interpret stops it.** `"required"`, a typo, or any other
-value outside the table is refused at load: the process reports the field and exits
-instead of starting with a posture chosen on your behalf — the failure a warning-only
-load would hide is agent sessions left serving. The daemon unit and auto-start run a
-bare `pinchtab server`, so the config file is the whole input and the exit is where you
-see it. `pinchtab config set sessions.agent.mode off` still works on a config the
-server refuses to load, so the repair does not need a hand edit.
+Credentials are durable and revocable. They have no automatic idle expiry, maximum lifetime, or capability grants. Multiple credentials for the same pair share the identity’s current tab and tabs. Revoking a credential invalidates that credential; it does not close tabs. Another valid credential for the pair continues using those tabs. There is no new Workspace TTL, exclusive reservation, lock or release/delete API.
 
-## Lifecycle
+## CLI
 
-1. **Create** — `pinchtab session create --agent-id <agent-id> --profile-id <immutable-profile-id>` (or `POST /sessions` directly)
-2. **Use** — agent sends `Authorization: Session ses_...` with each request, or sets `PINCHTAB_SESSION`
-3. **Revoke** — `pinchtab session revoke <session-id>` (or `POST /sessions/{id}/revoke`)
-4. **End** — revoking one credential does not close tabs shared by another valid credential for the same `(profileId, agentId)`
+```bash
+# Register the Workspace, then issue its first credential. Stdout contains only the token.
+export BROWSER_WORKSPACE_TOKEN=$(pinchtab workspace create --workspace-id workspace-1 --profile-id profile-1)
+pinchtab snap
+
+# Inspect the identity authenticating this request, including credentialId.
+pinchtab workspace info
+
+# Operator commands: clear Workspace token inputs and use the server credential.
+unset BROWSER_WORKSPACE_TOKEN PINCHTAB_AGENT_TOKEN PINCHTAB_SESSION
+pinchtab workspace list --profile-id profile-1
+pinchtab workspace info workspace-1 --profile-id profile-1
+PINCHTAB_TOKEN=<operator-token> pinchtab workspace credentials workspace-1 --profile-id profile-1
+pinchtab workspace credential workspace-1 --profile-id profile-1
+pinchtab workspace revoke workspace-1 ses_credential_id --profile-id profile-1
+```
+
+`workspace create` requires `--workspace-id` and `--profile-id`; optional `--label` and `--browser` set identity metadata. `workspace credential` issues another credential for an existing identity. Both accept `--json` to print the full issuance response. `workspace credentials` performs one operator-authenticated GET and prints compact JSON containing the requested `profileId`, `workspaceId`, and only each credential's `credentialId` and `status`; it never prints tokens. It requires an explicit nonempty `PINCHTAB_TOKEN` and rejects nonempty Workspace token aliases before the request. CLI route components are URL-encoded.
+
+CLI and native MCP use `BROWSER_WORKSPACE_TOKEN`. `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain legacy input aliases. Conflicting nonempty values are rejected before transmission; failed Workspace authentication is not retried with the server bearer token.
+
+## API
+
+| Method and path | Purpose |
+| --- | --- |
+| `POST /profiles/{profileId}/workspaces` | Register an identity without issuing a credential |
+| `GET /profiles/{profileId}/workspaces` | List unique identities in one profile |
+| `GET /profiles/{profileId}/workspaces/{workspaceId}` | Inspect one identity |
+| `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials` | Issue a credential |
+| `GET /profiles/{profileId}/workspaces/{workspaceId}/credentials` | List credentials without plaintext tokens |
+| `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials/{credentialId}/revoke` | Revoke one credential |
+| `GET /workspace/me` | Inspect the authenticated identity and its credentialId |
+
+The old `/sessions` agent endpoints are removed. Browser saved-state sessions and dashboard login sessions are separate concepts and are unchanged. The `/profiles/{profileId}/agents` route family, `agentId` wire field and `/agent/me` remain compatibility adapters to the same Workspace model. The `agent` CLI command and `workspace create --agent-id` are aliases; conflicting primary and legacy owner arguments are rejected.
 
 ## Security
 
-- Tokens are never logged or persisted in plaintext
-- SHA-256 hash comparison using `crypto/subtle.ConstantTimeCompare`
-- Idle timeout (default 30m) and max lifetime (default 24h)
-- Sessions persisted to `<server.stateDir>/sessions.json` (atomic writes)
-- Each session is bound to an immutable `(profileId, agentId)` principal for tab authorization and activity tracking
+Tokens are persisted as SHA-256 hashes, not plaintext. Workspace credentials are for trusted automation in controlled environments, not hostile multi-tenant isolation. Workspace callers cannot administer profiles, instances, configuration, dashboard data, or other Workspaces. Server-level security switches still apply to automation routes; credentials do not enable disabled capabilities. Registration, identity inspection/listing, and credential issuance require operator authority; `/workspace/me` requires Workspace authentication. Revocation also requires operator authority; a Workspace credential cannot revoke itself.
 
-> **⚠️ Trusted, controlled environments only.** Agent sessions are meant for operators and automation you already trust: local machines, private networks, CI, or other controlled systems. They are not a multi-tenant isolation boundary and should not be treated as safe for untrusted users, untrusted agents, or public internet exposure.
->
-> The session management API (`/sessions`) still has admin-style authority for create, list, and inspect operations. Any caller authenticated with the server bearer token or a valid dashboard cookie can manage sessions for any agent. Session-authenticated callers are blocked from dashboard/admin endpoint families, but a session without explicit grants can still access the normal non-admin automation surface by default.
->
-> In untrusted or shared environments where agent sessions are not needed, disable them entirely by setting `"enabled": false` or `"mode": "off"` in your config to reduce the auth surface. The two are one switch: either refuses an existing session token at the front door and answers the whole `/sessions` family with `sessions_disabled`.
->
-> `"mode": "required"` is not implemented and is refused at config load rather than accepted and ignored: the server bearer token and the dashboard cookie still authenticate, so setting it would leave you believing session auth is the only way in.
-
-### Session Grants
-
-When a session record contains explicit `grants`, PinchTab enforces them in middleware and only allows routes covered by those grant groups. When a session has no explicit grants, PinchTab allows the normal non-admin automation routes by default but still blocks dashboard/admin endpoint families such as config, dashboard event streams, session management, profile management, instance management, and cache management.
-
-The built-in grant groups are: `browse`, `network`, `media`, `cookies`, `clipboard`, `evaluate`, `storage`, `console`, `solve`, `tasks`, and `activity`.
-
-Set them when the session is created, on the API or on the CLI:
-
-```bash
-curl -X POST "$BASE/sessions" -H "Authorization: Bearer $PINCHTAB_TOKEN" \
-  -d '{"agentId":"reader","profileId":"<immutable-profile-id>","grants":["browse","network"]}'
-
-pinchtab session create --agent-id reader --profile-id <immutable-profile-id> --grant browse --grant network
-```
-
-An unrecognised grant is refused with `invalid_grant` and no session is created, so
-a typo cannot leave you holding a credential you believe is scoped. `"*"` is the
-explicit spelling of "not scoped" and means the same as omitting the field. Grants
-are reported by `pinchtab session list` and `pinchtab session info`, and they
-survive a restart. There is no route that changes the grants of an existing
-session: create a new one with the scope you want and revoke the old.
-
-A request refused for scope answers `session_scope_forbidden` with a hint naming
-the grants the session holds and the grant that would have covered the route. The
-same code also answers an admin verb, where no grant applies at all — the hint says
-which of the two fired, because the remedies differ: a different session, or the
-server token.
-
-**Grants narrow; they never widen.** A grant authorizes session access to a group
-of routes, and every server-level gate still applies on top: `evaluate` does not
-re-enable `security.allowEvaluate`, `cookies` does not re-enable
-`security.allowCookies`, and no grant reaches an admin route.
-
-For untrusted automation, deploy a separate PinchTab service boundary.
-
-## CLI Usage
-
-```bash
-# Create a new session (prints the session token to stdout; use --json for a full JSON object)
-pinchtab session create --agent-id agent-1 --profile-id <immutable-profile-id>
-
-# Create one limited to a capability group (repeatable; see Session Grants)
-pinchtab session create --agent-id reader --profile-id <immutable-profile-id> --grant browse
-export PINCHTAB_SESSION=$(pinchtab session create --agent-id agent-1 --profile-id <immutable-profile-id>)
-
-# CLI automatically uses session auth when PINCHTAB_SESSION is set
-pinchtab snap
-
-# Inspect the current session (uses PINCHTAB_SESSION)
-pinchtab session info
-
-# List all sessions on the server (server bearer token required)
-pinchtab session list
-
-# Revoke a session by id
-pinchtab session revoke ses_abc123def456
-```
-
-## API Endpoints
-
-| Route | Purpose |
-| --- | --- |
-| `POST /sessions` | Create a session; body `agentId` and immutable `profileId` (required), optional `label`, `grants` and `browser` (`invalid_browser` when unknown) |
-| `GET /sessions` | List sessions |
-| `GET /sessions/me` | The session authenticating the request |
-| `GET /sessions/{id}` | One session |
-| `POST /sessions/{id}/revoke` | Revoke a session |
-
-`pinchtab session create` requires `--agent-id` and `--profile-id`, and also takes `--label`. See [endpoints.md](../endpoints.md) for the full API reference.
+Use separate service and network boundaries for untrusted automation. See [API endpoints](../endpoints.md#profile-workspaces-and-credentials) and [security guidance](../guides/security.md#credential-issuance-and-authentication).

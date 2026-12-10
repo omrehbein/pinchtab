@@ -104,7 +104,7 @@ func (c *ConfigAPI) restartReasonsFor(next config.FileConfig) []string {
 	if c.boot.InstanceDefaults.StealthLevel != next.InstanceDefaults.StealthLevel {
 		reasons = append(reasons, "Stealth level")
 	}
-	if !c.boot.Sessions.AgentEnabled() && next.Sessions.AgentEnabled() {
+	if !c.boot.Workspaces.WorkspaceEnabled() && next.Workspaces.WorkspaceEnabled() {
 		reasons = append(reasons, "Agent sessions")
 	}
 	if !sameConfigSection(c.boot.MultiInstance.Restart, next.MultiInstance.Restart) {

@@ -268,8 +268,20 @@ type aliasRawSecurity struct {
 	IDPI           *aliasRawIDPI `json:"idpi"`
 }
 
+type aliasRawAgent struct {
+	Enabled json.RawMessage `json:"enabled"`
+	Mode    json.RawMessage `json:"mode"`
+}
+
+type aliasRawSessions struct {
+	Agent *aliasRawAgent `json:"agent"`
+}
+
 type aliasRawConfig struct {
-	Security *aliasRawSecurity `json:"security"`
+	Security   *aliasRawSecurity `json:"security"`
+	Agents     *aliasRawAgent    `json:"agents"`
+	Workspaces *aliasRawAgent    `json:"workspaces"`
+	Sessions   *aliasRawSessions `json:"sessions"`
 }
 
 func NormalizeFileConfigAliasesFromJSON(fc *FileConfig, data []byte) {
@@ -278,7 +290,26 @@ func NormalizeFileConfigAliasesFromJSON(fc *FileConfig, data []byte) {
 	}
 
 	var raw aliasRawConfig
-	if err := json.Unmarshal(data, &raw); err != nil || raw.Security == nil {
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return
+	}
+	for _, policy := range []*aliasRawAgent{func() *aliasRawAgent {
+		if raw.Sessions != nil {
+			return raw.Sessions.Agent
+		}
+		return nil
+	}(), raw.Agents, raw.Workspaces} {
+		if policy == nil {
+			continue
+		}
+		if len(policy.Enabled) != 0 {
+			_ = json.Unmarshal(policy.Enabled, &fc.Workspaces.Enabled)
+		}
+		if len(policy.Mode) != 0 {
+			_ = json.Unmarshal(policy.Mode, &fc.Workspaces.Mode)
+		}
+	}
+	if raw.Security == nil {
 		return
 	}
 

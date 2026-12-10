@@ -1,108 +1,194 @@
-import type { PluginConfig, PluginRuntimeContext, ToolResult } from "./types.js";
+import type {
+  PluginConfig,
+  PluginRuntimeContext,
+  ToolResult,
+} from "./types.js";
 
-// Pinchtab binds browser state to a session token created by `POST /sessions`.
-// The plugin keeps that credential stable so browser state persists across calls.
-//
-// Bounded like the agentSessions cache in session.ts: entries carry updatedAt
-// and are pruned by max-age + max-entries so a long-lived plugin process does
-// not retain stale agent tokens indefinitely.
-const pinchtabSessionTokens = new Map<string, { token: string; updatedAt: number }>();
-const pinchtabSessionMaxEntries = 256;
-const pinchtabSessionMaxAgeMs = 60 * 60 * 1000;
+// Browser state belongs to a profile-scoped Workspace, not a credential.
+// Retain one acquisition outcome per owner until explicit clear or module unload.
+// Never expire or evict entries into automatic credential reissuance.
+type ReadyCredential = { kind: "ready"; credentialId: string; token: string };
+type CredentialEntry = {
+  state:
+    | { kind: "pending"; promise: Promise<void> }
+    | ReadyCredential
+    | { kind: "terminal"; error: string };
+};
+const workspaceCredentials = new Map<string, CredentialEntry>();
+const credentialCacheMaxEntries = 256;
+const credentialResetError =
+  "Workspace credential acquisition was reset; request canceled";
 
-function pinchtabSessionKey(profileId: string, agentId: string): string {
-  return JSON.stringify([profileId, agentId]);
-}
-
-function prunePinchtabSessions(): void {
-  const cutoff = Date.now() - pinchtabSessionMaxAgeMs;
-  for (const [key, entry] of pinchtabSessionTokens) {
-    if (entry.updatedAt < cutoff) pinchtabSessionTokens.delete(key);
-  }
-  if (pinchtabSessionTokens.size <= pinchtabSessionMaxEntries) return;
-  const ordered = [...pinchtabSessionTokens.entries()].sort(
-    (a, b) => a[1].updatedAt - b[1].updatedAt,
-  );
-  for (const [key] of ordered) {
-    if (pinchtabSessionTokens.size <= pinchtabSessionMaxEntries) break;
-    pinchtabSessionTokens.delete(key);
-  }
+function workspaceKey(profileId: string, workspaceId: string): string {
+  return JSON.stringify([profileId, workspaceId]);
 }
 
 function isServerTokenPath(path: string): boolean {
   const stripped = path.split("?", 1)[0];
-  return stripped === "/health" || stripped === "/sessions";
+  return stripped === "/health";
 }
 
-type SessionResolution =
-  | { kind: "ok"; sessionToken: string }
+type CredentialResolution =
+  | {
+      kind: "ok";
+      ownerKey: string;
+      entry: CredentialEntry;
+      credential: ReadyCredential;
+    }
   | { kind: "no-agent" }
   | { kind: "error"; error: string };
 
-async function ensurePinchtabSession(
+function resolveCredentialEntry(
+  ownerKey: string,
+  entry: CredentialEntry,
+): CredentialResolution {
+  if (workspaceCredentials.get(ownerKey) !== entry) {
+    return { kind: "error", error: credentialResetError };
+  }
+  const state = entry.state;
+  if (state.kind === "ready") {
+    return { kind: "ok", ownerKey, entry, credential: state };
+  }
+  return {
+    kind: "error",
+    error:
+      state.kind === "terminal"
+        ? state.error
+        : "Workspace credential acquisition is pending",
+  };
+}
+
+async function ensureWorkspaceCredential(
   cfg: PluginConfig,
   context: PluginRuntimeContext | undefined,
-  forceRefresh = false,
-): Promise<SessionResolution> {
-  const agentId = context?.agentId;
-  if (!agentId) return { kind: "no-agent" };
+): Promise<CredentialResolution> {
+  // Preserve the existing host-agent owner value; sessionId is attribution only.
+  const workspaceId = context?.agentId?.trim();
+  if (!workspaceId) return { kind: "no-agent" };
   const profileId = cfg.profileId?.trim();
   if (!profileId) {
-    return { kind: "error", error: "Pinchtab plugin missing required profileId; cannot create browser session" };
+    return {
+      kind: "error",
+      error: "Pinchtab plugin missing required profileId; cannot issue Workspace credential",
+    };
   }
   if (!cfg.token || !cfg.baseUrl) {
-    return { kind: "error", error: "Pinchtab plugin missing baseUrl or token; cannot create browser session" };
+    return {
+      kind: "error",
+      error: "Pinchtab plugin missing baseUrl or token; cannot issue Workspace credential",
+    };
   }
-  const sessionKey = pinchtabSessionKey(profileId, agentId);
-  if (forceRefresh) pinchtabSessionTokens.delete(sessionKey);
-  const cached = pinchtabSessionTokens.get(sessionKey);
-  if (cached && Date.now() - cached.updatedAt < pinchtabSessionMaxAgeMs) {
-    return { kind: "ok", sessionToken: cached.token };
+  const ownerKey = workspaceKey(profileId, workspaceId);
+  let entry = workspaceCredentials.get(ownerKey);
+  if (!entry) {
+    // All states count toward capacity; forgetting an outcome would permit reminting.
+    if (workspaceCredentials.size >= credentialCacheMaxEntries) {
+      return {
+        kind: "error",
+        error: "Workspace credential cache is full; explicit reset required",
+      };
+    }
+    const reserved: CredentialEntry = {
+      state: {
+        kind: "pending",
+        // The microtask cannot start management I/O before the entry is reserved.
+        promise: Promise.resolve().then(() =>
+          acquireWorkspaceCredential(cfg, profileId, workspaceId, ownerKey, reserved),
+        ),
+      },
+    };
+    workspaceCredentials.set(ownerKey, reserved);
+    entry = reserved;
   }
-  if (cached) pinchtabSessionTokens.delete(sessionKey); // aged out → re-create below
+  if (entry.state.kind === "pending") await entry.state.promise;
+  return resolveCredentialEntry(ownerKey, entry);
+}
 
+async function acquireWorkspaceCredential(
+  cfg: PluginConfig,
+  profileId: string,
+  workspaceId: string,
+  ownerKey: string,
+  entry: CredentialEntry,
+): Promise<void> {
+  const isCurrent = () => workspaceCredentials.get(ownerKey) === entry;
+  const fail = (error: string) => {
+    if (isCurrent()) entry.state = { kind: "terminal", error };
+  };
+  if (!isCurrent()) return;
   const controller = new AbortController();
   const timeout = cfg.timeoutMs ?? cfg.timeout ?? 30000;
   const timer = setTimeout(() => controller.abort(), timeout);
   try {
-    const res = await fetch(`${cfg.baseUrl}/sessions`, {
+    const workspacesPath =
+      "/profiles/" + encodeURIComponent(profileId) + "/workspaces";
+    const headers = {
+      Authorization: "Bearer " + cfg.token,
+      "Content-Type": "application/json",
+    };
+    const registration = await fetch(cfg.baseUrl + workspacesPath, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${cfg.token}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ agentId, profileId, label: "openclaw" }),
+      headers,
+      body: JSON.stringify({ workspaceId, label: "openclaw" }),
       signal: controller.signal,
     });
+    if (!isCurrent()) return;
+    // Do not return management response bodies: they can contain credentials.
+    await registration.text().catch(() => "");
+    if (!isCurrent()) return;
+    if (!registration.ok) {
+      fail("Workspace registration failed: " + registration.status);
+      return;
+    }
+    const res = await fetch(
+      cfg.baseUrl +
+        workspacesPath +
+        "/" +
+        encodeURIComponent(workspaceId) +
+        "/credentials",
+      { method: "POST", headers, body: "{}", signal: controller.signal },
+    );
+    if (!isCurrent()) return;
     if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      return {
-        kind: "error",
-        error: `Pinchtab session creation failed for agent ${agentId}: ${res.status} ${res.statusText}${body ? ` - ${body.slice(0, 200)}` : ""}`,
+      await res.text().catch(() => "");
+      if (!isCurrent()) return;
+      fail("Workspace credential issuance failed: " + res.status);
+      return;
+    }
+    const data = (await res.json().catch(() => null)) as {
+      credentialId?: string;
+      token?: string;
+    } | null;
+    if (!isCurrent()) return;
+    if (
+      typeof data?.credentialId === "string" &&
+      data.credentialId &&
+      typeof data.token === "string" &&
+      data.token
+    ) {
+      entry.state = {
+        kind: "ready",
+        credentialId: data.credentialId,
+        token: data.token,
       };
+      return;
     }
-    const data = (await res.json().catch(() => null)) as { sessionToken?: string } | null;
-    const sessionToken = data?.sessionToken;
-    if (typeof sessionToken === "string" && sessionToken) {
-      pinchtabSessionTokens.set(sessionKey, { token: sessionToken, updatedAt: Date.now() });
-      prunePinchtabSessions();
-      return { kind: "ok", sessionToken };
-    }
-    return { kind: "error", error: `Pinchtab /sessions response missing sessionToken for agent ${agentId}` };
+    fail("Workspace credential response missing credentialId or token");
   } catch (err: any) {
-    const reason = err?.name === "AbortError" ? `timed out after ${timeout}ms` : (err?.message || String(err));
-    return { kind: "error", error: `Pinchtab session creation failed for agent ${agentId}: ${reason}` };
+    const reason =
+      err?.name === "AbortError"
+        ? "timed out after " + timeout + "ms"
+        : "connection failed";
+    // An uncertain issuance must not be retried automatically.
+    fail("Workspace credential issuance failed: " + reason);
   } finally {
     clearTimeout(timer);
   }
 }
 
-function evictPinchtabSession(profileId: string | undefined, agentId: string | undefined): void {
-  if (profileId && agentId) pinchtabSessionTokens.delete(pinchtabSessionKey(profileId, agentId));
-}
-
 export function clearPinchtabSessionCache(): void {
-  pinchtabSessionTokens.clear();
+  // Explicit reset starts a new module-local acquisition epoch.
+  workspaceCredentials.clear();
 }
 
 function buildRequestHeaders(
@@ -131,7 +217,7 @@ export async function pinchtabFetch(
   const base = cfg.baseUrl || "http://localhost:9867";
   const resolvedCfg = { ...cfg, baseUrl: base };
 
-  return performPinchtabFetch(resolvedCfg, path, opts, context, false);
+  return performPinchtabFetch(resolvedCfg, path, opts, context);
 }
 
 async function performPinchtabFetch(
@@ -139,21 +225,22 @@ async function performPinchtabFetch(
   path: string,
   opts: { method?: string; body?: unknown; rawResponse?: boolean },
   context: PluginRuntimeContext | undefined,
-  alreadyRetriedSession: boolean,
 ): Promise<any> {
   const base = cfg.baseUrl as string;
   const url = `${base}${path}`;
   let authorizationValue = cfg.token ? `Bearer ${cfg.token}` : undefined;
+  let usedCredential: Extract<CredentialResolution, { kind: "ok" }> | undefined;
 
   if (!isServerTokenPath(path)) {
-    const resolution = await ensurePinchtabSession(cfg, context);
+    const resolution = await ensureWorkspaceCredential(cfg, context);
     if (resolution.kind === "error") {
       // Fail closed: do NOT silently fall back to the server token.
-      // Session setup must succeed before browser state can be used safely.
+      // Credential setup must succeed before browser state can be used safely.
       return { error: resolution.error };
     }
     if (resolution.kind === "ok") {
-      authorizationValue = `Session ${resolution.sessionToken}`;
+      usedCredential = resolution;
+      authorizationValue = `Workspace ${resolution.credential.token}`;
     }
     // kind === "no-agent": legitimate bearer use (no agent context, e.g. CLI smoke).
   }
@@ -166,20 +253,33 @@ async function performPinchtabFetch(
   const timer = setTimeout(() => controller.abort(), timeout);
 
   try {
+    const body = opts.body ? JSON.stringify(opts.body) : undefined;
+    // Recheck after acquisition awaits and immediately before browser dispatch.
+    if (
+      usedCredential &&
+      (workspaceCredentials.get(usedCredential.ownerKey) !== usedCredential.entry ||
+        usedCredential.entry.state !== usedCredential.credential)
+    ) {
+      return { error: credentialResetError };
+    }
     const res = await fetch(url, {
       method: opts.method || (opts.body ? "POST" : "GET"),
       headers,
-      body: opts.body ? JSON.stringify(opts.body) : undefined,
+      body,
       signal: controller.signal,
     });
 
-    // Cached agent-session token may have been revoked or expired upstream; on
-    // the first 401 we evict and retry once to recover without restarting.
-    if (res.status === 401 && authorizationValue?.startsWith("Session ") && !alreadyRetriedSession) {
-      evictPinchtabSession(cfg.profileId, context?.agentId);
-      // Drain body to free the connection.
-      await res.text().catch(() => "");
-      return performPinchtabFetch(cfg, path, opts, context, true);
+    if (
+      res.status === 401 &&
+      usedCredential &&
+      workspaceCredentials.get(usedCredential.ownerKey) === usedCredential.entry &&
+      usedCredential.entry.state === usedCredential.credential
+    ) {
+      // Discard this token, retain its outcome, and preserve the original response.
+      usedCredential.entry.state = {
+        kind: "terminal",
+        error: "Workspace credential was rejected; explicit reset required",
+      };
     }
 
     if (opts.rawResponse) return res;
@@ -206,7 +306,9 @@ async function performPinchtabFetch(
 
 export function textResult(data: any): ToolResult {
   const text =
-    typeof data === "string" ? data : data?.text ?? JSON.stringify(data, null, 2);
+    typeof data === "string"
+      ? data
+      : (data?.text ?? JSON.stringify(data, null, 2));
   return { content: [{ type: "text", text }] };
 }
 
@@ -214,7 +316,11 @@ export function imageResult(b64: string, mimeType: string): ToolResult {
   return { content: [{ type: "image", data: b64, mimeType }] };
 }
 
-export function resourceResult(uri: string, mimeType: string, blob: string): ToolResult {
+export function resourceResult(
+  uri: string,
+  mimeType: string,
+  blob: string,
+): ToolResult {
   return { content: [{ type: "resource", resource: { uri, mimeType, blob } }] };
 }
 

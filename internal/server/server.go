@@ -12,6 +12,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/authn"
@@ -26,7 +28,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/orchestrator"
 	"github.com/pinchtab/pinchtab/internal/profiles"
 	"github.com/pinchtab/pinchtab/internal/scheduler"
-	"github.com/pinchtab/pinchtab/internal/session"
 	"github.com/pinchtab/pinchtab/internal/strategy"
 	_ "github.com/pinchtab/pinchtab/internal/strategy/alwayson"
 	_ "github.com/pinchtab/pinchtab/internal/strategy/autorestart"
@@ -90,11 +91,11 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	configAPI.SetSessionManager(sessions)
 	authAPI := dashboard.NewAuthAPI(live, sessions)
 
-	sessionStore := session.NewStore(dashboard.AgentSessionConfig(cfg, dashboard.AgentSessionStatePath(cfg)))
+	sessionStore := workspace.NewStore(dashboard.WorkspaceConfig(cfg, dashboard.WorkspaceStatePath(cfg)))
 	configAPI.SetAgentSessionStore(sessionStore)
-	var sessionAPI *dashboard.SessionAPI
+	var sessionAPI *dashboard.WorkspaceAPI
 	if sessionStore.Enabled() {
-		sessionAPI = dashboard.NewSessionAPI(sessionStore, cfg.BrowsersAvailable)
+		sessionAPI = dashboard.NewWorkspaceAPI(sessionStore, cfg.BrowsersAvailable)
 		sessionAPI.SetPrincipalTabSource(orch.PrincipalTabIDs)
 		sessionAPI.SetProfileExists(func(profileID string) bool { _, err := profMgr.FindByID(profileID); return err == nil })
 	}
@@ -116,14 +117,11 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 				} else {
 					fmt.Println("READY")
 				}
-				fmt.Println("HINT: export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id <immutable-profile-id>) && pinchtab nav https://pinchtab.com --snap")
+				fmt.Println("HINT: export PINCHTAB_AGENT_TOKEN=$(pinchtab agent create --agent-id myagent --profile-id <immutable-profile-id>) && pinchtab nav https://pinchtab.com --snap")
 			})
 		}
 	})
 
-	// Drop identity → instance bindings and the instance's scoped current
-	// tab when a session is revoked, expires, or is pruned.
-	sessionStore.OnLifecycle(orch.SessionLifecycleHook())
 	actStore, err := activity.NewRecorder(activity.Config{
 		Enabled:       cfg.Observability.Activity.Enabled,
 		RetentionDays: cfg.Observability.Activity.RetentionDays,
@@ -152,7 +150,7 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	dash.RegisterAdminRoutes(mux, dashboard.AdminDeps{
 		ConfigAPI:     configAPI,
 		AuthAPI:       authAPI,
-		SessionAPI:    sessionAPI,
+		AgentAPI:      sessionAPI,
 		Activity:      liveActivity,
 		ServerMetrics: handlers.SnapshotMetrics,
 	})

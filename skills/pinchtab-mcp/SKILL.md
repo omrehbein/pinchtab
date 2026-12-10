@@ -14,9 +14,13 @@ metadata:
 
 Use MCP tools to control a browser through the PinchTab HTTP API. The MCP server defaults to `http://127.0.0.1:9867`; for remote or containerized PinchTab instances, override with the `PINCHTAB_SERVER` env var (e.g. `PINCHTAB_SERVER=http://pinchtab:9867`).
 
+## Workspace authentication
+
+Use the task-provided `BROWSER_WORKSPACE_TOKEN` for the authorized `[profileId, workspaceId]`; the native MCP client sends `Authorization: Workspace`. Credentials authenticate that pair and never define a separate owner. `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain compatibility inputs; conflicting nonempty token aliases are rejected. MCP transport sessions and CDP `browserContextId` are technical contexts, not Workspace identity. In the DSH plugin, `workspaceId` is the exact trusted `agent.session.id`; the real host Agent remains the executor.
+
 ## Core Workflow
 
-1. **Navigate**: `pinchtab_navigate(url="https://example.com")` — auto-creates a session and tab.
+1. **Navigate**: `pinchtab_navigate(url="https://example.com")` — navigates through the configured client and creates a tab when needed. Navigation does not register a Workspace or issue a credential.
 2. **Observe**: `pinchtab_snapshot(interactive=true, compact=true)` — returns numbered refs like `e5`, `e12`.
 3. **Interact**: `pinchtab_click(selector="e5")` — use refs from the snapshot.
 4. **Verify**: `pinchtab_get_text()` or re-snapshot to confirm the action succeeded.

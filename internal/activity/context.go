@@ -18,9 +18,11 @@ import (
 )
 
 const (
-	HeaderAgentID     = "X-Agent-Id"
-	HeaderPTAgentID   = "X-PinchTab-Agent-Id"
-	HeaderPTSessionID = "X-PinchTab-Session-Id"
+	HeaderWorkspaceID  = "X-Browser-Workspace-Id"
+	HeaderCredentialID = "X-Browser-Credential-Id"
+	HeaderAgentID      = "X-Agent-Id"
+	HeaderPTAgentID    = "X-PinchTab-Agent-Id"
+	HeaderPTSessionID  = "X-PinchTab-Session-Id"
 	// HeaderPTSource and HeaderPTTabID are the two identity headers that also form
 	// part of the CLI/MCP wire contract, so their spelling lives once in api/types
 	// and these alias it. The rest are activity-only and single-homed here.
@@ -40,18 +42,20 @@ type requestState struct {
 }
 
 type Update struct {
-	RequestID   string
-	SessionID   string
-	AgentID     string
-	InstanceID  string
-	ProfileID   string
-	ProfileName string
-	TabID       string
-	URL         string
-	Action      string
-	Route       *browserops.RouteMetadata
-	Ref         string
-	Steps       *StepCounts
+	RequestID    string
+	SessionID    string
+	WorkspaceID  string
+	CredentialID string
+	AgentID      string
+	InstanceID   string
+	ProfileID    string
+	ProfileName  string
+	TabID        string
+	URL          string
+	Action       string
+	Route        *browserops.RouteMetadata
+	Ref          string
+	Steps        *StepCounts
 }
 
 func Middleware(rec Recorder, source string, next http.Handler) http.Handler {
@@ -71,16 +75,18 @@ func Middleware(rec Recorder, source string, next http.Handler) http.Handler {
 		sw := &httpx.StatusWriter{ResponseWriter: w, Code: 200}
 		state := &requestState{
 			event: Event{
-				Timestamp:  start.UTC(),
-				Source:     sourceFor(r, source),
-				RequestID:  requestIDFor(r, w),
-				AgentID:    agentIDFor(r),
-				SessionID:  strings.TrimSpace(r.Header.Get(HeaderPTSessionID)),
-				Method:     r.Method,
-				Path:       r.URL.Path,
-				RemoteAddr: remoteAddrFor(r),
-				InstanceID: strings.TrimSpace(r.Header.Get(HeaderPTInstance)),
-				ProfileID:  strings.TrimSpace(r.Header.Get(HeaderPTProfileID)),
+				Timestamp:    start.UTC(),
+				Source:       sourceFor(r, source),
+				RequestID:    requestIDFor(r, w),
+				AgentID:      agentIDFor(r),
+				SessionID:    strings.TrimSpace(r.Header.Get(HeaderPTSessionID)),
+				WorkspaceID:  r.Header.Get(HeaderWorkspaceID),
+				CredentialID: r.Header.Get(HeaderCredentialID),
+				Method:       r.Method,
+				Path:         r.URL.Path,
+				RemoteAddr:   remoteAddrFor(r),
+				InstanceID:   strings.TrimSpace(r.Header.Get(HeaderPTInstance)),
+				ProfileID:    strings.TrimSpace(r.Header.Get(HeaderPTProfileID)),
 				ProfileName: strings.TrimSpace(
 					r.Header.Get(HeaderPTProfile),
 				),
@@ -126,7 +132,7 @@ func sourceFor(r *http.Request, fallback string) string {
 	if creds.Method == authn.MethodCookie {
 		return SourceDashboard
 	}
-	if creds.Method == authn.MethodHeader || creds.Method == authn.MethodSession {
+	if creds.Method == authn.MethodHeader || creds.Method == authn.MethodWorkspace {
 		return SourceClient
 	}
 	return fallback
@@ -149,6 +155,12 @@ func EnrichRequest(r *http.Request, update Update) {
 	}
 	if update.SessionID != "" {
 		state.event.SessionID = update.SessionID
+	}
+	if update.WorkspaceID != "" {
+		state.event.WorkspaceID = update.WorkspaceID
+	}
+	if update.CredentialID != "" {
+		state.event.CredentialID = update.CredentialID
 	}
 	if update.AgentID != "" {
 		state.event.AgentID = update.AgentID
@@ -197,6 +209,12 @@ func PropagateHeaders(ctx context.Context, req *http.Request) {
 	}
 	if evt.AgentID != "" {
 		req.Header.Set(HeaderAgentID, evt.AgentID)
+	}
+	if evt.WorkspaceID != "" {
+		req.Header.Set(HeaderWorkspaceID, evt.WorkspaceID)
+	}
+	if evt.CredentialID != "" {
+		req.Header.Set(HeaderCredentialID, evt.CredentialID)
 	}
 	if evt.SessionID != "" {
 		req.Header.Set(HeaderPTSessionID, evt.SessionID)

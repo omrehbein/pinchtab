@@ -47,6 +47,10 @@
     "sessions": {
       "$ref": "#/definitions/sessions"
     },
+    "workspaces": {"$ref": "#/definitions/agents"},
+    "agents": {
+      "$ref": "#/definitions/agents", "deprecated": true
+    },
     "autoSolver": {
       "$ref": "#/definitions/autoSolver"
     },
@@ -873,7 +877,9 @@
           "$ref": "#/definitions/dashboardSession"
         },
         "agent": {
-          "$ref": "#/definitions/agentSession"
+          "$ref": "#/definitions/agents",
+          "deprecated": true,
+          "description": "Legacy authentication alias; canonical policy uses workspaces. Existing lifetime values are preserved but inactive."
         }
       }
     },
@@ -904,21 +910,21 @@
         }
       }
     },
-    "agentSession": {
+    "agents": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "$ref": "#/definitions/nullableBoolean"
+          "$ref": "#/definitions/nullableBoolean",
+          "default": true
         },
         "mode": {
-          "type": "string"
-        },
-        "idleTimeoutSec": {
-          "$ref": "#/definitions/positiveNullableInteger"
-        },
-        "maxLifetimeSec": {
-          "$ref": "#/definitions/positiveNullableInteger"
+          "type": "string",
+          "enum": [
+            "off",
+            "preferred"
+          ],
+          "default": "preferred"
         }
       }
     },

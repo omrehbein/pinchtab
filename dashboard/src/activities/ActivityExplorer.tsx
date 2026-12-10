@@ -2,21 +2,27 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { Select } from "../components/atoms";
 import { SidebarPanel, SidebarPanelHeader } from "../components/molecules";
 import { useAppStore } from "../stores/useAppStore";
-import * as api from "../services/api";
+import {
+  deriveActivityGroups,
+  deriveAgentOptions,
+  eventIdentity,
+  normalizeDashboardActivityEvent,
+} from "./selectors";
+import {
+  activityAgentKey,
+  activityAgentLabel,
+  applyLockedFilters,
+  buildActivityQuery,
+  defaultActivityFilters,
+  sameActivityFilters,
+} from "./helpers";
 import { fetchActivity } from "./api";
 import {
   ActivityFilterActions,
   ActivityFilterFields,
 } from "./ActivityFilterMenu";
 import ActivityTimeline from "./ActivityTimeline";
-import {
-  applyLockedFilters,
-  buildActivityQuery,
-  defaultActivityFilters,
-  sameActivityFilters,
-} from "./helpers";
 import { useAllTabs } from "./hooks/useAllTabs";
-import { normalizeDashboardActivityEvent } from "./selectors";
 import type { ActivityFilters, DashboardActivityEvent } from "./types";
 
 interface Props {
@@ -64,22 +70,6 @@ export default function ActivityExplorer({
   const stableQuery = useRef(query);
   stableQuery.current = query;
 
-  const [sessions, setSessions] = useState<api.Session[]>([]);
-
-  useEffect(() => {
-    if (!embedded) return;
-    let cancelled = false;
-    void api
-      .fetchSessions()
-      .then((s) => {
-        if (!cancelled) setSessions(s);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [embedded]);
-
   useEffect(() => {
     setFilters((current) => {
       const next = {
@@ -119,9 +109,7 @@ export default function ActivityExplorer({
   }, [queryKey]);
 
   const stats = useMemo(() => {
-    const agents = new Set(
-      events.map((event) => event.agentId).filter(Boolean),
-    );
+    const agents = new Set(events.map(eventIdentity).filter(Boolean));
     const tabsSeen = new Set(
       events.map((event) => event.tabId).filter(Boolean),
     );
@@ -159,29 +147,43 @@ export default function ActivityExplorer({
   );
 
   const agentOptions = useMemo(() => {
-    const ids = new Set<string>();
-    for (const e of events) {
-      const agentId = (e.agentId || "").trim();
-      if (agentId) ids.add(agentId);
-    }
-    return Array.from(ids).sort();
+    return deriveAgentOptions(events);
   }, [events]);
 
   const sessionOptions = useMemo(() => {
     if (!effectiveFilters.agentId) return [];
-    return sessions
-      .filter((s) => s.agentId === effectiveFilters.agentId)
+    return deriveActivityGroups([], events)
+      .filter(
+        (s) =>
+          activityAgentKey(s.profileId, s.agentId) === effectiveFilters.agentId,
+      )
       .sort(
         (a, b) =>
           new Date(b.lastSeenAt).getTime() - new Date(a.lastSeenAt).getTime(),
       );
-  }, [sessions, effectiveFilters.agentId]);
+  }, [events, effectiveFilters.agentId]);
 
   const updateFilter = (key: keyof ActivityFilters, value: string) => {
     if (lockedFilters?.[key] !== undefined) {
       return;
     }
-    setFilters((current) => ({ ...current, [key]: value }));
+    setFilters((current) =>
+      applyLockedFilters(
+        {
+          ...current,
+          [key]: value,
+          ...(key === "profileId" || key === "workspaceId"
+            ? {
+                agentId: "",
+                sessionId: "",
+                credentialId: "",
+                ...(key === "profileId" ? { workspaceId: "" } : {}),
+              }
+            : {}),
+        },
+        lockedFilters,
+      ),
+    );
   };
 
   const handleProfileChange = (value: string) => {
@@ -275,7 +277,7 @@ export default function ActivityExplorer({
               <option value="">All</option>
               {agentOptions.map((id) => (
                 <option key={id} value={id}>
-                  {id}
+                  {activityAgentLabel(id)}
                 </option>
               ))}
             </Select>

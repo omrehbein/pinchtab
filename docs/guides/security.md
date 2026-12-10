@@ -179,16 +179,16 @@ curl -H "Authorization: Bearer <token>" http://127.0.0.1:9867/health
 
 CLI commands use the configured local server settings by default, and `PINCHTAB_TOKEN` can override the token for a single shell session.
 
-## Agent Sessions
+## Agent Credentials
 
-Agent sessions are reduced-distribution credentials for trusted automation, not a sandbox for untrusted clients.
+Agent credentials authenticate durable profile agent identities for trusted automation. They are not a sandbox for untrusted clients.
 
-- session-authenticated callers are blocked from dashboard/admin endpoint families such as config, session management, profile management, instance management, dashboard agent listings, and cache controls
-- session records can optionally carry explicit grants that narrow access further — set them at creation with `pinchtab session create --agent-id <agent-id> --profile-id <profile-id> --grant browse` or the `grants` field on `POST /sessions` (see [sessions](../reference/sessions.md#session-grants))
-- sessions without explicit grants can still use the normal non-admin automation API by default
-- a grant only narrows: every server-level capability gate still applies on top, so `--grant evaluate` does not re-enable `security.allowEvaluate` and no grant reaches an admin route
+- Credentials bind to the immutable `(profileId, agentId)` pair. All credentials for a pair share tabs and current-tab state. Revocation does not close tabs.
+- Credentials have no automatic expiry and no capability grants. Server-level security switches still apply; agent authentication does not enable disabled capabilities.
+- Agent callers cannot access dashboard/admin management surfaces, including configuration, profile and instance management, dashboard data, and other agents.
+- Configure root `agents.enabled` and `agents.mode` (`off` or `preferred`). Dashboard cookie settings remain under `sessions.dashboard`.
 
-That means agent sessions are appropriate for controlled environments where the caller is already trusted to drive browser automation but should not receive the full dashboard bearer token. They are not sufficient for hostile multi-tenant sharing or public internet exposure. For that kind of isolation, run separate PinchTab instances behind separate network and credential boundaries.
+Use separate instances and network/credential boundaries for hostile multi-tenant sharing. See [Profile Agents and Credentials](../reference/sessions.md) for management routes and CLI commands.
 
 ## Sensitive Endpoints
 
@@ -426,20 +426,19 @@ When browser automation is no longer needed, disable it:
 
 For short-lived or one-off usage, prefer `pinchtab server` (foreground process, exits when the terminal closes) over the daemon.
 
-Agent session credentials auto-expire after **30 minutes of idle** (`sessions.agent.idleTimeoutSec: 1800`) and have a **24-hour max lifetime** (`sessions.agent.maxLifetimeSec: 86400`) by default.
+Workspace credentials do not expire automatically. Explicitly revoke credentials that are no longer needed; stopping browser automation does not revoke credentials.
 
-## Agent Session Tokens
+### Credential Issuance and Authentication
 
-For automation, use a dedicated browser workspace token (`PINCHTAB_SESSION`) instead of exposing the server bearer token. The token:
+Register the immutable `(profileId,workspaceId)` identity with `POST /profiles/{profileId}/workspaces`, then issue a credential with `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials`. Registration returns no token. Issuance returns `{credentialId,workspaceId,profileId,token,createdAt,status}`; the plaintext token is shown only then. Tokens are persisted as hashes, not plaintext.
 
-- Maps to a specific `agentId` for activity tracking
-- Can be revoked without rotating the server token
-- Has configurable idle timeout and max lifetime
-- Never exposes the server bearer token to agents
+Use `Authorization: Workspace <token>`. The server also accepts the legacy `Agent` and `Session` authorization schemes and existing `ses_` token values for compatibility. CLI/native MCP use `BROWSER_WORKSPACE_TOKEN`; `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain legacy input aliases. Conflicting nonempty values are rejected before transmission. Workspace authentication failure is never retried with a bearer token.
 
-**Important:** Browser workspace sessions are designed for trusted environments. The session management API (`/sessions`) requires operator authority. Do not expose these endpoints to untrusted networks.
+Operator authority is required to register/list/inspect identities and issue credentials. `/workspace/me` requires Workspace authentication and returns own identity plus `credentialId`. Revocation through `POST /profiles/{profileId}/workspaces/{workspaceId}/credentials/{credentialId}/revoke` also requires operator authority; a Workspace credential cannot revoke itself. Credentials for the same pair share tabs and current-tab state. Revocation does not close tabs. Executor Agent attribution does not grant Workspace ownership.
 
-See [Reference: Agent Sessions](../reference/sessions.md) for configuration and API details.
+The `/profiles/{profileId}/agents` route family, `agentId` wire field and `/agent/me` remain compatibility adapters. The old `/sessions` agent endpoints are removed; browser saved-state sessions are unchanged.
+
+Keep operator endpoints and credentials off untrusted networks. See [Profile Workspaces and Credentials](../reference/sessions.md) for exact CLI commands and API routes.
 
 ## Related guides
 

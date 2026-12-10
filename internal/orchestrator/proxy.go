@@ -7,12 +7,13 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	iproxy "github.com/pinchtab/pinchtab/internal/proxy"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // proxyTabRequest is a generic handler that proxies requests to the instance
@@ -26,12 +27,12 @@ func (o *Orchestrator) proxyTabRequest(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 400, fmt.Errorf("tab id required"))
 		return
 	}
-	if sess, authenticated := session.FromRequest(r); authenticated {
+	if sess, authenticated := workspace.FromRequest(r); authenticated {
 		if _, err := extractOwnedTabID(r); err != nil {
 			httpx.Error(w, httpx.StatusForJSONDecodeError(err), err)
 			return
 		}
-		principal, ok := principalFor(sess.ProfileID, sess.AgentID)
+		principal, ok := principalFor(sess.ProfileID, sess.WorkspaceID)
 		if !ok || o.bindings == nil {
 			writeSessionResourceNotFound(w)
 			return
@@ -202,7 +203,12 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 	principal, hasPrincipal := principalForRequest(r)
 	if hasPrincipal {
 		headers.Set(activity.HeaderPTProfileID, principal.ProfileID)
-		headers.Set(activity.HeaderPTAgentID, principal.AgentID)
+		headers.Set(activity.HeaderWorkspaceID, principal.WorkspaceID)
+		if credential, ok := workspace.FromRequest(r); ok {
+			headers.Set(activity.HeaderCredentialID, credential.ID)
+		} else if handlers.IsTrustedInternalProxy(r) {
+			headers.Set(activity.HeaderCredentialID, r.Header.Get(activity.HeaderCredentialID))
+		}
 	}
 	if targetInst != nil {
 		headers.Set(activity.HeaderPTInstance, targetInst.ID)
@@ -239,7 +245,7 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 }
 
 func (o *Orchestrator) authorizeSessionInstance(w http.ResponseWriter, r *http.Request, inst *InstanceInternal) bool {
-	sess, authenticated := session.FromRequest(r)
+	sess, authenticated := workspace.FromRequest(r)
 	if !authenticated {
 		return true
 	}
@@ -256,7 +262,7 @@ func writeSessionResourceNotFound(w http.ResponseWriter) {
 
 func sessionAdminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, authenticated := session.FromRequest(r); authenticated {
+		if _, authenticated := workspace.FromRequest(r); authenticated {
 			writeSessionResourceNotFound(w)
 			return
 		}
@@ -265,11 +271,11 @@ func sessionAdminOnly(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (o *Orchestrator) sessionOwnedTabs(r *http.Request, instanceID string, fresh bool) ([]bridge.InstanceTab, bool) {
-	sess, authenticated := session.FromRequest(r)
+	sess, authenticated := workspace.FromRequest(r)
 	if !authenticated {
 		return nil, false
 	}
-	principal, ok := principalFor(sess.ProfileID, sess.AgentID)
+	principal, ok := principalFor(sess.ProfileID, sess.WorkspaceID)
 	if !ok || o.bindings == nil {
 		return []bridge.InstanceTab{}, true
 	}

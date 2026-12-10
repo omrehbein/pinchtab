@@ -1,4 +1,5 @@
 import type { DashboardActivityEvent } from "./types";
+import { activityAgentKey, activityGroupKey } from "./helpers";
 
 // Returns true for POST {tab}/handoff events (the pause action).
 export function isHandoffEvent(event: DashboardActivityEvent): boolean {
@@ -65,8 +66,9 @@ export function deriveHandoffIndex(
 
   for (const event of events) {
     if (!event.tabId || !handoffTabs.has(event.tabId)) continue;
-    if (event.sessionId) sessionsWithHandoff.add(event.sessionId);
-    if (event.agentId) agentsWithHandoff.add(event.agentId);
+    if (event.sessionId) sessionsWithHandoff.add(activityGroupKey(event));
+    if (event.agentId)
+      agentsWithHandoff.add(activityAgentKey(event.profileId, event.agentId));
   }
 
   return { sessionsWithHandoff, agentsWithHandoff };

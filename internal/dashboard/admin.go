@@ -11,7 +11,7 @@ import (
 type AdminDeps struct {
 	ConfigAPI     *ConfigAPI
 	AuthAPI       *AuthAPI
-	SessionAPI    *SessionAPI
+	AgentAPI      *WorkspaceAPI
 	Activity      activity.Recorder
 	ServerMetrics func() map[string]any
 }
@@ -21,8 +21,8 @@ func (d *Dashboard) RegisterAdminRoutes(mux *http.ServeMux, deps AdminDeps) {
 	d.RegisterHandlers(mux)
 	deps.ConfigAPI.RegisterHandlers(mux)
 	deps.AuthAPI.RegisterHandlers(mux)
-	if deps.SessionAPI != nil {
-		deps.SessionAPI.RegisterHandlers(mux)
+	if deps.AgentAPI != nil {
+		deps.AgentAPI.RegisterHandlers(mux)
 	}
 	activity.RegisterHandlers(mux, deps.Activity)
 	mux.HandleFunc("GET /api/metrics", func(w http.ResponseWriter, r *http.Request) {

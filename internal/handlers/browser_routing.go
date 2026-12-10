@@ -4,10 +4,11 @@ import (
 	"errors"
 	"net/http"
 
+	workspace "github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/browsers"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // browserRouting is the result of the shared browser-selection + capability
@@ -30,7 +31,7 @@ type browserRouting struct {
 func (h *Handlers) resolveBrowserForRequest(w http.ResponseWriter, r *http.Request, tabID, requestBrowser string,
 	intent browsers.RequestIntent) (browserRouting, bool) {
 	var sessionBrowser string
-	if sess, ok := session.FromRequest(r); ok && sess != nil {
+	if sess, ok := workspace.FromRequest(r); ok && sess != nil {
 		sessionBrowser = sess.Browser
 	}
 	if h.rejectBrowserConflictWithRunning(w, requestBrowser, sessionBrowser) {

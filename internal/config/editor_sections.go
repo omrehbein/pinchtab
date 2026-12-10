@@ -81,6 +81,11 @@ var configSections = []configSection{
 		get:  func(fc *FileConfig, f string) (string, error) { return getObservabilityField(&fc.Observability, f) },
 	},
 	{
+		name: "agents",
+		set:  func(fc *FileConfig, f, v string) error { return setAgentsField(&fc.Workspaces, f, v) },
+		get:  func(fc *FileConfig, f string) (string, error) { return getAgentsField(&fc.Workspaces, f) },
+	},
+	{
 		name: "sessions",
 		set:  func(fc *FileConfig, f, v string) error { return setSessionsField(&fc.Sessions, f, v) },
 		get:  func(fc *FileConfig, f string) (string, error) { return getSessionsField(&fc.Sessions, f) },
@@ -99,6 +104,9 @@ func lookupConfigSection(path string) (configSection, string, error) {
 		return configSection{}, "", fmt.Errorf("invalid path %q (expected section.field, e.g., server.port)", path)
 	}
 	name, field := parts[0], parts[1]
+	if name == "workspaces" {
+		name = "agents"
+	}
 	for _, section := range configSections {
 		if section.name == name {
 			return section, field, nil

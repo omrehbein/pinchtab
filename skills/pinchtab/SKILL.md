@@ -27,7 +27,7 @@ CLI-first browser skill. Use `pinchtab` commands.
 
 ## Core Workflow
 
-1. Initialize the task browser workspace before the first browser command. Use the task-provided `PINCHTAB_SESSION`.
+1. Use the task-provided `BROWSER_WORKSPACE_TOKEN` for the authorized `[profileId, workspaceId]` before the first browser command. Workspace credentials authenticate that pair; they do not define ownership.
 2. Navigate: `pinchtab nav <url> --snap` — auto-starts the local server if needed, then returns tab ID + interactive snapshot in one call.
 3. Interact: `pinchtab click <ref> --snap-diff` — returns OK + only changed elements (most token-efficient).
    - Click behavior: omit `--mode` for the normal click path, use `--mode dom`, or use `--mode dispatch`.
@@ -53,7 +53,7 @@ Fallback observation (when `--snap` wasn't used):
 - `pinchtab snap --full` — all nodes as JSON (for debugging).
 - `pinchtab text` — content only (use when snap is missing prose you need).
 
-Rules: only `nav <url>` and `session create` auto-start the default local server; `snap`, `text`, `html`, `find`, and action commands operate on an already-running server/current tab. Explicit `--server` / `PINCHTAB_SERVER` targets are never auto-started. Never act on stale refs; screenshots only for visual/debug; choose the instance/profile up front for multi-site work.
+Rules: only `nav <url>` and `workspace create` (legacy `agent create`) auto-start the default local server; `snap`, `text`, `html`, `find`, and action commands operate on an already-running server/current tab. Explicit `--server` / `PINCHTAB_SERVER` targets are never auto-started. Never act on stale refs; screenshots only for visual/debug; choose the instance/profile up front for multi-site work.
 
 ## Safety Defaults
 
@@ -137,14 +137,16 @@ pinchtab tab close <tab-id>
 pinchtab instance navigate <instance-id> <url>
 ```
 
-Create a browser workspace before the first `nav` so unscoped commands consistently target the current tab:
+When authorized to register a Workspace and issue a credential, use the exact task-provided `BROWSER_WORKSPACE_ID` and profile before the first `nav`; do not derive ownership from an executor Agent ID:
 
 ```bash
 export PINCHTAB_PROFILE_ID=$(pinchtab profiles --json | jq -r '.[] | select(.name == "work") | .id')
-export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
+export BROWSER_WORKSPACE_TOKEN=$(pinchtab workspace create --workspace-id "$BROWSER_WORKSPACE_ID" --profile-id "$PINCHTAB_PROFILE_ID")
 ```
 
-After `PINCHTAB_SESSION` is set, subsequent commands use the current tab automatically — no `--new-tab` or `--tab <id>` needed.
+After `BROWSER_WORKSPACE_TOKEN` is set, unscoped commands use that Workspace’s current tab. `workspace create` registers the unique `[profileId, workspaceId]` pair and issues a credential; additional credentials for the same pair share tabs and the current tab. A credential never creates a separate owner. In DSH, `workspaceId` is the exact trusted `agent.session.id`; the host Agent remains the executor. `browserContextId` remains a technical CDP context, not a Workspace.
+
+Compatibility inputs remain supported: CLI `agent` and `--agent-id` aliases, `PINCHTAB_AGENT_TOKEN`, `PINCHTAB_SESSION`, and HTTP `Authorization: Agent` / `Authorization: Session`. Primary clients send `Authorization: Workspace`; conflicting nonempty credential aliases are rejected. See [environment variables](references/env.md) for configuration precedence.
 
 State commands are sensitive and only belong in a user-approved diagnostics workflow:
 

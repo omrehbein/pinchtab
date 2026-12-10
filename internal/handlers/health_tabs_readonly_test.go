@@ -12,7 +12,6 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 type listedBridge struct {
@@ -59,7 +58,7 @@ func (f *tabsListingFixture) list(t *testing.T, scoped bool) []string {
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, "/tabs", nil)
 	if scoped {
-		req = session.WithSession(req, &session.Session{ID: listingSession})
+		req = agent.WithSession(req, &agent.Session{ID: listingSession})
 	}
 	w := httptest.NewRecorder()
 	f.h.HandleTabs(w, req)

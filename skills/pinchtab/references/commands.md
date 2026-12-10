@@ -43,7 +43,7 @@ Check if the server is running and healthy.
 ## Browser Commands
 
 ### `pinchtab nav <url>`
-Navigate the current tracked tab to a URL, or create one when no current tab is available. This is the browser command that auto-starts the default local server when it is not already running. Set `PINCHTAB_SESSION` before `nav` so later unscoped commands consistently target the current tab.
+Navigate the current tracked tab to a URL, or create one when no current tab is available. This is the browser command that auto-starts the default local server when it is not already running. Set `BROWSER_WORKSPACE_TOKEN` before `nav` so later unscoped commands consistently target the current tab.
 
 ```bash
 pinchtab nav https://pinchtab.com
@@ -76,7 +76,7 @@ pinchtab nav <url> --new-tab # Open a new tab and navigate it
 pinchtab tab close <tabId>   # Close specific tab
 ```
 
-Unscoped commands target the current tab. `PINCHTAB_SESSION` is preferred; `--tab <id>` overrides the current target explicitly.
+Unscoped commands target the current tab. `BROWSER_WORKSPACE_TOKEN` is preferred; `--tab <id>` overrides the current target explicitly.
 
 ---
 
@@ -440,6 +440,18 @@ pinchtab instance start --profile work
 ### `pinchtab instance list`
 List running PinchTab instances across profiles (`pinchtab instances` is a deprecated alias).
 
+### Workspace Credentials
+
+`pinchtab workspace create --workspace-id <workspace-id> --profile-id <profile-id>` registers the exact profile/Workspace pair and prints a newly issued token. Use the task-provided Workspace ID; in DSH it is the exact trusted `agent.session.id`, not the executor Agent ID. Capture the token securely as `BROWSER_WORKSPACE_TOKEN`, never in logs.
+
+- `pinchtab workspace list --profile-id <id>` lists unique Workspaces.
+- `pinchtab workspace info [workspace-id] --profile-id <id>` inspects a Workspace; `pinchtab workspace info` uses `/workspace/me`.
+- `pinchtab workspace credential <workspace-id> --profile-id <id>` issues another credential for the same pair.
+- `pinchtab workspace credentials <workspace-id> --profile-id <id>` lists only `credentialId` and `status` for the pair. It requires an explicit nonempty `PINCHTAB_TOKEN`; unset `BROWSER_WORKSPACE_TOKEN`, `PINCHTAB_AGENT_TOKEN`, and `PINCHTAB_SESSION` first.
+- `pinchtab workspace revoke <workspace-id> <credential-id> --profile-id <id>` revokes one credential.
+
+Credentials for the same `[profileId, workspaceId]` share browser tabs and the current tab; `credentialId` correlates authentication, never ownership. CLI `agent` and `--agent-id` remain compatibility aliases. `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain input aliases for `BROWSER_WORKSPACE_TOKEN`; conflicting nonempty values are rejected.
+
 ### Other commands agents commonly need
 
 ```bash
@@ -450,7 +462,7 @@ pinchtab pdf --output page.pdf
 pinchtab dialog accept | dismiss  # answer a JS dialog; other page commands refuse with dialog_blocked while one is open
 pinchtab upload <file> --selector "input[type=file]"   # needs security.allowUpload
 export PINCHTAB_PROFILE_ID=$(pinchtab profiles --json | jq -r '.[] | select(.name == "work") | .id')
-export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
+export BROWSER_WORKSPACE_TOKEN=$(pinchtab workspace create --workspace-id "$BROWSER_WORKSPACE_ID" --profile-id "$PINCHTAB_PROFILE_ID")
 pinchtab console --json            # raw envelope: jq '.console[]'
 pinchtab errors --json             # raw envelope: jq '.errors[]'
 pinchtab state save <name> | load <name> | show <name> | delete <name> | list | clean

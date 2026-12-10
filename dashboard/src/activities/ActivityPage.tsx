@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useLocation } from "react-router-dom";
 import type { ActivityFilters } from "./types";
-import AgentActivityWorkspace from "./AgentActivityWorkspace";
+import ActivityConsole from "./ActivityConsole.tsx";
 
 interface ActivityPageLocationState {
   profileName?: string;
@@ -25,7 +25,7 @@ export default function ActivityPage() {
   );
 
   return (
-    <AgentActivityWorkspace
+    <ActivityConsole
       key={location.key}
       initialFilters={initialFilters}
       defaultSidebarTab="activities"

@@ -32,31 +32,18 @@ func WriteCommandHints(out io.Writer, heading string, hints []CommandHint, width
 	}
 }
 
-// SessionCreateCommand is the one spelling of the create-a-session command, so
-// every place that recommends it stays in lockstep.
-const SessionCreateCommand = "export PINCHTAB_SESSION=$(pinchtab session create --agent-id <agent-id> --profile-id <profile-id>)"
+// WorkspaceCreateCommand registers the owner and issues its first credential.
+const WorkspaceCreateCommand = "export BROWSER_WORKSPACE_TOKEN=$(pinchtab workspace create --workspace-id <workspace-id> --profile-id <profile-id>)"
 
-// NoSessionHint is the single wording for "this caller has no agent session".
-// The CLI cannot tell whether the server has sessions enabled, so this must be
-// true in BOTH states: the applicable half leads, the prerequisite survives as a
-// conditional fallback, and the command ends the line so lifting it to
-// end-of-line yields exactly the command — it is the only place that command is
-// published, and its readers are agents.
-//
-// The THIRD state is a bridge, where no config value mounts the family at all, so the
-// fallback must not name a config edit as the universal enabler: it is one of two
-// enablers, and the other is running a different process. The clause therefore attributes
-// each remedy to the mode it works in rather than prescribing one for both. The command
-// itself is unconditional — creating a session is what the caller wanted in every state,
-// and the server now answers each with its own code and remedy if it cannot.
-const NoSessionHint = "no browser workspace is set. Create one now; if unavailable, enable sessions.agent.enabled in config.json " +
-	"and restart the full server. Bridge mode does not support browser workspaces. The command is: " +
-	SessionCreateCommand
+// NoWorkspaceHint distinguishes missing credentials from unavailable server policy.
+const NoWorkspaceHint = "no workspace credential is set. Create one now; if unavailable, enable workspaces.enabled in config.json " +
+	"and restart the full server. Bridge mode does not support workspace credentials. The command is: " +
+	WorkspaceCreateCommand
 
 // NextStepsRunningHints is the "Next steps" group shown when the server is up;
 // shared by the root banner and `pinchtab health` so the two stay in lockstep.
 var NextStepsRunningHints = []CommandHint{
-	{SessionCreateCommand, "# initialize the browser workspace"},
+	{WorkspaceCreateCommand, "# register the profile workspace and issue a credential"},
 	{"pinchtab nav <url>", "# navigate the current tab (headless by default)"},
 	{"pinchtab snap", "# inspect interactive elements"},
 }

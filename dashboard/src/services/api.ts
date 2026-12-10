@@ -14,6 +14,7 @@ export * from "./api/instances";
 export * from "./api/tabs";
 export * from "./api/monitoring";
 export * from "./api/agents";
+export * from "./api/workspaces";
 export * from "./api/activity";
 export * from "./api/auth";
 export * from "./api/config";

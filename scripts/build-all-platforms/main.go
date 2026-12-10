@@ -2,6 +2,7 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"io/fs"
 	"os"
@@ -11,11 +12,28 @@ import (
 )
 
 func main() {
-	for _, dir := range []string{"dashboard", "plugins/openclaw"} {
+	dashboardOnly := flag.Bool("dashboard-only", false, "Build and embed only the dashboard")
+	flag.Parse()
+	toolBin, err := filepath.Abs(filepath.Join(".tools", "bin"))
+	if err != nil {
+		fail(err)
+	}
+	directories := []string{"dashboard"}
+	if !*dashboardOnly {
+		directories = append(directories, "plugins/openclaw")
+	}
+	for _, dir := range directories {
 		fmt.Println("Building", dir)
 		// #nosec G204 -- Fixed executable, arguments and project-owned directories.
 		cmd := exec.Command("bun", "run", "build")
 		cmd.Dir = dir
+		for _, env := range os.Environ() {
+			key, _, _ := strings.Cut(env, "=")
+			if !strings.EqualFold(key, "PATH") {
+				cmd.Env = append(cmd.Env, env)
+			}
+		}
+		cmd.Env = append(cmd.Env, "PATH="+toolBin+string(os.PathListSeparator)+os.Getenv("PATH"))
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			fail(fmt.Errorf("build %s: %w", dir, err))
@@ -23,6 +41,10 @@ func main() {
 	}
 	if err := copyDashboard(); err != nil {
 		fail(fmt.Errorf("embed dashboard: %w", err))
+	}
+	if *dashboardOnly {
+		fmt.Println("Build complete: dashboard embedded in internal/dashboard/dashboard/")
+		return
 	}
 	for _, targetOS := range []string{"windows", "linux", "darwin"} {
 		for _, arch := range []string{"amd64", "arm64"} {

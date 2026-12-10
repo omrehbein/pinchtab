@@ -43,7 +43,7 @@ Check if the server is running and healthy.
 ## Browser Commands
 
 ### `pinchtab nav <url>`
-Navigate the current tracked tab to a URL, or create one when no current tab is available. This is the browser command that auto-starts the default local server when it is not already running. Set `PINCHTAB_SESSION` before `nav` so later unscoped commands consistently target the current tab.
+Navigate the current tracked tab to a URL, or create one when no current tab is available. This is the browser command that auto-starts the default local server when it is not already running. Set `PINCHTAB_AGENT_TOKEN` before `nav` so later unscoped commands consistently target the current tab.
 
 ```bash
 pinchtab nav https://pinchtab.com
@@ -76,7 +76,7 @@ pinchtab nav <url> --new-tab # Open a new tab and navigate it
 pinchtab tab close <tabId>   # Close specific tab
 ```
 
-Unscoped commands target the current tab. `PINCHTAB_SESSION` is preferred; `--tab <id>` overrides the current target explicitly.
+Unscoped commands target the current tab. `PINCHTAB_AGENT_TOKEN` is preferred; `--tab <id>` overrides the current target explicitly.
 
 ---
 
@@ -450,7 +450,7 @@ pinchtab pdf --output page.pdf
 pinchtab dialog accept | dismiss  # answer a JS dialog; other page commands refuse with dialog_blocked while one is open
 pinchtab upload <file> --selector "input[type=file]"   # needs security.allowUpload
 export PINCHTAB_PROFILE_ID=$(pinchtab profiles --json | jq -r '.[] | select(.name == "work") | .id')
-export PINCHTAB_SESSION=$(pinchtab session create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
+export PINCHTAB_AGENT_TOKEN=$(pinchtab agent create --agent-id myagent --profile-id "$PINCHTAB_PROFILE_ID")
 pinchtab console --json            # raw envelope: jq '.console[]'
 pinchtab errors --json             # raw envelope: jq '.errors[]'
 pinchtab state save <name> | load <name> | show <name> | delete <name> | list | clean

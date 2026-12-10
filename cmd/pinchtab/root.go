@@ -21,7 +21,7 @@ var rootCmd = &cobra.Command{
 browsers, manage tabs, and perform interactive tasks.
 
 Advisory hints — the ones about a steady state you may have chosen, such as
-running without an agent session — print once per run. Silence them with
+running without a workspace credential — print once per run. Silence them with
 ` + output.HintsEnv + `=` + output.HintsOff + `.`,
 	Example: `  pinchtab server
   pinchtab nav https://pinchtab.com`,

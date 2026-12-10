@@ -92,6 +92,7 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 					key == "forwarded" || key == "x-forwarded-for" || key == "x-forwarded-host" ||
 					key == "x-forwarded-proto" || key == "x-real-ip" || key == "x-request-id" ||
 					strings.HasPrefix(key, strings.ToLower(types.HeaderPrefix)) ||
+					strings.EqualFold(name, activity.HeaderWorkspaceID) || strings.EqualFold(name, activity.HeaderCredentialID) ||
 					websocket && key != "origin" && key != "user-agent" &&
 						key != "sec-websocket-key" && key != "sec-websocket-version" &&
 						key != "sec-websocket-protocol" && key != "sec-websocket-extensions" {

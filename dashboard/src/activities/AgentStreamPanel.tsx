@@ -1,13 +1,17 @@
 import { useLayoutEffect, useRef } from "react";
 import { EmptyState } from "../components/atoms";
-import type { Session } from "../services/api";
+import type {
+  ActivityFilters,
+  ActivityGroup,
+  DashboardActivityEvent,
+} from "./types";
 import ActivityItemLine from "./ActivityItemLine";
 import { isHandoffEvent } from "./handoffState";
-import type { ActivityFilters, DashboardActivityEvent } from "./types";
+import { activityGroupKey, matchesActivityGroup } from "./helpers";
 
 interface AgentStreamPanelProps {
   events: DashboardActivityEvent[];
-  sessions?: Session[];
+  sessions?: ActivityGroup[];
   error: string;
   loading: boolean;
   copyTabId?: boolean;
@@ -102,7 +106,7 @@ export default function AgentStreamPanel({
               return events.map((event, index) => {
                 const suppressSessionLabel =
                   Boolean(activeSessionId) &&
-                  event.sessionId === activeSessionId;
+                  matchesActivityGroup(event, activeSessionId ?? "");
                 // Only show badge on the MOST RECENT handoff event per tab
                 const eventKey = event.requestId || event.timestamp;
                 const inHandoff =
@@ -119,7 +123,7 @@ export default function AgentStreamPanel({
                       suppressSessionLabel
                         ? undefined
                         : event.sessionId
-                          ? sessionLabels.get(event.sessionId)
+                          ? sessionLabels.get(activityGroupKey(event))
                           : "anonymous"
                     }
                     inHandoff={inHandoff}

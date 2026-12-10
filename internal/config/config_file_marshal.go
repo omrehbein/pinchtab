@@ -268,7 +268,10 @@ func (fc FileConfig) MarshalJSON() ([]byte, error) {
 				},
 			},
 		},
+		Workspaces: agentConfigJSON{Enabled: fc.Workspaces.Enabled, Mode: fc.Workspaces.Mode},
+		Agents:     agentConfigJSON{Enabled: fc.Workspaces.Enabled, Mode: fc.Workspaces.Mode},
 		Sessions: sessionsFileConfigJSON{
+			Agent: agentConfigJSON{Enabled: fc.Workspaces.Enabled, Mode: fc.Workspaces.Mode},
 			Dashboard: dashboardSessionConfigJSON{
 				Persist:                       fc.Sessions.Dashboard.Persist,
 				IdleTimeoutSec:                fc.Sessions.Dashboard.IdleTimeoutSec,
@@ -276,12 +279,6 @@ func (fc FileConfig) MarshalJSON() ([]byte, error) {
 				ElevationWindowSec:            fc.Sessions.Dashboard.ElevationWindowSec,
 				PersistElevationAcrossRestart: fc.Sessions.Dashboard.PersistElevationAcrossRestart,
 				RequireElevation:              fc.Sessions.Dashboard.RequireElevation,
-			},
-			Agent: agentSessionConfigJSON{
-				Enabled:        fc.Sessions.Agent.Enabled,
-				Mode:           fc.Sessions.Agent.Mode,
-				IdleTimeoutSec: fc.Sessions.Agent.IdleTimeoutSec,
-				MaxLifetimeSec: fc.Sessions.Agent.MaxLifetimeSec,
 			},
 		},
 		AutoSolver: autoSolverFileConfigJSON{
@@ -379,7 +376,7 @@ func (fc *FileConfig) UnmarshalJSON(data []byte) error {
 	}
 	*fc = FileConfig(tmp)
 	NormalizeFileConfigAliasesFromJSON(fc, data)
-	return nil
+	return applyWorkspacePolicy(fc, data)
 }
 
 func FileConfigFromRuntime(cfg *RuntimeConfig) FileConfig {
@@ -401,6 +398,7 @@ func FileConfigFromRuntime(cfg *RuntimeConfig) FileConfig {
 		Timeouts:         timeoutsConfigFromRuntime(cfg),
 		Observability:    observabilityConfigFromRuntime(cfg),
 		Sessions:         sessionsConfigFromRuntime(cfg),
+		Workspaces:       WorkspaceFileConfig{Enabled: ptr(cfg.Workspaces.Enabled), Mode: cfg.Workspaces.Mode},
 		AutoSolver:       autoSolverConfigFromRuntime(cfg),
 		Browsers:         BrowsersConfig{Default: browsersDefault, Available: cloneStringSlice(cfg.BrowsersAvailable)},
 	}
@@ -556,7 +554,6 @@ func observabilityConfigFromRuntime(cfg *RuntimeConfig) ObservabilityFileConfig 
 
 func sessionsConfigFromRuntime(cfg *RuntimeConfig) SessionsFileConfig {
 	dashboard := cfg.Sessions.Dashboard
-	agent := cfg.Sessions.Agent
 	return SessionsFileConfig{
 		Dashboard: DashboardSessionFileConfig{
 			Persist:                       ptr(dashboard.Persist),
@@ -565,12 +562,6 @@ func sessionsConfigFromRuntime(cfg *RuntimeConfig) SessionsFileConfig {
 			ElevationWindowSec:            secondsPtr(dashboard.ElevationWindow),
 			PersistElevationAcrossRestart: ptr(dashboard.PersistElevationAcrossRestart),
 			RequireElevation:              ptr(dashboard.RequireElevation),
-		},
-		Agent: AgentSessionFileConfig{
-			Enabled:        ptr(agent.Enabled),
-			Mode:           agent.Mode,
-			IdleTimeoutSec: secondsPtr(agent.IdleTimeout),
-			MaxLifetimeSec: secondsPtr(agent.MaxLifetime),
 		},
 	}
 }

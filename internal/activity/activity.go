@@ -39,26 +39,28 @@ type EventSourceConfig struct {
 }
 
 type Event struct {
-	Timestamp   time.Time                 `json:"timestamp"`
-	Source      string                    `json:"source"`
-	RequestID   string                    `json:"requestId,omitempty"`
-	SessionID   string                    `json:"sessionId,omitempty"`
-	AgentID     string                    `json:"agentId,omitempty"`
-	Method      string                    `json:"method"`
-	Path        string                    `json:"path"`
-	Status      int                       `json:"status"`
-	DurationMs  int64                     `json:"durationMs"`
-	RemoteAddr  string                    `json:"remoteAddr,omitempty"`
-	InstanceID  string                    `json:"instanceId,omitempty"`
-	ProfileID   string                    `json:"profileId,omitempty"`
-	ProfileName string                    `json:"profileName,omitempty"`
-	TabID       string                    `json:"tabId,omitempty"`
-	URL         string                    `json:"url,omitempty"`
-	Action      string                    `json:"action,omitempty"`
-	Route       *browserops.RouteMetadata `json:"route,omitempty"`
-	Ref         string                    `json:"ref,omitempty"`
-	Code        string                    `json:"code,omitempty"`
-	Error       string                    `json:"error,omitempty"`
+	Timestamp    time.Time                 `json:"timestamp"`
+	Source       string                    `json:"source"`
+	RequestID    string                    `json:"requestId,omitempty"`
+	SessionID    string                    `json:"sessionId,omitempty"`
+	WorkspaceID  string                    `json:"workspaceId,omitempty"`
+	CredentialID string                    `json:"credentialId,omitempty"`
+	AgentID      string                    `json:"agentId,omitempty"`
+	Method       string                    `json:"method"`
+	Path         string                    `json:"path"`
+	Status       int                       `json:"status"`
+	DurationMs   int64                     `json:"durationMs"`
+	RemoteAddr   string                    `json:"remoteAddr,omitempty"`
+	InstanceID   string                    `json:"instanceId,omitempty"`
+	ProfileID    string                    `json:"profileId,omitempty"`
+	ProfileName  string                    `json:"profileName,omitempty"`
+	TabID        string                    `json:"tabId,omitempty"`
+	URL          string                    `json:"url,omitempty"`
+	Action       string                    `json:"action,omitempty"`
+	Route        *browserops.RouteMetadata `json:"route,omitempty"`
+	Ref          string                    `json:"ref,omitempty"`
+	Code         string                    `json:"code,omitempty"`
+	Error        string                    `json:"error,omitempty"`
 	// Steps is present only for a multi-step run (/actions, /macro), where the
 	// request's own status says nothing about how the steps went: the envelope
 	// answers 200 whatever happened inside it. The zeros inside are meaningful,

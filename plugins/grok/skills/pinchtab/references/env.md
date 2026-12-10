@@ -10,14 +10,14 @@ For agent workflows, most runtime behavior should be configured through `config.
 |---|---|---|
 | `PINCHTAB_TOKEN` | Authenticate CLI or MCP requests to a protected server | Sent as `Authorization: Bearer ...` |
 | `PINCHTAB_CONFIG` | Override the config file path | Prefer this over ad hoc env overrides when automating |
-| `PINCHTAB_SESSION` | Agent session token | Sent as `Authorization: Session ...`; takes precedence over `PINCHTAB_TOKEN` |
+| `PINCHTAB_AGENT_TOKEN` | Profile agent credential | Sent as `Authorization: Agent ...`; takes precedence over `PINCHTAB_TOKEN` |
 | `PINCHTAB_SERVER` | Same as `--server` | Targets that server instead of auto-starting a local one |
 | `PINCHTAB_AGENT_ID` | Same as `--agent-id` | Records caller identity in activity |
 | `PINCHTAB_HINTS` | `off` silences CLI advisory hints | |
 
 ## Targeting remote servers
 
-Use the `--server` CLI flag instead of environment variables, and pair it with that host's credential — the CLI never sends the local config's `server.token` to a remote host, so without `PINCHTAB_TOKEN` (or `PINCHTAB_SESSION`) it exits with an error:
+Use the `--server` CLI flag instead of environment variables, and pair it with that host's credential — the CLI never sends the local config's `server.token` to a remote host, so without `PINCHTAB_TOKEN` (or `PINCHTAB_AGENT_TOKEN`) it exits with an error:
 
 ```bash
 PINCHTAB_TOKEN=<that-host-token> pinchtab --server http://192.168.1.50:9867 snap
@@ -46,11 +46,11 @@ unscoped commands. PinchTab remembers the current tab automatically. Use
 For revocable authentication, use:
 
 ```bash
-PINCHTAB_SESSION=ses_...
+PINCHTAB_AGENT_TOKEN=ses_...
 ```
 
-When `PINCHTAB_SESSION` is set, the CLI uses `Authorization: Session <token>` instead of bearer auth. The credential can be revoked independently.
+When `PINCHTAB_AGENT_TOKEN` is set, the CLI uses `Authorization: Agent <token>` instead of bearer auth. The credential can be revoked independently by an operator. `PINCHTAB_SESSION` remains a read fallback; if both variables are nonempty and differ, requests are rejected. The server accepts legacy `Session` headers; clients send `Agent` even for existing `ses_` tokens. Agent authentication failure never triggers bearer retry.
 
-A session token cannot use admin routes (`/instances*`, `/profiles*`, `/sessions*`, config): start instances and create profiles with `PINCHTAB_TOKEN` before exporting `PINCHTAB_SESSION`. Sessions exist only on `pinchtab server`, not on a standalone `pinchtab bridge`.
+An agent credential cannot use admin routes (`/instances*`, `/profiles*`, config): use operator credentials for profile-agent registration, credential issuance, and revocation before exporting `PINCHTAB_AGENT_TOKEN`. Agent credentials exist only on `pinchtab server`, not on a standalone `pinchtab bridge`. They are durable without automatic expiry or grants; credentials for the same `(profileId, agentId)` share tabs, and revocation does not close tabs.
 
 Everything else should be handled through config, profiles, instances, and the `--server` flag.

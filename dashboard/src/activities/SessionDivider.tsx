@@ -1,8 +1,8 @@
 import { IconBolt } from "../components/atoms/Icon";
-import type { Session } from "../services/api";
+import type { ActivityGroup } from "./types";
 
 interface SessionDividerProps {
-  session?: Session;
+  session?: ActivityGroup;
   sessionId: string;
   timestamp: string;
 }

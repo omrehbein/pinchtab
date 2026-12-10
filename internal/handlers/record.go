@@ -118,7 +118,7 @@ type recorder struct {
 	tabCtx       context.Context
 	tabCancel    context.CancelFunc
 	tabID        string
-	owner        string // opaque key derived from authenticated session, never exposed
+	owner        string // serialized profile/workspace pair, never exposed
 	format       string
 	fps          int
 	quality      int
@@ -141,6 +141,7 @@ func (rec *recorder) start(tabCtx context.Context, tabID, owner, format string, 
 	if rec.state == stateAborted || rec.state == stateFinished {
 		rec.cleanup()
 		rec.state = stateIdle
+		rec.owner = ""
 		rec.stopReason = ""
 	}
 	if rec.state != stateIdle {
@@ -176,6 +177,11 @@ func (rec *recorder) start(tabCtx context.Context, tabID, owner, format string, 
 
 func (rec *recorder) stop(callerOwner, outputPath string) (RecordStopResult, error) {
 	rec.mu.Lock()
+	if callerOwner != rec.owner {
+		rec.mu.Unlock()
+		return RecordStopResult{}, fmt.Errorf("recording owned by another workspace")
+	}
+
 	if rec.state == stateIdle || rec.state == stateAborted {
 		rec.mu.Unlock()
 		return RecordStopResult{}, fmt.Errorf("no active recording")
@@ -192,10 +198,6 @@ func (rec *recorder) stop(callerOwner, outputPath string) (RecordStopResult, err
 	if rec.state == stateStopping || rec.state == stateFinished {
 		rec.mu.Unlock()
 		return RecordStopResult{}, fmt.Errorf("no active recording")
-	}
-	if rec.owner != "" && callerOwner != rec.owner {
-		rec.mu.Unlock()
-		return RecordStopResult{}, fmt.Errorf("recording owned by another session")
 	}
 	rec.state = stateStopping
 	rec.outputPath = outputPath
@@ -325,7 +327,11 @@ func (rec *recorder) cleanup() {
 		_ = os.RemoveAll(rec.tmpDir)
 	}
 	rec.tmpDir = ""
-	rec.owner = ""
+	// Aborted status retains tab and reason, so its owner must survive too.
+	// A new start discards that terminal status and replaces the owner under mu.
+	if rec.state != stateAborted {
+		rec.owner = ""
+	}
 	rec.outputPath = ""
 	rec.encodeErr = nil
 	rec.encodeWarn = ""
@@ -340,9 +346,22 @@ func (rec *recorder) activeFormat() string {
 	return rec.format
 }
 
+func (rec *recorder) statusForOwner(owner string) (RecordingStatus, error) {
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.state != stateIdle && rec.owner != owner {
+		return RecordingStatus{}, fmt.Errorf("recording owned by another workspace")
+	}
+	return rec.statusLocked(), nil
+}
+
 func (rec *recorder) status() RecordingStatus {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
+	return rec.statusLocked()
+}
+
+func (rec *recorder) statusLocked() RecordingStatus {
 
 	if rec.state == stateIdle {
 		return RecordingStatus{State: stateIdle.String()}

@@ -11,7 +11,26 @@ export type DashboardActivityEvent = ActivityLogEvent & {
 };
 export type DashboardActivityResponse = ActivityLogResponse;
 
+export type ActivitySidebarTab = "agents" | "activities" | "workspaces";
+
+// Activity correlation grouping, never a credential or ownership identity.
+export interface ActivityGroup {
+  id: string;
+  profileId?: string;
+  workspaceId?: string;
+  sessionId?: string;
+  agentId: string;
+  label?: string;
+  createdAt: string;
+  lastSeenAt: string;
+  expiresAt: string;
+  status: string;
+}
+
 export interface ActivityFilters {
+  profileId?: string;
+  workspaceId?: string;
+  credentialId?: string;
   agentId: string;
   tabId: string;
   instanceId: string;
@@ -24,6 +43,8 @@ export interface ActivityFilters {
 }
 
 export interface ActivityQuery {
+  workspaceId?: string;
+  credentialId?: string;
   source?: string;
   requestId?: string;
   sessionId?: string;

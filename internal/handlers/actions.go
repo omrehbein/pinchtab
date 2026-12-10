@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/bridge"
@@ -24,7 +26,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/remedy"
 	"github.com/pinchtab/pinchtab/internal/routes"
 	"github.com/pinchtab/pinchtab/internal/selector"
-	"github.com/pinchtab/pinchtab/internal/session"
 	"github.com/pinchtab/semantic/recovery"
 )
 
@@ -1090,7 +1091,7 @@ func (h *Handlers) HandleMacro(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var macroSessionBrowser string
-	if sess, ok := session.FromRequest(r); ok && sess != nil {
+	if sess, ok := workspace.FromRequest(r); ok && sess != nil {
 		macroSessionBrowser = sess.Browser
 	}
 	var macroInstanceBrowser string

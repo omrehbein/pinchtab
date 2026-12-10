@@ -20,7 +20,7 @@ openclaw plugins install @pinchtab/pinchtab
 openclaw gateway restart
 ```
 
-By default the plugin auto-discovers local PinchTab settings from `~/.pinchtab/config.json`. If discovery succeeds, you usually do not need to set `baseUrl` or `token` manually. The plugin still requires `profileId`: use the immutable `id` returned by `pinchtab profiles list --json`. Agent sessions must also be enabled on the PinchTab server (`sessions.agent.enabled: true`, mode `preferred` or `required`). Prefer a local or otherwise fully trusted PinchTab server.
+By default the plugin auto-discovers local PinchTab settings from `~/.pinchtab/config.json`. If discovery succeeds, you usually do not need to set `baseUrl` or `token` manually. The plugin still requires `profileId`: use the immutable `id` returned by `pinchtab profiles list --json`. Workspace authentication must also be enabled on the PinchTab server (`workspaces.enabled: true`, mode `preferred`). The adapter uses the existing OpenClaw host `agentId` value as its `workspaceId`, registers `/profiles/{profileId}/workspaces`, then issues and caches a Workspace credential by `[profileId, workspaceId]`. The host Agent remains distinct from this browser ownership pair. Credentials for the same identity share browser tabs and the current tab; tokens are not returned in tool results. Prefer a local or otherwise fully trusted PinchTab server.
 
 ## Configure
 
@@ -77,8 +77,8 @@ By default the plugin auto-discovers local PinchTab settings from `~/.pinchtab/c
 The plugin does not launch the server for you. Start PinchTab separately:
 
 ```bash
-# Local — config.json must serve agent sessions:
-# { "sessions": { "agent": { "enabled": true, "mode": "preferred" } } }
+# Local — config.json must serve registered Workspaces:
+# { "workspaces": { "enabled": true, "mode": "preferred" } }
 PINCHTAB_TOKEN=my-secret pinchtab server &
 
 # Docker

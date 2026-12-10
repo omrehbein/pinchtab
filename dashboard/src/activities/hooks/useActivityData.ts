@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import * as api from "../../services/api";
 import type { ActivityEvent, InstanceTab } from "../../types";
 import { fetchActivity } from "../api";
-import { buildActivityQuery } from "../helpers";
+import { buildActivityQuery, parseActivityAgentKey } from "../helpers";
 import {
   normalizeDashboardActivityEvent,
   withClearedSessionFilter,
@@ -21,8 +21,9 @@ export interface UseActivityDataResult {
   catalogEvents: DashboardActivityEvent[];
   threadEvents: DashboardActivityEvent[];
   tabs: InstanceTab[];
-  agentSessions: api.Session[];
-  setAgentSessions: React.Dispatch<React.SetStateAction<api.Session[]>>;
+  profileWorkspaces: api.Workspace[];
+  workspaceLoading: boolean;
+  workspaceError: string;
   activityLoading: boolean;
   agentLoading: boolean;
   error: string;
@@ -43,7 +44,11 @@ export function useActivityData({
   );
   const [activityLoading, setActivityLoading] = useState(false);
   const [agentLoading, setAgentLoading] = useState(false);
-  const [agentSessions, setAgentSessions] = useState<api.Session[]>([]);
+  const [profileWorkspaces, setProfileWorkspaces] = useState<api.Workspace[]>(
+    [],
+  );
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState("");
   const [error, setError] = useState("");
   const [refreshNonce, setRefreshNonce] = useState(0);
 
@@ -51,6 +56,7 @@ export function useActivityData({
     const q = buildActivityQuery(deferredFilters);
     if (usesAgentThreadView) {
       delete q.agentId;
+      if (!deferredFilters.workspaceId) delete q.profileId;
       delete q.sessionId;
     }
     q.source = "client";
@@ -69,12 +75,22 @@ export function useActivityData({
 
   useEffect(() => {
     let cancelled = false;
+    setWorkspaceLoading(true);
+    setWorkspaceError("");
     void api
-      .fetchSessions()
-      .then((sessions) => {
-        if (!cancelled) setAgentSessions(sessions);
+      .fetchProfileWorkspaces()
+      .then((workspaces) => {
+        if (!cancelled) setProfileWorkspaces(workspaces);
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled)
+          setWorkspaceError(
+            err instanceof Error ? err.message : "Failed to load Workspaces",
+          );
+      })
+      .finally(() => {
+        if (!cancelled) setWorkspaceLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -128,7 +144,7 @@ export function useActivityData({
       setError("");
       try {
         const [detail, response] = await Promise.all([
-          api.fetchAgent(threadAgentId),
+          api.fetchAgent(parseActivityAgentKey(threadAgentId).agentId),
           threadQuery
             ? fetchActivity(threadQuery)
             : Promise.resolve({ count: 0, events: [] }),
@@ -171,8 +187,9 @@ export function useActivityData({
     catalogEvents,
     threadEvents,
     tabs,
-    agentSessions,
-    setAgentSessions,
+    profileWorkspaces,
+    workspaceLoading,
+    workspaceError,
     activityLoading,
     agentLoading,
     error,

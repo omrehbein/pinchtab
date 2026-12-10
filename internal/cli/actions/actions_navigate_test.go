@@ -325,17 +325,17 @@ func TestNavigateNoSessionHintNamesPrerequisiteAndCommand(t *testing.T) {
 		})
 	})
 
-	if !strings.Contains(stderr, cli.NoSessionHint) {
+	if !strings.Contains(stderr, cli.NoWorkspaceHint) {
 		t.Fatalf("hint = %q, want the shared cli.NoSessionHint", stderr)
 	}
 	// Following the hint top to bottom must not dead-end in "agent sessions are
 	// not enabled on this server", so it has to carry the server-side
 	// prerequisite as well as the command.
-	if !strings.Contains(cli.NoSessionHint, "sessions.agent.enabled = true") {
-		t.Errorf("hint does not name the server-side prerequisite: %q", cli.NoSessionHint)
+	if !strings.Contains(cli.NoWorkspaceHint, "sessions.agent.enabled = true") {
+		t.Errorf("hint does not name the server-side prerequisite: %q", cli.NoWorkspaceHint)
 	}
-	if !strings.Contains(cli.NoSessionHint, cli.SessionCreateCommand) {
-		t.Errorf("hint does not carry the create command: %q", cli.NoSessionHint)
+	if !strings.Contains(cli.NoWorkspaceHint, cli.WorkspaceCreateCommand) {
+		t.Errorf("hint does not carry the create command: %q", cli.NoWorkspaceHint)
 	}
 
 	// The hint decision reads nothing from the server: navigate stays one request.
@@ -357,7 +357,7 @@ func TestNavigateIdentifiedCallerPrintsNoSessionHint(t *testing.T) {
 		})
 	})
 
-	if strings.Contains(stderr, cli.SessionCreateCommand) {
+	if strings.Contains(stderr, cli.WorkspaceCreateCommand) {
 		t.Fatalf("stderr = %q, want no session hint for an identified caller", stderr)
 	}
 }
@@ -686,7 +686,7 @@ func TestNavigateFallbackStaysSilentForACallerIdentifiedByTheFlagAlone(t *testin
 	}
 	// The no-session hint reads the same predicate, so it moves with it: a caller already
 	// scoped by agent id is not unscoped, whichever provenance supplied the id.
-	if strings.Contains(stderr, cli.SessionCreateCommand) {
+	if strings.Contains(stderr, cli.WorkspaceCreateCommand) {
 		t.Errorf("stderr = %q, want no session advice for a caller the server already scopes by agent id", stderr)
 	}
 	if len(m.requests) != 2 || m.requests[1].Path != "/navigate" {
@@ -716,7 +716,7 @@ func TestNavigateWithoutFallbackAnnouncesNothingExtra(t *testing.T) {
 	}
 }
 
-// The notice must not repeat the session advice cli.NoSessionHint already
+// The notice must not repeat the session advice cli.NoWorkspaceHint already
 // carries: an anonymous fallback prints both lines, and the same remedy twice on
 // one command is the shape that trains readers to skip hints.
 func TestFallbackNoticeDoesNotRepeatTheSessionRemedy(t *testing.T) {
@@ -733,9 +733,9 @@ func TestFallbackNoticeDoesNotRepeatTheSessionRemedy(t *testing.T) {
 		})
 	})
 
-	if strings.Count(stderr, cli.SessionCreateCommand) != 1 {
+	if strings.Count(stderr, cli.WorkspaceCreateCommand) != 1 {
 		t.Errorf("stderr carries the session command %d times, want exactly once (from cli.NoSessionHint):\n%s",
-			strings.Count(stderr, cli.SessionCreateCommand), stderr)
+			strings.Count(stderr, cli.WorkspaceCreateCommand), stderr)
 	}
 	if !strings.Contains(fallbackNoticeLine(t, stderr), "new tab") {
 		t.Errorf("the fallback notice itself is missing from:\n%s", stderr)

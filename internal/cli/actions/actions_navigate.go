@@ -119,7 +119,7 @@ func Navigate(client *http.Client, base, token string, url string, cmd *cobra.Co
 	}
 
 	if !isIdentifiedCaller(cmd) {
-		output.Advisory(cli.NoSessionHint)
+		output.Advisory(cli.NoWorkspaceHint)
 	}
 
 	printPostActionOutput(client, base, token, resultTabID, cmd)
@@ -247,14 +247,14 @@ func postNavigate(client *http.Client, base, token string, req navigateRequest, 
 // The retry drops the tab id, which makes it an unscoped request, and the server's
 // published contract for an UNSCOPED navigate is caller-identity dependent
 // (docs/endpoints.md): an anonymous caller always gets a new tab — CurrentTabStore
-// has no entry for a global scope to adopt — while a session or agent-id caller
+// has no entry for a global scope to adopt — while a workspace-credential or attributed caller
 // reuses that scope's current tab. So the notice is exactly as narrow as the
 // guarantee behind it: anonymous callers, where "a new tab was opened" is a fact
 // rather than an inference. An identified caller stays silent because nothing was
 // created for it to hear about.
 //
 // The remedy is deliberately absent: an anonymous navigate already prints
-// cli.NoSessionHint, which carries the run-with-a-session advice, and repeating it
+// cli.NoWorkspaceHint, which carries the workspace-credential advice, and repeating it
 // here would be the same guidance twice on one command.
 func reportFallbackNewTab(cmd *cobra.Command, usedFallback bool, staleTabID, newTabID string) {
 	if !usedFallback || isIdentifiedCaller(cmd) {
@@ -267,15 +267,16 @@ func reportFallbackNewTab(cmd *cobra.Command, usedFallback bool, staleTabID, new
 	output.Hint(fmt.Sprintf("tab %s no longer exists — opened a new tab %s for this navigation", staleTabID, newTabID))
 }
 
-// isIdentifiedCaller reports whether the server will see this call as scoped to a session
-// or an agent, which is what decides whether an unscoped retry adopts a tab or creates one.
+// isIdentifiedCaller reports a workspace credential or legacy activity attribution.
+// A conflicting credential also prevents anonymous local fallback.
 //
 // The agent id has TWO provenances and this must agree with the CLI's own resolution, which
 // prefers the --agent-id persistent flag over the environment. Reading only the environment
 // calls a flag-identified caller anonymous, and the retry then names an ADOPTED tab as newly
 // opened — the inverse of the defect the notice exists to report.
 func isIdentifiedCaller(cmd *cobra.Command) bool {
-	return strings.TrimSpace(os.Getenv("PINCHTAB_SESSION")) != "" ||
+	token, err := cli.WorkspaceTokenFromEnv()
+	return token != "" || err != nil ||
 		strings.TrimSpace(os.Getenv("PINCHTAB_AGENT_ID")) != "" ||
 		agentIDFlag(cmd) != ""
 }

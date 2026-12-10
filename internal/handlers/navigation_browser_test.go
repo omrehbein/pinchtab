@@ -16,7 +16,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/browserops"
 	"github.com/pinchtab/pinchtab/internal/config"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 func TestHandleNavigate_BrowserParam_Valid(t *testing.T) {
@@ -249,10 +248,10 @@ func TestHandleNavigate_SessionBrowser_AppliedWhenNoRequestParam(t *testing.T) {
 		BrowsersAvailable: []string{"chrome"},
 	}, nil, nil, nil)
 
-	sess := &session.Session{Browser: "fake-browser"}
+	sess := &agent.Session{Browser: "fake-browser"}
 	body := []byte(`{"url":"https://example.com"}`)
 	req := httptest.NewRequest("POST", "/navigate", bytes.NewReader(body))
-	req = session.WithSession(req, sess)
+	req = agent.WithSession(req, sess)
 	w := httptest.NewRecorder()
 	h.HandleNavigate(w, req)
 
@@ -272,10 +271,10 @@ func TestHandleNavigate_RequestBrowser_OverridesSessionBrowser(t *testing.T) {
 		BrowsersAvailable: []string{"chrome"},
 	}, nil, nil, nil)
 
-	sess := &session.Session{Browser: "fake-browser"}
+	sess := &agent.Session{Browser: "fake-browser"}
 	body := []byte(`{"url":"https://example.com","browser":"chrome"}`)
 	req := httptest.NewRequest("POST", "/navigate", bytes.NewReader(body))
-	req = session.WithSession(req, sess)
+	req = agent.WithSession(req, sess)
 	w := httptest.NewRecorder()
 	h.HandleNavigate(w, req)
 
@@ -331,10 +330,10 @@ func TestHandleNavigate_RequestConflictsWithSession_RequestWins(t *testing.T) {
 		BrowsersAvailable: []string{"chrome", "cloak"},
 	}, nil, nil, nil)
 
-	sess := &session.Session{Browser: "cloak"}
+	sess := &agent.Session{Browser: "cloak"}
 	body := []byte(`{"url":"https://example.com","browser":"chrome"}`)
 	req := httptest.NewRequest("POST", "/navigate", bytes.NewReader(body))
-	req = session.WithSession(req, sess)
+	req = agent.WithSession(req, sess)
 	w := httptest.NewRecorder()
 	h.HandleNavigate(w, req)
 
@@ -364,10 +363,10 @@ func TestHandleNavigate_SessionBrowser_AcceptedWhenAvailable(t *testing.T) {
 		BrowsersAvailable: []string{"chrome", "cloak"},
 	}, nil, nil, nil)
 
-	sess := &session.Session{Browser: "cloak"}
+	sess := &agent.Session{Browser: "cloak"}
 	body := []byte(`{"url":"https://example.com"}`)
 	req := httptest.NewRequest("POST", "/navigate", bytes.NewReader(body))
-	req = session.WithSession(req, sess)
+	req = agent.WithSession(req, sess)
 	w := httptest.NewRecorder()
 	h.HandleNavigate(w, req)
 
@@ -404,10 +403,10 @@ func TestHandleNavigate_SessionOverridesGlobalDefault(t *testing.T) {
 		BrowsersAvailable: []string{"chrome"},
 	}, nil, nil, nil)
 
-	sess := &session.Session{Browser: "fake-browser"}
+	sess := &agent.Session{Browser: "fake-browser"}
 	body := []byte(`{"url":"https://example.com"}`)
 	req := httptest.NewRequest("POST", "/navigate", bytes.NewReader(body))
-	req = session.WithSession(req, sess)
+	req = agent.WithSession(req, sess)
 	w := httptest.NewRecorder()
 	h.HandleNavigate(w, req)
 
@@ -427,10 +426,10 @@ func TestHandleNavigate_RequestOverridesSessionAndDefault(t *testing.T) {
 		BrowsersAvailable: []string{"chrome"},
 	}, nil, nil, nil)
 
-	sess := &session.Session{Browser: "fake-browser"}
+	sess := &agent.Session{Browser: "fake-browser"}
 	body := []byte(`{"url":"https://example.com","browser":"chrome"}`)
 	req := httptest.NewRequest("POST", "/navigate", bytes.NewReader(body))
-	req = session.WithSession(req, sess)
+	req = agent.WithSession(req, sess)
 	w := httptest.NewRecorder()
 	h.HandleNavigate(w, req)
 

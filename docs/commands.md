@@ -13,10 +13,13 @@ pinchtab bridge                         # Start the bridge-only runtime
 pinchtab bridge --log-level debug       # Bridge threshold (same precedence as server)
 pinchtab mcp                            # Start the MCP stdio server
 pinchtab dashboard                      # Open the dashboard in your browser (--no-open prints the URL)
-pinchtab session create --agent-id <agent-id> --profile-id <profile-id> # Create an agent session (--grant narrows capability groups)
-pinchtab session list                   # List agent sessions
-pinchtab session info                   # Show the current browser workspace
-pinchtab session revoke <session-id>    # Revoke an agent session
+pinchtab workspace create --workspace-id <workspace-id> --profile-id <profile-id> # Register identity, then issue credential
+pinchtab workspace credential <workspace-id> --profile-id <profile-id> # Issue another credential
+pinchtab workspace credentials <workspace-id> --profile-id <profile-id> # List token-free credential metadata
+pinchtab workspace list --profile-id <profile-id> # List unique profile Workspaces
+pinchtab workspace info                     # Show own identity and credentialId
+pinchtab workspace info <workspace-id> --profile-id <profile-id> # Inspect profile identity
+pinchtab workspace revoke <workspace-id> <credential-id> --profile-id <profile-id> # Revoke credential; keep tabs
 pinchtab daemon                         # Show daemon status
 pinchtab daemon install                 # Install as a background service
 pinchtab daemon start                   # Start the background service
@@ -123,10 +126,7 @@ pinchtab click --tab <id> <selector>
 pinchtab pdf --tab <id> -o page.pdf
 ```
 
-Unscoped tab commands use server-side current-tab state when the caller is
-identified: `PINCHTAB_SESSION` scopes current tabs by session, while
-`--agent-id` or `PINCHTAB_AGENT_ID` scopes them by agent ID when no session is
-present. Unscoped CLI calls keep using the local current-tab state file.
+Unscoped tab commands use server-side current-tab state for the authenticated Workspace pair `(profileId, workspaceId)`. All credentials for that pair share tabs; revoking a credential does not close them. Set `BROWSER_WORKSPACE_TOKEN` for Workspace authentication. `PINCHTAB_AGENT_TOKEN` and `PINCHTAB_SESSION` remain compatibility inputs; conflicting nonempty values are rejected. The `agent` command and `workspace create --agent-id` remain legacy aliases; conflicting primary/legacy owner arguments are rejected. Without a Workspace credential, `--agent-id` and `PINCHTAB_AGENT_ID` remain legacy attribution/current-tab selectors, not Workspace credentials. Anonymous CLI calls use the local current-tab state file.
 
 ## Interaction
 
@@ -542,7 +542,7 @@ pinchtab --help
 pinchtab --version
 ```
 
-A non-loopback `--server` host requires its credential in `PINCHTAB_TOKEN` (or `PINCHTAB_SESSION`) on the same command — the CLI refuses to send the local config's `server.token` off the machine.
+A non-loopback `--server` host requires its credential in `PINCHTAB_TOKEN` (or `BROWSER_WORKSPACE_TOKEN`) on the same command — the CLI refuses to send the local config's `server.token` off the machine.
 
 Commands with `--tab` currently include:
 

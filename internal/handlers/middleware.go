@@ -14,12 +14,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 var (
@@ -195,11 +196,19 @@ func SecurityHeadersMiddleware(live *config.Live, next http.Handler) http.Handle
 	})
 }
 
+// adminAuthKey is set only after the existing administrative credential checks succeed.
+type adminAuthKey struct{}
+
+func authenticatedAdmin(r *http.Request) bool {
+	verified, _ := r.Context().Value(adminAuthKey{}).(bool)
+	return verified
+}
+
 func AuthMiddleware(live *config.Live, next http.Handler) http.Handler {
 	return AuthMiddlewareWithSessions(live, nil, nil, next)
 }
 
-func AuthMiddlewareWithSessions(live *config.Live, sessions *browsersession.Manager, agentSessions *session.Store, next http.Handler) http.Handler {
+func AuthMiddlewareWithSessions(live *config.Live, sessions *browsersession.Manager, agentSessions *workspace.Store, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := live.Get()
 		if isPublicDashboardPath(r.URL.Path) || isPublicAuthPath(r.URL.Path) {
@@ -230,22 +239,23 @@ func AuthMiddlewareWithSessions(live *config.Live, sessions *browsersession.Mana
 		var revalidate func() bool
 
 		switch creds.Method {
-		case authn.MethodSession:
+		case authn.MethodWorkspace:
 			if agentSessions == nil || !agentSessions.Enabled() {
-				httpx.ErrorCode(w, 401, "session_auth_unavailable", "agent session authentication is not enabled", false, nil)
+				httpx.ErrorCode(w, 401, "agent_auth_unavailable", "agent authentication is not enabled", false, nil)
 				return
 			}
 			sess, ok := agentSessions.AuthenticateWithoutTouch(creds.Value)
 			if !ok || sess == nil {
-				w.Header().Set("WWW-Authenticate", `Session realm="pinchtab", error="bad_session"`)
-				httpx.ErrorCode(w, 401, "bad_session", "invalid or expired agent session", false, nil)
+				w.Header().Set("WWW-Authenticate", `Agent realm="pinchtab", error="invalid_agent_credential"`)
+				httpx.ErrorCode(w, 401, "invalid_agent_credential", "invalid or revoked agent credential", false, nil)
 				return
 			}
-			r.Header.Set(activity.HeaderAgentID, sess.AgentID)
-			r.Header.Set(activity.HeaderPTAgentID, sess.AgentID)
+			r.Header.Set(activity.HeaderWorkspaceID, sess.WorkspaceID)
+			r.Header.Set(activity.HeaderCredentialID, sess.ID)
+			r.Header.Del(activity.HeaderPTAgentID)
 			r.Header.Set(activity.HeaderPTProfileID, sess.ProfileID)
-			activity.EnrichRequest(r, activity.Update{ProfileID: sess.ProfileID, AgentID: sess.AgentID, SessionID: sess.ID})
-			r = session.WithSession(r, sess)
+			activity.EnrichRequest(r, activity.Update{ProfileID: sess.ProfileID, WorkspaceID: sess.WorkspaceID, CredentialID: sess.ID})
+			r = workspace.WithCredential(r, sess)
 			sessValue := creds.Value
 			revalidate = func() bool {
 				_, ok := agentSessions.AuthenticateWithoutTouch(sessValue)
@@ -288,6 +298,10 @@ func AuthMiddlewareWithSessions(live *config.Live, sessions *browsersession.Mana
 			authn.ClearSessionCookie(w, r, cfg != nil && cfg.TrustProxyHeaders, cookieSecureSetting(cfg))
 			httpx.Unauthorized(w, httpx.CodeBadToken, creds.Value)
 			return
+		}
+
+		if creds.Method == authn.MethodHeader || creds.Method == authn.MethodCookie {
+			r = r.WithContext(context.WithValue(r.Context(), adminAuthKey{}, true))
 		}
 
 		if revalidate != nil {

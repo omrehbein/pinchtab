@@ -12,13 +12,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/readiness"
-	"github.com/pinchtab/pinchtab/internal/session"
 )
 
 // RoutingDecision identifies which precedence rule selected the target
@@ -45,7 +46,7 @@ func (o *Orchestrator) RouteForRequest(r *http.Request) (string, int, error) {
 	}
 
 	requestedBrowser := ExtractRequestedBrowser(r)
-	sess, sessionAuthenticated := session.FromRequest(r)
+	sess, sessionAuthenticated := workspace.FromRequest(r)
 	if requestedBrowser != "" {
 		var available []string
 		if cfg := o.cfg(); cfg != nil {
@@ -199,7 +200,7 @@ func (o *Orchestrator) WrapShorthand(fallback http.HandlerFunc) http.HandlerFunc
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var tabID string
-		_, hasSession := session.FromRequest(r)
+		_, hasSession := workspace.FromRequest(r)
 		_, hasPrincipal := principalForRequest(r)
 		if hasSession && !hasPrincipal {
 			writeSessionResourceNotFound(w)
@@ -305,17 +306,17 @@ func (o *Orchestrator) resolveIdentityBinding(*http.Request) (string, RoutingDec
 	return "", "", false
 }
 
-func principalForRequest(r *http.Request) (Principal, bool) {
+func principalForRequest(r *http.Request) (workspace.WorkspaceKey, bool) {
 	if r == nil {
-		return Principal{}, false
+		return workspace.WorkspaceKey{}, false
 	}
-	if sess, ok := session.FromRequest(r); ok && sess != nil {
-		return principalFor(sess.ProfileID, sess.AgentID)
+	if sess, ok := workspace.FromRequest(r); ok && sess != nil {
+		return principalFor(sess.ProfileID, sess.WorkspaceID)
 	}
 	if handlers.IsTrustedInternalProxy(r) {
-		return principalFor(r.Header.Get(activity.HeaderPTProfileID), r.Header.Get(activity.HeaderPTAgentID))
+		return handlers.WorkspaceOwner(r)
 	}
-	return Principal{}, false
+	return workspace.WorkspaceKey{}, false
 }
 
 type ownedTabHandleKey struct{}

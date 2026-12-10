@@ -7,9 +7,10 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/readiness"
-	"github.com/pinchtab/pinchtab/internal/session"
 	"github.com/pinchtab/pinchtab/internal/strategy"
 )
 
@@ -45,7 +46,7 @@ func (s *Strategy) ensureRunning(r *http.Request) (string, int, error) {
 	if s.orch == nil {
 		return "", 503, fmt.Errorf("no orchestrator configured")
 	}
-	if _, authenticated := session.FromRequest(r); authenticated {
+	if _, authenticated := workspace.FromRequest(r); authenticated {
 		return s.orch.RouteForRequest(r)
 	}
 	// Fail fast when nothing is running yet *because* no browser is resolvable:
