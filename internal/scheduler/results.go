@@ -77,7 +77,7 @@ func (rs *ResultStore) Get(owner workspace.WorkspaceKey, taskID string) *Task {
 	return nil
 }
 
-// List returns all stored tasks, optionally filtered.
+// List returns snapshots for the workspace pair, optionally filtered by agent ID and state.
 func (rs *ResultStore) List(owner workspace.WorkspaceKey, agentID string, states []TaskState) []*Task {
 	rs.mu.RLock()
 	defer rs.mu.RUnlock()

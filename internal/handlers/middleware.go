@@ -231,14 +231,9 @@ func BrowserOriginMiddleware(live *config.Live, next http.Handler) http.Handler 
 	})
 }
 
-// StripInternalHeadersMiddleware removes any X-PinchTab-* headers that arrived
-// from the public network. These headers are reserved for trusted internal
-// propagation (orchestrator → instance) after auth, and accepting them from
-// public clients would let a bearer-authenticated caller spoof another
-// session's identity.
-//
-// Mount as the outermost middleware on every public-facing server. Trusted
-// internal hops re-add the headers after the strip layer.
+// StripInternalHeadersMiddleware strips reserved PinchTab headers without
+// capturing workspace ownership. Workspace ingress uses
+// WorkspacePairIngressMiddleware to capture the explicit pair before stripping.
 func StripInternalHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		stripPinchtabHeaders(r.Header)

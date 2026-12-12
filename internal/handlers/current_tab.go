@@ -43,9 +43,9 @@ type currentTabEntry struct {
 	touchedAt uint64
 }
 
-// CurrentTabStore tracks server-side current-tab pointers for identified
-// automation callers. The anonymous/global current tab remains owned by the
-// bridge's existing current-tab behavior for backward compatibility.
+// CurrentTabStore tracks server-side current-tab pointers by workspace pair.
+// Pairless requests use the bridge's separate current-tab behavior; lookup
+// in this store never falls back to that tab.
 type CurrentTabStore struct {
 	mu      sync.RWMutex
 	entries map[workspace.WorkspaceKey]currentTabEntry

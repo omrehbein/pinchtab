@@ -45,12 +45,9 @@ func FrontDoorHandler(
 	)
 }
 
-// registerFrontDoorMetrics serves the front door's OWN counters at /metrics.
-// It used to be a proxied route, so a client read the instance's numbers and the
-// front-door counters — the only ones that see auth rejections and unrouted paths
-// — were unreachable by any client. The instance figures did not become
-// unreachable in exchange: an instance still answers its own /metrics, reachable
-// through GET /instances/{id}/metrics.
+// registerFrontDoorMetrics serves the front door's own counters at /metrics,
+// including rejections before dispatch and unmatched routes. Instance counters
+// are served separately through GET /instances/{id}/metrics.
 func registerFrontDoorMetrics(mux *http.ServeMux) {
 	for _, route := range routes.FrontDoorLocalRoutes() {
 		mux.HandleFunc(route, func(w http.ResponseWriter, r *http.Request) {
