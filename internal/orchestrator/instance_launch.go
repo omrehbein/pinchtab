@@ -2,6 +2,8 @@ package orchestrator
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -44,10 +46,88 @@ func (o *Orchestrator) Launch(name, port string, headless bool, extensionPaths [
 	return o.LaunchWithTargetSelection(name, port, headless, "", nil, opts)
 }
 
+var errWorkspaceRecoveryStrategy = errors.New("workspace instance lifecycle is not supported by profile-scoped recovery")
+var errWorkspaceRestartSelection = errors.New("stopped instance's effective browser selection or launch settings have changed")
+
+// workspaceLaunchSettingsDigest compares only the browser configuration used
+// by the child. Keep the digest in memory; never retain or report the payload.
+func workspaceLaunchSettingsDigest(cfg *config.RuntimeConfig, target string) ([32]byte, error) {
+	child := config.FileConfigFromRuntime(cfg)
+	browser := child.Browser
+	browser.BrowserDebugPort = nil // assigned per launch
+	browser.DefaultTarget = ""
+	browser.FallbackOrder = nil
+	browser.Targets = nil
+	defaults := child.InstanceDefaults
+	input := struct {
+		Browser      config.BrowserConfig
+		Target       config.BrowserTargetConfig
+		Timezone     string
+		UserAgent    string
+		StealthLevel string
+		NoRestore    *bool
+	}{
+		Browser:      browser,
+		Target:       child.Browser.Targets[target],
+		Timezone:     defaults.Timezone,
+		UserAgent:    defaults.UserAgent,
+		StealthLevel: defaults.StealthLevel,
+		NoRestore:    defaults.NoRestore,
+	}
+	payload, err := json.Marshal(input)
+	if err != nil {
+		return [32]byte{}, errWorkspaceRestartSelection
+	}
+	return sha256.Sum256(payload), nil
+}
+
+func workspaceRestartConfig(cfg *config.RuntimeConfig, previous *InstanceInternal) (*config.RuntimeConfig, error) {
+	if cfg == nil || previous.effectiveProvider == "" {
+		return nil, errWorkspaceRestartSelection
+	}
+	if _, err := config.ParseBrowser(previous.effectiveProvider, cfg.BrowsersAvailable); err != nil {
+		return nil, errWorkspaceRestartSelection
+	}
+	var effective *config.RuntimeConfig
+	if previous.effectiveTarget != "" {
+		resolved, err := config.ResolveExplicitBrowserTarget(cfg, previous.effectiveTarget)
+		if err != nil || resolved == nil || resolved.Config == nil || resolved.Provider != previous.effectiveProvider {
+			return nil, errWorkspaceRestartSelection
+		}
+		effective = resolved.Config
+		effective.DefaultTarget = previous.effectiveTarget
+	} else {
+		// A legacy launch had no named target; do not replace it with a new target.
+		if len(cfg.Targets) != 0 || config.NormalizeBrowser(cfg.DefaultBrowser) != previous.effectiveProvider {
+			return nil, errWorkspaceRestartSelection
+		}
+		effective = config.CloneRuntimeConfig(cfg)
+	}
+	digest, err := workspaceLaunchSettingsDigest(effective, previous.effectiveTarget)
+	if err != nil || digest != previous.launchSettingsDigest {
+		return nil, errWorkspaceRestartSelection
+	}
+	return effective, nil
+}
+
 func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts LaunchOptions) (*bridge.Instance, error) {
 	// Validate profile name to prevent path traversal attacks
 	if err := profiles.ValidateProfileName(name); err != nil {
 		return nil, err
+	}
+	// Resolve a stopped workspace's exact selection before reserving ports,
+	// replacing its record, or writing the child configuration.
+	cfg := o.cfg()
+	var restartCfg *config.RuntimeConfig
+	if previous := opts.replaceStopped; previous != nil {
+		var err error
+		restartCfg, err = workspaceRestartConfig(cfg, previous)
+		if err != nil {
+			return nil, err
+		}
+		opts.Browser = previous.effectiveProvider
+		opts.TargetName = previous.effectiveTarget
+		opts.RequestedProvider = previous.requestedProvider
 	}
 	reservedPorts := make([]int, 0, 2)
 	defer func() {
@@ -58,7 +138,16 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 
 	o.mu.Lock()
 
-	if port == "" || port == "0" {
+	// A confirmed, reaped predecessor still owns its allocator reservation.
+	// Keep that reservation in place until its replacement is published.
+	previous := opts.replaceStopped
+	if previous != nil {
+		if o.instances[previous.ID] != previous || !workspaceOwnsInstance(opts.workspaceOwner, previous) ||
+			previous.Status != "stopped" || !previous.cohortReaped || instanceIsActive(previous) || previous.Port != port || previous.ProfileName != name {
+			o.mu.Unlock()
+			return nil, fmt.Errorf("stopped workspace instance changed before launch")
+		}
+	} else if port == "" || port == "0" {
 		o.mu.Unlock()
 		allocatedPort, err := o.ports().AllocatePort()
 		if err != nil {
@@ -83,11 +172,18 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		o.mu.Lock()
 	}
 
+	if opts.workspaceOwner.ProfileID != "" && o.stopRequestHandler != nil {
+		o.mu.Unlock()
+		return nil, errWorkspaceRecoveryStrategy
+	}
 	if _, launching := o.launchingProfiles[name]; launching {
 		o.mu.Unlock()
 		return nil, fmt.Errorf("profile %q already has a launch in progress", name)
 	}
 	for _, inst := range o.instances {
+		if inst == previous {
+			continue
+		}
 		if inst.Port == port && (instanceIsActive(inst) || inst.cmd != nil) {
 			o.mu.Unlock()
 			return nil, fmt.Errorf("port %s already in use by instance %q", port, inst.ProfileName)
@@ -109,6 +205,9 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		o.launchingProfiles = make(map[string]struct{})
 	}
 	o.launchingProfiles[name] = struct{}{}
+	if previous != nil {
+		delete(o.instances, previous.ID)
+	}
 	o.mu.Unlock()
 	launchRegistered := false
 	defer func() {
@@ -116,9 +215,21 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 			return
 		}
 		o.mu.Lock()
+		if previous != nil {
+			o.instances[previous.ID] = previous
+		}
 		delete(o.launchingProfiles, name)
 		o.mu.Unlock()
 	}()
+	finishReplacement := func() {
+		if previous == nil {
+			return
+		}
+		o.removeInstanceFromManager(previous.ID)
+		if previous.cdpPort > 0 {
+			o.ports().ReleasePort(previous.cdpPort)
+		}
+	}
 
 	cdpPort, err := o.ports().AllocatePort()
 	if err != nil {
@@ -131,6 +242,9 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		profileManager = profiles.NewProfileManager(o.baseDir)
 	}
 	if !profileManager.Exists(name) {
+		if opts.workspaceOwner.ProfileID != "" {
+			return nil, fmt.Errorf("workspace launch profile no longer exists")
+		}
 		if err := profileManager.Create(name); err != nil && !errors.Is(err, profiles.ErrProfileExists) {
 			return nil, fmt.Errorf("create launch profile: %w", err)
 		}
@@ -140,6 +254,9 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		return nil, fmt.Errorf("resolve launch profile: %w", err)
 	}
 	profileID := filepath.Base(profilePath)
+	if opts.workspaceOwner.ProfileID != "" && profileID != opts.workspaceOwner.ProfileID {
+		return nil, fmt.Errorf("workspace launch profile does not match the registered pair")
+	}
 	if _, err := profileManager.FindByID(profileID); err != nil {
 		return nil, fmt.Errorf("resolve persisted launch profile id: %w", err)
 	}
@@ -159,18 +276,23 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 	// One read of the published config for the whole launch: a save landing
 	// mid-launch must not have the policy come from one value and the target
 	// from the next.
-	cfg := o.cfg()
 	effectivePolicy := effectiveSecurityPolicy(cfg, requestedPolicy)
 
 	effectiveCfg := cfg
+	effectiveTarget := ""
+	if restartCfg != nil {
+		effectiveCfg = restartCfg
+		effectiveTarget = opts.TargetName
+	}
 	hasTargets := cfg != nil && len(cfg.Targets) > 0
-	targetPromoted := false
+	targetPromoted := restartCfg != nil
 	// A resolved target name is authoritative: re-deriving from the provider
 	// picks the wrong target when several targets share one provider.
-	if targetName := strings.TrimSpace(opts.TargetName); targetName != "" && hasTargets {
+	if targetName := strings.TrimSpace(opts.TargetName); restartCfg == nil && targetName != "" && hasTargets {
 		resolved, err := config.ResolveExplicitBrowserTarget(cfg, targetName)
 		if err == nil {
 			effectiveCfg = resolved.Config
+			effectiveTarget = resolved.Name
 			targetPromoted = true
 		} else {
 			slog.Warn("launch: resolved target name no longer resolves; falling back to provider-derived config", "target", targetName, "err", err)
@@ -183,7 +305,35 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		if target, _ := config.MatchBrowserToTarget(cfg, browser); target != "" {
 			if resolved, err := config.ResolveExplicitBrowserTarget(cfg, target); err == nil {
 				effectiveCfg = resolved.Config
+				effectiveTarget = resolved.Name
 			}
+		}
+	}
+
+	if opts.workspaceOwner.ProfileID != "" {
+		if effectiveTarget == "" && hasTargets {
+			// Record the default the child would actually select, not the request.
+			if resolved, err := config.ResolveDefaultBrowserTarget(cfg); err == nil && resolved != nil && !resolved.Legacy {
+				effectiveCfg = resolved.Config
+				effectiveTarget = resolved.Name
+			}
+		}
+		if effectiveTarget != "" {
+			// The bridge can resolve its own default; pin it to the actual attempt.
+			effectiveCfg.DefaultTarget = effectiveTarget
+		}
+	}
+	effectiveProvider := config.BrowserChrome
+	if effectiveCfg != nil {
+		effectiveProvider = config.NormalizeBrowser(effectiveCfg.DefaultBrowser)
+	}
+
+	var launchSettingsDigest [32]byte
+	if opts.workspaceOwner.ProfileID != "" {
+		var err error
+		launchSettingsDigest, err = workspaceLaunchSettingsDigest(effectiveCfg, effectiveTarget)
+		if err != nil {
+			return nil, err
 		}
 	}
 
@@ -219,12 +369,14 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 			// command and ports until Stop confirms the whole cohort is gone.
 			o.mu.Lock()
 			o.instances[instanceID] = &InstanceInternal{
-				Instance: bridge.Instance{ID: instanceID, ProfileID: profileID, ProfileName: name, Port: port, Status: "error", Error: err.Error()},
-				cmd:      cmd, cdpPort: cdpPort, logBuf: logBuf,
+				Instance:       bridge.Instance{ID: instanceID, ProfileID: profileID, ProfileName: name, Port: port, Status: "error", Error: err.Error()},
+				workspaceOwner: opts.workspaceOwner,
+				cmd:            cmd, cdpPort: cdpPort, logBuf: logBuf,
 			}
 			delete(o.launchingProfiles, name)
 			launchRegistered = true
 			o.mu.Unlock()
+			finishReplacement()
 			reservedPorts = nil
 		}
 		logLaunchBinaryFailure(instanceID, name, o.binary, err)
@@ -250,15 +402,19 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 			SecurityPolicy: effectivePolicy,
 			Browser:        browser,
 		},
-		URL:     o.childInstanceBaseURL(port),
-		cdpPort: cdpPort,
-		cmd:     cmd,
-		logBuf:  logBuf,
+		workspaceOwner: opts.workspaceOwner,
+		URL:            o.childInstanceBaseURL(port),
+		cdpPort:        cdpPort,
+		cmd:            cmd,
+		logBuf:         logBuf,
 
 		requestedSecurityPolicy: requestedPolicy,
 		requestedProvider:       opts.RequestedProvider,
 		browser:                 opts.Browser,
 		effectiveBinary:         effectiveBinaryFromCfg(effectiveCfg),
+		effectiveTarget:         effectiveTarget,
+		effectiveProvider:       effectiveProvider,
+		launchSettingsDigest:    launchSettingsDigest,
 	}
 
 	// Snapshot under the same lock that guards the monitor's writes, and before
@@ -279,6 +435,7 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		o.launchAcceptedHandler(&snapshot)
 	}
 	o.mu.Unlock()
+	finishReplacement()
 	reservedPorts = nil
 
 	o.startMonitor(inst)

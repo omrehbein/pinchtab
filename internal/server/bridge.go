@@ -21,6 +21,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/handlers"
+	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
@@ -106,7 +107,7 @@ func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
 		}
 		_, ok := store.GetWorkspace(key.ProfileID, key.WorkspaceID)
 		return ok
-	}, notFoundEnvelope(mux))
+	}, guardExplicitBridgeLifecycle(mux, notFoundEnvelope(mux)))
 
 	server = &http.Server{
 		Addr: listenAddr,
@@ -170,6 +171,20 @@ func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
 	if err := server.Shutdown(ctx); err != nil {
 		slog.Error("shutdown error", "err", err)
 	}
+}
+
+func guardExplicitBridgeLifecycle(mux *http.ServeMux, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, owned := workspace.WorkspaceKeyFromRequest(r); owned {
+			_, pattern := mux.Handler(r)
+			switch pattern {
+			case "POST /ensure-browser", "POST /ensure-chrome", "POST /browser/restart":
+				httpx.ErrorCode(w, http.StatusNotFound, "resource_not_found", "resource not found", false, nil)
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 func applyBoundBridgePort(cfg *config.RuntimeConfig, listenerAddr net.Addr) {

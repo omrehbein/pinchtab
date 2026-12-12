@@ -15,6 +15,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/remedy"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 var createMissingProfile = remedy.Declare("pinchtab profiles create <name>")
@@ -29,6 +30,15 @@ type startInstanceRequest struct {
 	FallbackTargets []string               `json:"fallbackTargets,omitempty"`
 }
 
+// A live bridge PID never upgrades a stopped or starting browser to running.
+func workspaceInstanceView(inst *InstanceInternal) bridge.Instance {
+	view := inst.Instance
+	if !instanceIsActive(inst) {
+		view.Status = effectiveInstanceStatus(view.Status, false)
+	}
+	return view
+}
+
 func (o *Orchestrator) handleGetInstance(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	o.mu.RLock()
@@ -39,6 +49,17 @@ func (o *Orchestrator) handleGetInstance(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	if owner, owned := workspace.WorkspaceKeyFromRequest(r); owned {
+		if !workspaceOwnsInstance(owner, inst) {
+			o.mu.RUnlock()
+			writeSessionResourceNotFound(w)
+			return
+		}
+		view := workspaceInstanceView(inst)
+		o.mu.RUnlock()
+		httpx.JSON(w, http.StatusOK, view)
+		return
+	}
 	copyInst := inst.Instance
 	active := instanceIsActive(inst)
 	o.mu.RUnlock()
@@ -69,8 +90,26 @@ func (o *Orchestrator) handleLaunchByName(w http.ResponseWriter, r *http.Request
 
 func (o *Orchestrator) handleStopByInstanceID(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if err := o.Stop(id); err != nil {
-		httpx.Error(w, 404, err)
+	if owner, owned := workspace.WorkspaceKeyFromRequest(r); owned {
+		o.mu.RLock()
+		allowed := workspaceOwnsInstance(owner, o.instances[id])
+		managedRecovery := o.stopRequestHandler != nil
+		o.mu.RUnlock()
+		if !allowed {
+			writeSessionResourceNotFound(w)
+			return
+		}
+		if managedRecovery {
+			writeWorkspaceRecoveryConflict(w)
+			return
+		}
+		// The exact-ID primitive cannot invoke a profile-scoped recovery hook.
+		if err := o.StopForRestart(id); err != nil {
+			httpx.Error(w, http.StatusNotFound, err)
+			return
+		}
+	} else if err := o.Stop(id); err != nil {
+		httpx.Error(w, http.StatusNotFound, err)
 		return
 	}
 	authn.AuditLog(r, "instance.stopped", "instanceId", id)
@@ -102,6 +141,7 @@ func (o *Orchestrator) handleRestartByInstanceID(w http.ResponseWriter, r *http.
 
 func (o *Orchestrator) handleStartByInstanceID(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
+	owner, owned := workspace.WorkspaceKeyFromRequest(r)
 
 	o.mu.RLock()
 	inst, ok := o.instances[id]
@@ -110,7 +150,19 @@ func (o *Orchestrator) handleStartByInstanceID(w http.ResponseWriter, r *http.Re
 		httpx.Error(w, 404, fmt.Errorf("instance %q not found", id))
 		return
 	}
+	if owned && !workspaceOwnsInstance(owner, inst) {
+		o.mu.RUnlock()
+		writeSessionResourceNotFound(w)
+		return
+	}
+	if owned && o.stopRequestHandler != nil {
+		o.mu.RUnlock()
+		writeWorkspaceRecoveryConflict(w)
+		return
+	}
 	active := instanceIsActive(inst)
+	view := workspaceInstanceView(inst)
+	confirmedStopped := inst.Status == "stopped" && !active && inst.cohortReaped
 	port := inst.Port
 	profileName := inst.ProfileName
 	headless := inst.Headless
@@ -121,6 +173,15 @@ func (o *Orchestrator) handleStartByInstanceID(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	if owned && active {
+		switch view.Status {
+		case "running", "starting":
+			httpx.JSON(w, http.StatusOK, view)
+		default:
+			httpx.Error(w, http.StatusConflict, fmt.Errorf("instance is not ready to start"))
+		}
+		return
+	}
 	if active {
 		targetURL, targetErr := o.instancePathURL(inst, "/ensure-browser", "")
 		if targetErr != nil {
@@ -136,9 +197,15 @@ func (o *Orchestrator) handleStartByInstanceID(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	started, err := o.LaunchWithOptions(profileName, port, headless, LaunchOptions{
-		SecurityPolicy: inst.requestedSecurityPolicy,
-	})
+	opts := LaunchOptions{SecurityPolicy: inst.requestedSecurityPolicy, workspaceOwner: owner}
+	if owned {
+		if !confirmedStopped {
+			httpx.Error(w, http.StatusConflict, fmt.Errorf("previous browser cohort is not confirmed stopped"))
+			return
+		}
+		opts.replaceStopped = inst
+	}
+	started, err := o.LaunchWithOptions(profileName, port, headless, opts)
 	if err != nil {
 		writeLaunchError(w, err)
 		return
@@ -247,10 +314,21 @@ func (o *Orchestrator) startInstanceWithRequest(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	owner, owned := workspace.WorkspaceKeyFromRequest(r)
 	var profileName string
 	var err error
 
-	if req.ProfileID != "" {
+	if owned {
+		if req.ProfileID != owner.ProfileID || o.profiles == nil {
+			writeSessionResourceNotFound(w)
+			return
+		}
+		profileName, err = o.profiles.FindByID(owner.ProfileID)
+		if err != nil {
+			writeSessionResourceNotFound(w)
+			return
+		}
+	} else if req.ProfileID != "" {
 		profileName, err = o.resolveProfileName(req.ProfileID)
 		if err != nil {
 			details := remedy.Details("Creating and authenticating a reusable profile is a human setup step.", createMissingProfile.Fill(req.ProfileID))
@@ -267,6 +345,7 @@ func (o *Orchestrator) startInstanceWithRequest(w http.ResponseWriter, r *http.R
 	headless := req.Mode != "headed"
 
 	opts := LaunchOptions{
+		workspaceOwner: owner,
 		ExtensionPaths: req.ExtensionPaths,
 		SecurityPolicy: req.SecurityPolicy,
 		Browser:        req.Browser,
@@ -283,7 +362,19 @@ func (o *Orchestrator) startInstanceWithRequest(w http.ResponseWriter, r *http.R
 }
 
 // writeLaunchError maps launch / fallback errors to 400 (unknown target), 502 (exhaustion), or the legacy classifier.
+func writeWorkspaceRecoveryConflict(w http.ResponseWriter) {
+	httpx.Error(w, http.StatusConflict, errWorkspaceRecoveryStrategy)
+}
+
 func writeLaunchError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errWorkspaceRestartSelection) {
+		httpx.Error(w, http.StatusConflict, err)
+		return
+	}
+	if errors.Is(err, errWorkspaceRecoveryStrategy) {
+		writeWorkspaceRecoveryConflict(w)
+		return
+	}
 	var unknown *UnknownBrowserError
 	if errors.As(err, &unknown) {
 		httpx.Error(w, http.StatusBadRequest, err)

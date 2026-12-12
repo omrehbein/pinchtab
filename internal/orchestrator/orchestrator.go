@@ -13,6 +13,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/ids"
 	"github.com/pinchtab/pinchtab/internal/instance"
 	"github.com/pinchtab/pinchtab/internal/profiles"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type InstanceEvent struct {
@@ -114,8 +115,10 @@ func (o *Orchestrator) EmitEvent(eventType string, inst *bridge.Instance) {
 
 type InstanceInternal struct {
 	bridge.Instance
-	URL   string
-	Error string
+	workspaceOwner workspace.WorkspaceKey
+	cohortReaped   bool // set only after the monitor confirms the workspace cohort exited
+	URL            string
+	Error          string
 
 	cdpPort       int
 	cmd           Cmd
@@ -124,14 +127,19 @@ type InstanceInternal struct {
 
 	requestedSecurityPolicy *bridge.SecurityPolicy
 
-	requestedProvider string
-	browser           string
-	effectiveBinary   string
+	requestedProvider    string
+	browser              string
+	effectiveBinary      string
+	effectiveTarget      string
+	effectiveProvider    string
+	launchSettingsDigest [32]byte
 
 	lastFailureReason LaunchFailureReason
 }
 
 type LaunchOptions struct {
+	workspaceOwner workspace.WorkspaceKey
+	replaceStopped *InstanceInternal
 	ExtensionPaths []string
 	SecurityPolicy *bridge.SecurityPolicy
 

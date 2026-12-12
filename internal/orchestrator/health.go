@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -193,6 +195,8 @@ func (o *Orchestrator) finalizeInstanceExit(inst *InstanceInternal, p startupPro
 	o.mu.Lock()
 	wasStopped := false
 	if inst.Status == "running" || inst.Status == "stopping" {
+		// A deliberate stop still owns cleanup; it must not race a replacement.
+		inst.cohortReaped = inst.Status == "running" && inst.workspaceOwner.ProfileID != ""
 		inst.Status = "stopped"
 		wasStopped = true
 		o.syncInstanceToManager(&inst.Instance)
@@ -220,7 +224,7 @@ func (o *Orchestrator) probeChildInstanceReady(inst *InstanceInternal, baseURL *
 		return false, fmt.Sprintf("health HTTP %d", resp.StatusCode)
 	}
 
-	tabID, err := o.warmInstanceTabLifecycle(baseURL)
+	tabID, err := o.warmInstanceTabLifecycle(baseURL, inst.workspaceOwner)
 	if err != nil {
 		if tabID != "" {
 			slog.Debug("instance startup warmup left tab open", "id", inst.ID, "tabId", tabID, "err", err)
@@ -230,7 +234,7 @@ func (o *Orchestrator) probeChildInstanceReady(inst *InstanceInternal, baseURL *
 	return true, "ready"
 }
 
-func (o *Orchestrator) warmInstanceTabLifecycle(baseURL *url.URL) (string, error) {
+func (o *Orchestrator) warmInstanceTabLifecycle(baseURL *url.URL, owner workspace.WorkspaceKey) (string, error) {
 	payload := []byte(`{"action":"new","url":"about:blank"}`)
 	tabURL := *baseURL
 	tabURL.Path = "/tab"
@@ -239,7 +243,7 @@ func (o *Orchestrator) warmInstanceTabLifecycle(baseURL *url.URL) (string, error
 		return "", err
 	}
 	createReq.Header.Set("Content-Type", "application/json")
-	tagOrchestratorMonitoringRequest(createReq)
+	tagWorkspaceWarmupRequest(createReq, owner)
 
 	createResp, err := o.client.Do(createReq)
 	if err != nil {
@@ -276,7 +280,7 @@ func (o *Orchestrator) warmInstanceTabLifecycle(baseURL *url.URL) (string, error
 		return result.TabID, err
 	}
 	closeReq.Header.Set("Content-Type", "application/json")
-	tagOrchestratorMonitoringRequest(closeReq)
+	tagWorkspaceWarmupRequest(closeReq, owner)
 
 	closeResp, err := o.client.Do(closeReq)
 	if err != nil {

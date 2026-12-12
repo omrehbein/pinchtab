@@ -241,6 +241,10 @@ func (o *Orchestrator) authorizeSessionInstance(w http.ResponseWriter, r *http.R
 	return true
 }
 
+func workspaceOwnsInstance(owner workspace.WorkspaceKey, inst *InstanceInternal) bool {
+	return inst != nil && owner.ProfileID != "" && owner.WorkspaceID != "" && inst.ProfileID == owner.ProfileID && inst.workspaceOwner == owner
+}
+
 func writeSessionResourceNotFound(w http.ResponseWriter) {
 	httpx.Error(w, http.StatusNotFound, fmt.Errorf("resource not found"))
 }

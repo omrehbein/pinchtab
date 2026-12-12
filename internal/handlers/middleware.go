@@ -195,7 +195,7 @@ func IsGlobalWorkspaceRoute(method, path string) bool {
 	switch method {
 	case http.MethodGet, http.MethodHead:
 		switch path {
-		case "/", "/dashboard", "/dashboard/monitoring", "/dashboard/activity", "/dashboard/profiles", "/dashboard/agents", "/dashboard/settings", "/dashboard/favicon.png", "/health", "/health/background", "/help", "/openapi.json", "/metrics", "/api/metrics", "/api/config", "/profiles":
+		case "/", "/dashboard", "/dashboard/monitoring", "/dashboard/activity", "/dashboard/profiles", "/dashboard/agents", "/dashboard/settings", "/dashboard/favicon.png", "/health", "/health/background", "/help", "/openapi.json", "/metrics", "/api/metrics", "/api/config", "/api/events", "/profiles":
 			return true
 		}
 		if strings.HasPrefix(path, "/dashboard/assets/") {

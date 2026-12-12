@@ -11,21 +11,18 @@ import (
 	"github.com/pinchtab/pinchtab/internal/httpx"
 )
 
-func (d *Dashboard) handleAgentSSE(w http.ResponseWriter, r *http.Request) {
-	agentID := agentIDOrAnonymous(r.PathValue("id"))
-	if _, ok := d.Agent(agentID); !ok {
-		httpx.ErrorCode(w, http.StatusNotFound, "agent_not_found", "agent not found", false, nil)
-		return
-	}
-
-	r2 := r.Clone(r.Context())
-	q := r2.URL.Query()
-	q.Set("agentId", agentID)
-	r2.URL.RawQuery = q.Encode()
-	d.handleSSE(w, r2)
+func (d *Dashboard) handleAgentSSE(w http.ResponseWriter, _ *http.Request) {
+	// Live and replayed activity do not carry a trusted workspace pair.
+	// Do not expose the aggregate stream through this private route.
+	httpx.ErrorCode(w, http.StatusNotFound, "resource_not_found", "resource not found", false, nil)
 }
 
 func (d *Dashboard) handleSSE(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("agentId") {
+		httpx.ErrorCode(w, http.StatusBadRequest, "agent_filter_not_supported", "the global event stream does not accept agentId", false, nil)
+		return
+	}
+
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		httpx.Problem(w, http.StatusInternalServerError, "streaming_not_supported", "streaming not supported", false, nil)
@@ -69,17 +66,10 @@ func (d *Dashboard) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	includeMemory := r.URL.Query().Get("memory") == "1"
-	agentFilter := agentIDOrAnonymous(strings.TrimSpace(r.URL.Query().Get("agentId")))
-	if strings.TrimSpace(r.URL.Query().Get("agentId")) == "" {
-		agentFilter = ""
-	}
 	emitSSE(w, flusher, "init", d.Agents())
 
 	for _, evt := range d.RecentEvents() {
 		if !matchesMode(mode, evt.Channel) {
-			continue
-		}
-		if agentFilter != "" && evt.AgentID != agentFilter {
 			continue
 		}
 		d.emitActivityEvent(w, flusher, evt)
@@ -95,7 +85,7 @@ func (d *Dashboard) handleSSE(w http.ResponseWriter, r *http.Request) {
 	for {
 		select {
 		case evt := <-activityCh:
-			if matchesMode(mode, evt.Channel) && (agentFilter == "" || evt.AgentID == agentFilter) {
+			if matchesMode(mode, evt.Channel) {
 				d.emitActivityEvent(w, flusher, evt)
 			}
 		case evt := <-sysCh:

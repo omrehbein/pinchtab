@@ -159,9 +159,7 @@ export function useScreencastStream({
     // A dropped screencast socket is usually transient (the capture pipeline
     // hiccupped, the tab briefly navigated, a proxy blip). Auto-reconnect with a
     // short backoff instead of dropping the user into a permanent "connection
-    // lost" overlay. Only after repeated failures do we surface an error and run
-    // the auth-failure path, since a persistently rejected socket may mean the
-    // session is no longer valid.
+    // lost" overlay. Only after repeated failures do we surface an error.
     const MAX_RECONNECT_ATTEMPTS = 6;
     let dropHandled = false;
     const handleDrop = () => {
@@ -169,7 +167,6 @@ export function useScreencastStream({
       dropHandled = true;
       if (reconnectAttemptsRef.current >= MAX_RECONNECT_ATTEMPTS) {
         setStatus("error");
-        void api.handleRealtimeAuthFailure();
         return;
       }
       const attempt = reconnectAttemptsRef.current++;

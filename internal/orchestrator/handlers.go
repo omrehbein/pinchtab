@@ -2,9 +2,12 @@ package orchestrator
 
 import (
 	"net/http"
+	"sort"
 
+	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // Allows reports whether the given capability is permitted by the orchestrator's
@@ -68,8 +71,8 @@ func (o *Orchestrator) registerHandlers(mux *http.ServeMux, skipLaunch bool) {
 	mux.HandleFunc("POST /profiles/{id}/stop", sessionAdminOnly(o.handleStopByID))
 	mux.HandleFunc("GET /profiles/{id}/instance", sessionAdminOnly(o.handleProfileInstance))
 
-	mux.HandleFunc("GET /instances", sessionAdminOnly(o.handleList))
-	mux.HandleFunc("GET /instances/{id}", sessionAdminOnly(o.handleGetInstance))
+	mux.HandleFunc("GET /instances", o.handleList)
+	mux.HandleFunc("GET /instances/{id}", o.handleGetInstance)
 	mux.HandleFunc("GET /instances/tabs", o.handleAllTabs)
 	mux.HandleFunc("GET /instances/metrics", sessionAdminOnly(o.handleAllMetrics))
 	// The front door answers the bare /metrics with its OWN counters, so an
@@ -77,16 +80,16 @@ func (o *Orchestrator) registerHandlers(mux *http.ServeMux, skipLaunch bool) {
 	// /metrics to the front door would just make the other layer invisible.
 	mux.HandleFunc("GET /instances/{id}/metrics", sessionAdminOnly(o.proxyToInstance))
 	if !skipLaunch {
-		mux.HandleFunc("POST /instances/start", sessionAdminOnly(o.handleStartInstance))
+		mux.HandleFunc("POST /instances/start", o.handleStartInstance)
 		mux.HandleFunc("POST /instances/launch", sessionAdminOnly(o.handleLaunchByName))
 	}
 	mux.HandleFunc("POST /instances/attach", sessionAdminOnly(o.handleAttachInstance))
 	mux.HandleFunc("POST /instances/attach-bridge", sessionAdminOnly(o.handleAttachBridge))
 	if !skipLaunch {
-		mux.HandleFunc("POST /instances/{id}/start", sessionAdminOnly(o.handleStartByInstanceID))
+		mux.HandleFunc("POST /instances/{id}/start", o.handleStartByInstanceID)
 	}
 	mux.HandleFunc("POST /instances/{id}/restart", sessionAdminOnly(o.handleRestartByInstanceID))
-	mux.HandleFunc("POST /instances/{id}/stop", sessionAdminOnly(o.handleStopByInstanceID))
+	mux.HandleFunc("POST /instances/{id}/stop", o.handleStopByInstanceID)
 	mux.HandleFunc("GET /instances/{id}/logs", sessionAdminOnly(o.handleLogsByID))
 	mux.HandleFunc("GET /instances/{id}/logs/stream", sessionAdminOnly(o.handleLogsStreamByID))
 	mux.HandleFunc("GET /instances/{id}/tabs", o.handleInstanceTabs)
@@ -126,7 +129,26 @@ func (o *Orchestrator) registerHandlers(mux *http.ServeMux, skipLaunch bool) {
 }
 
 func (o *Orchestrator) handleList(w http.ResponseWriter, r *http.Request) {
-	httpx.JSON(w, 200, o.List())
+	owner, owned := workspace.WorkspaceKeyFromRequest(r)
+	if !owned {
+		httpx.JSON(w, http.StatusOK, o.List())
+		return
+	}
+	instances := make([]bridge.Instance, 0)
+	o.mu.RLock()
+	for _, inst := range o.instances {
+		if workspaceOwnsInstance(owner, inst) {
+			instances = append(instances, workspaceInstanceView(inst))
+		}
+	}
+	o.mu.RUnlock()
+	sort.Slice(instances, func(i, j int) bool {
+		if !instances[i].StartTime.Equal(instances[j].StartTime) {
+			return instances[i].StartTime.Before(instances[j].StartTime)
+		}
+		return instances[i].ID < instances[j].ID
+	})
+	httpx.JSON(w, http.StatusOK, instances)
 }
 
 func (o *Orchestrator) handleAllTabs(w http.ResponseWriter, r *http.Request) {

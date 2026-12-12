@@ -19,12 +19,20 @@ export async function fetchInstances(): Promise<Instance[]> {
 
 export async function launchInstance(
   data: LaunchInstanceRequest,
+  identity?: import("./workspaces").WorkspaceIdentity,
 ): Promise<Instance> {
+  if (!identity?.profileId || !identity.workspaceId || identity.profileId !== data.profileId) {
+    throw new Error("A matching profile and workspace are required to launch an instance.");
+  }
   // Use the canonical start endpoint to avoid legacy launch alias validation edge cases.
   return normalizeInstance(
     await request<Instance>("/instances/start", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-PinchTab-Profile-Id": identity.profileId,
+        "X-Browser-Workspace-Id": identity.workspaceId,
+      },
       body: JSON.stringify(data),
     }),
   );

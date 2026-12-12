@@ -3,6 +3,7 @@ import { Button, Input, Modal } from "../atoms";
 import { useAppStore } from "../../stores/useAppStore";
 import * as api from "../../services/api";
 import type { LaunchInstanceRequest, Profile } from "../../generated/types";
+import type { Workspace } from "../../services/api/workspaces";
 
 interface Props {
   open: boolean;
@@ -12,6 +13,10 @@ interface Props {
 
 const PORT_VALIDATION_ERROR =
   "Port must be a whole number between 1 and 65535.";
+
+function shellQuote(value: string): string {
+  return `'${value.replace(/'/g, `'"'"'`)}'`;
+}
 
 function normalizeLaunchPort(rawPort: string): {
   port?: string;
@@ -42,6 +47,12 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
   const [launchError, setLaunchError] = useState("");
   const [launchLoading, setLaunchLoading] = useState(false);
   const [copyFeedback, setCopyFeedback] = useState("");
+  const [workspaceList, setWorkspaceList] = useState<{ profileId: string; items: Workspace[] } | null>(null);
+  const [selection, setSelection] = useState<{ profileId: string; workspaceId: string } | null>(null);
+  const [workspaceError, setWorkspaceError] = useState("");
+  const selectedWorkspace = open && profile?.id && profile.id === selection?.profileId && workspaceList?.profileId === profile.id
+    ? workspaceList.items.find((item) => item.profileId === profile.id && item.workspaceId === selection.workspaceId)
+    : undefined;
   const { port: normalizedPort, error: portError } = useMemo(
     () => normalizeLaunchPort(port),
     [port],
@@ -62,8 +73,23 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
     setCopyFeedback("");
   }, [open, profile?.id, profile?.name]);
 
+  useEffect(() => {
+    let active = true;
+    setSelection(null);
+    setWorkspaceList(null);
+    setWorkspaceError("");
+    if (open && profile?.id) {
+      const profileId = profile.id;
+      api.fetchProfileWorkspaces(profileId).then(
+        (items) => { if (active) setWorkspaceList({ profileId, items }); },
+        (error: unknown) => { if (active) setWorkspaceError(error instanceof Error ? error.message : "Failed to load workspaces"); },
+      );
+    }
+    return () => { active = false; };
+  }, [open, profile?.id]);
+
   const launchCommand = useMemo(() => {
-    if (!profile?.id) return "";
+    if (!profile?.id || !selectedWorkspace) return "";
 
     const payload: LaunchInstanceRequest = {
       profileId: profile.id,
@@ -72,13 +98,17 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
       browser: browser || undefined,
     };
 
-    return `curl -X POST ${window.location.origin}/instances/start -H "Content-Type: application/json" -d '${JSON.stringify(payload)}'`;
-  }, [browser, headless, normalizedPort, profile]);
+    return `curl -X POST ${shellQuote(`${window.location.origin}/instances/start`)} -H ${shellQuote("Content-Type: application/json")} -H ${shellQuote(`X-PinchTab-Profile-Id: ${profile.id}`)} -H ${shellQuote(`X-Browser-Workspace-Id: ${selectedWorkspace.workspaceId}`)} -d ${shellQuote(JSON.stringify(payload))}`;
+  }, [browser, headless, normalizedPort, profile, selectedWorkspace]);
 
   const handleLaunch = async () => {
     if (!profile || launchLoading) return;
     if (!profile.id) {
       setLaunchError("Profile ID missing");
+      return;
+    }
+    if (!selectedWorkspace || selectedWorkspace.profileId !== profile.id) {
+      setLaunchError("Select a workspace for this profile.");
       return;
     }
     if (portError) {
@@ -97,7 +127,7 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
         browser: browser || undefined,
       };
 
-      await api.launchInstance(payload);
+      await api.launchInstance(payload, { profileId: profile.id, workspaceId: selectedWorkspace.workspaceId });
       const updated = await api.fetchInstances();
       setInstances(updated);
       onClose();
@@ -143,7 +173,7 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
             variant="primary"
             onClick={handleLaunch}
             loading={launchLoading}
-            disabled={Boolean(portError)}
+            disabled={Boolean(portError) || !selectedWorkspace}
           >
             Start
           </Button>
@@ -156,6 +186,21 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
             {launchError}
           </div>
         )}
+        <div>
+          <label htmlFor="launch-workspace" className="mb-1 block text-xs text-text-muted">Workspace</label>
+          <select
+            id="launch-workspace"
+            value={selectedWorkspace?.workspaceId ?? ""}
+            onChange={(e) => setSelection(profile?.id && e.target.value ? { profileId: profile.id, workspaceId: e.target.value } : null)}
+            className="w-full rounded border border-border-subtle bg-bg-elevated px-3 py-2 text-sm text-text-primary"
+          >
+            <option value="">Select a workspace</option>
+            {profile?.id && workspaceList?.profileId === profile.id && workspaceList.items.filter((item) => item.profileId === profile.id).map((item) => (
+              <option key={item.workspaceId} value={item.workspaceId}>{item.label || item.workspaceId}</option>
+            ))}
+          </select>
+          {workspaceError && <p className="mt-1 text-xs text-destructive">{workspaceError}</p>}
+        </div>
         <Input
           label="Port"
           placeholder="Auto-select from configured range"

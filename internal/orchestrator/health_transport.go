@@ -13,6 +13,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/sanitize"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const orchestratorActivitySource = activity.SourceOrchestrator
@@ -156,6 +157,14 @@ func tagOrchestratorMonitoringRequest(req *http.Request) {
 		return
 	}
 	req.Header.Set(activity.HeaderPTSource, orchestratorActivitySource)
+}
+
+func tagWorkspaceWarmupRequest(req *http.Request, owner workspace.WorkspaceKey) {
+	tagOrchestratorMonitoringRequest(req)
+	if owner.ProfileID != "" && owner.WorkspaceID != "" {
+		req.Header.Set(activity.HeaderPTProfileID, owner.ProfileID)
+		req.Header.Set(activity.HeaderWorkspaceID, owner.WorkspaceID)
+	}
 }
 
 func isInstanceHealthyStatus(code int) bool {
