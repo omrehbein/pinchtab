@@ -135,8 +135,11 @@ func main() {
 	var preserved map[string]any
 	require(json.Unmarshal(preservedBytes, &preserved) == nil, "decode rollback config")
 	legacyPolicy := preserved["sessions"].(map[string]any)["agent"].(map[string]any)
-	require(legacyPolicy["enabled"] == false && legacyPolicy["mode"] == "off" && legacyPolicy["idleTimeoutSec"] == float64(17) && legacyPolicy["maxLifetimeSec"] == float64(29), "legacy authentication projections current and lifetime values preserved")
-	require(preserved["agents"].(map[string]any)["enabled"] == false, "agents rollback policy current")
+	require(legacyPolicy["enabled"] == true && legacyPolicy["mode"] == "preferred" && legacyPolicy["idleTimeoutSec"] == float64(17) && legacyPolicy["maxLifetimeSec"] == float64(29), "legacy session policy and lifetime values preserved")
+	workspacePolicy := preserved["workspaces"].(map[string]any)
+	require(workspacePolicy["enabled"] == false && workspacePolicy["mode"] == "off", "workspace policy current")
+	agentPolicy := preserved["agents"].(map[string]any)
+	require(agentPolicy["enabled"] == false && agentPolicy["mode"] == "off", "agents policy projection current")
 	var unsupported config.FileConfig
 	require(json.Unmarshal([]byte(`{"workspaces":{"mode":"required"}}`), &unsupported) == nil && len(config.ValidateFileConfig(&unsupported)) > 0, "required policy remains unsupported")
 

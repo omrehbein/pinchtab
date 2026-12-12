@@ -49,7 +49,6 @@ export function subscribeToEvents(
   options?: {
     includeMemory?: boolean;
     reasoningMode?: string;
-    agentId?: string;
   },
 ): () => void {
   const params = new URLSearchParams();
@@ -60,10 +59,7 @@ export function subscribeToEvents(
     params.set("mode", options.reasoningMode);
   }
   const suffix = params.size > 0 ? `?${params.toString()}` : "";
-  const basePath = options?.agentId
-    ? `/api/agents/${encodeURIComponent(options.agentId)}/events`
-    : "/api/events";
-  const url = sameOriginUrl(`${basePath}${suffix}`);
+  const url = sameOriginUrl(`/api/events${suffix}`);
   const { es, unsubscribe } = createEventStream(url);
 
   subscribeJsonEvent<Agent[]>(es, "init", handlers.onInit);
