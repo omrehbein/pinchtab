@@ -27,8 +27,6 @@ func setServerField(s *ServerConfig, field, value string) error {
 		s.Port = value
 	case "bind":
 		s.Bind = value
-	case "token":
-		s.Token = value
 	case "stateDir":
 		s.StateDir = value
 	case "logLevel":

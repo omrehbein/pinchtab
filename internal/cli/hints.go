@@ -32,18 +32,15 @@ func WriteCommandHints(out io.Writer, heading string, hints []CommandHint, width
 	}
 }
 
-// WorkspaceCreateCommand registers the owner and issues its first credential.
-const WorkspaceCreateCommand = "export BROWSER_WORKSPACE_TOKEN=$(pinchtab workspace create --workspace-id <workspace-id> --profile-id <profile-id>)"
+// WorkspaceCreateCommand is retained for compatibility.
+const WorkspaceCreateCommand = ""
 
-// NoWorkspaceHint distinguishes missing credentials from unavailable server policy.
-const NoWorkspaceHint = "no workspace credential is set. Create one now; if unavailable, enable workspaces.enabled in config.json " +
-	"and restart the full server. Bridge mode does not support workspace credentials. The command is: " +
-	WorkspaceCreateCommand
+// NoWorkspaceHint explains the required workspace identity.
+const NoWorkspaceHint = "workspace identity requires the structured pair provided by the adapter; do not expose the pair to the model."
 
 // NextStepsRunningHints is the "Next steps" group shown when the server is up;
 // shared by the root banner and `pinchtab health` so the two stay in lockstep.
 var NextStepsRunningHints = []CommandHint{
-	{WorkspaceCreateCommand, "# register the profile workspace and issue a credential"},
 	{"pinchtab nav <url>", "# navigate the current tab (headless by default)"},
 	{"pinchtab snap", "# inspect interactive elements"},
 }

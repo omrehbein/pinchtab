@@ -30,10 +30,15 @@ func init() {
 }
 
 func runMCP(cfg *config.RuntimeConfig) {
-	baseURL := resolveCLIBase(cfg)
+	baseURL, err := resolveCLIBase()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
+		osExit(2)
+		return
+	}
 	token := tokenForBaseOrExit(cfg, baseURL)
 
-	if err := ensureServerForCLI(cfg, baseURL, token, "mcp"); err != nil {
+	if err := ensureServerForCLI(cfg, baseURL, "mcp"); err != nil {
 		fmt.Fprintf(os.Stderr, "mcp: %v\n", err)
 		os.Exit(1)
 	}

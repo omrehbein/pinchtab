@@ -9,8 +9,12 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
+	"github.com/pinchtab/pinchtab/internal/workspace"
+	"golang.org/x/net/http/httpguts"
 )
 
 // request describes a single API call. body is a JSON payload (nil = no body;
@@ -80,28 +84,43 @@ func buildURL(base, path string, params url.Values) string {
 // interpret the status code or print anything — callers apply their own
 // error/render policy.
 func doRequest(client *http.Client, token string, r request) (int, []byte, error) {
+	req, err := r.httpRequest()
+	if err != nil {
+		return 0, nil, err
+	}
+	if err := setClientHeaders(req, token); err != nil {
+		return 0, nil, err
+	}
+	r.applyHeaders(req)
+	return r.readResponse(client.Do(req))
+}
+
+func (r request) httpRequest() (*http.Request, error) {
 	var bodyReader io.Reader
 	if r.body != nil {
 		data, err := json.Marshal(r.body)
 		if err != nil {
-			return 0, nil, fmt.Errorf("encode request body for %s: %w", r.url, err)
+			return nil, fmt.Errorf("encode request body for %s: %w", r.url, err)
 		}
 		bodyReader = bytes.NewReader(data)
 	}
 	req, err := http.NewRequest(r.method, r.url, bodyReader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("build request: %w", err)
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 	if r.body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if err := setClientHeaders(req, token); err != nil {
-		return 0, nil, err
-	}
+	return req, nil
+}
+
+func (r request) applyHeaders(req *http.Request) {
 	for key, value := range r.headers {
 		req.Header.Set(key, value)
 	}
-	resp, err := client.Do(req)
+}
+
+func (r request) readResponse(resp *http.Response, err error) (int, []byte, error) {
 	if err != nil {
 		return 0, nil, err
 	}
@@ -117,6 +136,71 @@ func doRequest(client *http.Client, token string, r request) (int, []byte, error
 		storeVocabToken(r.base, resp.Header.Get(vocabTabIDHeader), resp.Header.Get(vocabHeader), r.vocab.implicit)
 	}
 	return resp.StatusCode, body, nil
+}
+
+// DoWorkspaceRequest sends a resource request with one validated workspace pair.
+// The caller supplies a trusted HTTP client and destination. A custom Transport
+// must not add credentials or change the destination.
+func DoWorkspaceRequest(client *http.Client, req *http.Request, key workspace.WorkspaceKey) (*http.Response, error) {
+	if strings.TrimSpace(key.ProfileID) == "" || strings.TrimSpace(key.WorkspaceID) == "" {
+		return nil, fmt.Errorf("profileId and workspaceId are required")
+	}
+	if !validWorkspaceHeaderValue(key.ProfileID) || !validWorkspaceHeaderValue(key.WorkspaceID) {
+		return nil, fmt.Errorf("profileId and workspaceId must be valid workspace header values")
+	}
+	return doClientRequest(client, req, &key)
+}
+
+// DoGlobalRequest sends a discovery or health request to the literal endpoint
+// without workspace ownership. The same trusted Transport requirement applies.
+func DoGlobalRequest(client *http.Client, req *http.Request) (*http.Response, error) {
+	return doClientRequest(client, req, nil)
+}
+
+func validWorkspaceHeaderValue(value string) bool {
+	return value == strings.TrimSpace(value) && !strings.Contains(value, ",") &&
+		utf8.ValidString(value) && httpguts.ValidHeaderFieldValue(value)
+}
+
+func doClientRequest(client *http.Client, req *http.Request, key *workspace.WorkspaceKey) (*http.Response, error) {
+	if req == nil || req.URL == nil {
+		return nil, fmt.Errorf("request URL is required")
+	}
+	if req.URL.User != nil {
+		return nil, fmt.Errorf("request URL must not contain user credentials")
+	}
+	out := req.Clone(req.Context())
+	stripReservedClientHeaders(out.Header)
+	stripReservedClientHeaders(out.Trailer)
+	if out.Header == nil {
+		out.Header = make(http.Header)
+	}
+	out.Header.Set(types.HeaderSource, "client")
+	if key != nil {
+		out.Header.Set(activity.HeaderPTProfileID, key.ProfileID)
+		out.Header.Set(activity.HeaderWorkspaceID, key.WorkspaceID)
+	}
+
+	if client == nil {
+		client = http.DefaultClient
+	}
+	safeClient := *client
+	safeClient.Jar = nil
+	safeClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return safeClient.Do(out)
+}
+
+func stripReservedClientHeaders(headers http.Header) {
+	for name := range headers {
+		switch http.CanonicalHeaderKey(name) {
+		case "Authorization", "Proxy-Authorization", "Cookie", activity.HeaderWorkspaceID, activity.HeaderCredentialID:
+			delete(headers, name)
+		default:
+			if strings.HasPrefix(http.CanonicalHeaderKey(name), types.HeaderPrefix) {
+				delete(headers, name)
+			}
+		}
+	}
 }
 
 // ResolveWorkspaceToken preserves exact credential bytes and rejects conflicting aliases.

@@ -56,7 +56,7 @@ export const sections: Array<{
   {
     id: "network",
     label: "Network & Attach",
-    description: "Server binding, auth, and attach policy.",
+    description: "State storage, trusted proxy headers, and browser attach policy.",
   },
   {
     id: "browser",

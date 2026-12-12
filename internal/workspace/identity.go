@@ -19,19 +19,31 @@ type Workspace struct {
 
 type WorkspaceKey struct{ ProfileID, WorkspaceID string }
 
-// Register creates one identity per profile and agent. Repeated registration preserves it.
+// Register records one workspace per pair. Repeated registration preserves the existing workspace.
 func (s *Store) Register(profileID, workspaceID, label, browser string) (Workspace, bool, error) {
-	if s == nil || strings.TrimSpace(profileID) == "" || strings.TrimSpace(workspaceID) == "" {
-		return Workspace{}, false, fmt.Errorf("profileId and agentId are required")
+	key := WorkspaceKey{ProfileID: profileID, WorkspaceID: workspaceID}
+	if s == nil || !validWorkspaceKey(key) {
+		return Workspace{}, false, fmt.Errorf("profileId and workspaceId are required")
+	}
+	if s.pairsPath != "" && !validWorkspacePair(key) {
+		return Workspace{}, false, fmt.Errorf("profileId and workspaceId must be valid UTF-8")
 	}
 	s.mu.Lock()
-	key := WorkspaceKey{profileID, workspaceID}
 	if current, ok := s.workspaces[key]; ok {
 		s.mu.Unlock()
 		return current, false, nil
 	}
 	identity := Workspace{ProfileID: profileID, WorkspaceID: workspaceID, Label: strings.TrimSpace(label), Browser: strings.TrimSpace(browser), CreatedAt: s.now().UTC(), Status: StatusActive}
 	s.workspaces[key] = identity
+	if s.pairsPath != "" {
+		if err := s.writePairSnapshotLocked(); err != nil {
+			delete(s.workspaces, key)
+			s.mu.Unlock()
+			return Workspace{}, false, fmt.Errorf("persist %s: %w", workspacePairStateFile, err)
+		}
+		s.mu.Unlock()
+		return identity, true, nil
+	}
 	job, persist := s.snapshotLocked()
 	s.mu.Unlock()
 	if persist {

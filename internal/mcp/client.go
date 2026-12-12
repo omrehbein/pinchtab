@@ -16,6 +16,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const vocabHeader = types.HeaderVocab
@@ -48,6 +49,8 @@ func (v *vocabStore) get(tabKey string) string {
 
 // Client is an HTTP client for PinchTab's REST API.
 type Client struct {
+	workspaceKey *workspace.WorkspaceKey
+
 	WorkspaceToken string
 	// AgentToken is retained for callers using the legacy field.
 	AgentToken string
@@ -63,11 +66,23 @@ type Client struct {
 // NewClient creates a Client for the given PinchTab base URL.
 func NewClient(baseURL, token string) *Client {
 	workspaceToken, err := apiclient.WorkspaceTokenFromEnv()
+	c := newClient(baseURL)
+	c.WorkspaceToken = workspaceToken
+	c.authErr = err
+	c.Token = token
+	return c
+}
+
+// NewClientForWorkspace creates a client that sends only the explicit workspace pair as ownership.
+func NewClientForWorkspace(baseURL string, key workspace.WorkspaceKey) *Client {
+	c := newClient(baseURL)
+	c.workspaceKey = &key
+	return c
+}
+
+func newClient(baseURL string) *Client {
 	return &Client{
-		WorkspaceToken: workspaceToken,
-		authErr:        err,
-		BaseURL:        baseURL,
-		Token:          token,
+		BaseURL: baseURL,
 		HTTPClient: &http.Client{
 			Timeout: 120 * time.Second,
 		},
@@ -103,13 +118,13 @@ func (c *Client) do(req *http.Request) ([]byte, int, error) {
 	return body, code, err
 }
 
-func (c *Client) doWithHeaders(req *http.Request) ([]byte, int, http.Header, error) {
+func (c *Client) applyLegacyAuth(req *http.Request) error {
 	if c.authErr != nil {
-		return nil, 0, nil, c.authErr
+		return c.authErr
 	}
 	workspaceToken, err := apiclient.ResolveWorkspaceToken(c.WorkspaceToken, c.AgentToken, c.SessionToken)
 	if err != nil {
-		return nil, 0, nil, err
+		return err
 	}
 	if workspaceToken == "" && strings.HasPrefix(c.Token, "ses_") {
 		workspaceToken = c.Token
@@ -119,12 +134,27 @@ func (c *Client) doWithHeaders(req *http.Request) ([]byte, int, http.Header, err
 	} else if c.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.Token)
 	}
-	req.Header.Set(activity.HeaderAgentID, "mcp")
-	// No X-PinchTab-Source: MCP calls the public front door with a bearer token, so
-	// the ingress strip layer drops inbound X-PinchTab-* headers. Setting a source
-	// here would be a silent no-op; MCP correctly falls back to "client" until a
-	// per-client MCP credential exists.
-	resp, err := c.HTTPClient.Do(req)
+	return nil
+}
+
+func (c *Client) doWithHeaders(req *http.Request) ([]byte, int, http.Header, error) {
+	var resp *http.Response
+	var err error
+	if c.workspaceKey == nil {
+		if err := c.applyLegacyAuth(req); err != nil {
+			return nil, 0, nil, err
+		}
+		req.Header.Set(activity.HeaderAgentID, "mcp")
+		resp, err = c.HTTPClient.Do(req)
+	} else if req.Method == http.MethodGet && req.URL.Path == "/health" {
+		resp, err = apiclient.DoGlobalRequest(c.HTTPClient, req)
+	} else {
+		key := *c.workspaceKey
+		if strings.TrimSpace(key.ProfileID) == "" || strings.TrimSpace(key.WorkspaceID) == "" {
+			return nil, 0, nil, fmt.Errorf("profileId and workspaceId are required")
+		}
+		resp, err = apiclient.DoWorkspaceRequest(c.HTTPClient, req, key)
+	}
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("request %s %s: %w", req.Method, req.URL.Path, err)
 	}

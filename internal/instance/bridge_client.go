@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // BridgeClient makes HTTP calls to a bridge instance.
@@ -17,46 +19,59 @@ import (
 type BridgeClient struct {
 	client *http.Client
 
-	// authorize stamps the credential a bridge instance requires. A spawned
-	// instance runs the same auth middleware as its parent, so an unauthenticated
-	// call to it is answered 401 — and the one caller of FetchTabs swallows that
-	// at debug level, so the tab→instance discovery it feeds simply found nothing
-	// and said so nowhere. Nil means "no credential", which is what a test stub
-	// and an unauthenticated bridge want.
-	authorize func(*http.Request)
+	// Only the legacy global discovery path uses this callback.
+	authorizeDiscovery func(*http.Request)
 }
 
-// NewBridgeClient creates a BridgeClient that sends no credential.
 func NewBridgeClient() *BridgeClient {
-	return NewBridgeClientWithAuth(nil)
+	return &BridgeClient{client: &http.Client{Timeout: httpx.MaxNavigationHTTPDuration}}
 }
 
-// NewBridgeClientWithAuth creates a BridgeClient that runs authorize over every
-// request it builds. The orchestrator supplies one that resolves the target
-// instance and applies that instance's own token, since an attached external
-// bridge does not share the server's.
+// NewBridgeClientWithAuth retains legacy global discovery until its caller migrates.
 func NewBridgeClientWithAuth(authorize func(*http.Request)) *BridgeClient {
-	return &BridgeClient{
-		client:    &http.Client{Timeout: httpx.MaxNavigationHTTPDuration},
-		authorize: authorize,
-	}
+	bc := NewBridgeClient()
+	bc.authorizeDiscovery = authorize
+	return bc
 }
 
-// authorized applies the configured credential to a request the client built.
-func (bc *BridgeClient) authorized(req *http.Request) *http.Request {
-	if bc.authorize != nil {
-		bc.authorize(req)
+// doOwned requires the request context from workspace ingress, never a default pair.
+func (bc *BridgeClient) doOwned(req *http.Request) (*http.Response, error) {
+	key, ok := workspace.WorkspaceKeyFromRequest(req)
+	if !ok {
+		return nil, fmt.Errorf("workspace pair required")
 	}
-	return req
+	if req.URL.Scheme != "http" || req.URL.Hostname() != "localhost" || req.URL.User != nil {
+		return nil, fmt.Errorf("invalid bridge target")
+	}
+	req.Header.Set(activity.HeaderPTProfileID, key.ProfileID)
+	req.Header.Set(activity.HeaderWorkspaceID, key.WorkspaceID)
+	client := *bc.client
+	client.CheckRedirect = func(next *http.Request, via []*http.Request) error {
+		first := via[0].URL
+		if next.URL.Scheme != first.Scheme || !strings.EqualFold(next.URL.Host, first.Host) || next.URL.User != nil {
+			return http.ErrUseLastResponse
+		}
+		if bc.client.CheckRedirect != nil {
+			return bc.client.CheckRedirect(next, via)
+		}
+		if len(via) >= 10 {
+			return fmt.Errorf("stopped after 10 redirects")
+		}
+		return nil
+	}
+	return client.Do(req)
 }
 
-// FetchTabs implements TabFetcher by querying a bridge's /tabs endpoint.
+// FetchTabs implements global TabFetcher discovery through a bridge's /tabs endpoint.
 func (bc *BridgeClient) FetchTabs(instanceURL string) ([]bridge.InstanceTab, error) {
 	req, err := http.NewRequest(http.MethodGet, instanceURL+"/tabs", nil)
 	if err != nil {
 		return nil, fmt.Errorf("fetch tabs request: %w", err)
 	}
-	resp, err := bc.client.Do(bc.authorized(req))
+	if bc.authorizeDiscovery != nil {
+		bc.authorizeDiscovery(req)
+	}
+	resp, err := bc.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch tabs: %w", err)
 	}
@@ -86,7 +101,7 @@ func (bc *BridgeClient) CreateTab(ctx context.Context, port, url string) (string
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := bc.client.Do(bc.authorized(req))
+	resp, err := bc.doOwned(req)
 	if err != nil {
 		return "", fmt.Errorf("create tab: %w", err)
 	}
@@ -121,7 +136,7 @@ func (bc *BridgeClient) NavigateTab(ctx context.Context, port, tabID, url string
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := bc.client.Do(bc.authorized(req))
+	resp, err := bc.doOwned(req)
 	if err != nil {
 		return fmt.Errorf("navigate: %w", err)
 	}
@@ -143,7 +158,7 @@ func (bc *BridgeClient) CloseTab(ctx context.Context, port, tabID string) error 
 	}
 	req.Header.Set("Content-Type", "application/json")
 
-	resp, err := bc.client.Do(bc.authorized(req))
+	resp, err := bc.doOwned(req)
 	if err != nil {
 		return fmt.Errorf("close tab: %w", err)
 	}
@@ -163,7 +178,7 @@ func (bc *BridgeClient) SnapshotTab(ctx context.Context, port, tabID string) {
 	if err != nil {
 		return
 	}
-	resp, err := bc.client.Do(bc.authorized(req))
+	resp, err := bc.doOwned(req)
 	if err != nil {
 		return
 	}

@@ -10,7 +10,6 @@ import (
 // AdminDeps holds the components needed for dashboard admin route registration.
 type AdminDeps struct {
 	ConfigAPI     *ConfigAPI
-	AuthAPI       *AuthAPI
 	AgentAPI      *WorkspaceAPI
 	Activity      activity.Recorder
 	ServerMetrics func() map[string]any
@@ -20,7 +19,6 @@ type AdminDeps struct {
 func (d *Dashboard) RegisterAdminRoutes(mux *http.ServeMux, deps AdminDeps) {
 	d.RegisterHandlers(mux)
 	deps.ConfigAPI.RegisterHandlers(mux)
-	deps.AuthAPI.RegisterHandlers(mux)
 	if deps.AgentAPI != nil {
 		deps.AgentAPI.RegisterHandlers(mux)
 	}

@@ -16,12 +16,12 @@ import (
 var dashboardCmd = &cobra.Command{
 	Use:   "dashboard",
 	Short: "Open the dashboard in your browser",
-	Long:  "Resolve the dashboard URL, copy the auth token to clipboard, and open the browser.",
+	Long:  "Resolve the dashboard URL and open the browser.",
 	Run: func(cmd *cobra.Command, args []string) {
 		cfg := loadConfig()
 		noOpen, _ := cmd.Flags().GetBool("no-open")
 		portOverride, _ := cmd.Flags().GetString("port")
-		runDashboardCommand(cfg.Port, cfg.Bind, cfg.Token, noOpen, portOverride)
+		runDashboardCommand(cfg.Port, cfg.Bind, noOpen, portOverride)
 	},
 }
 
@@ -32,7 +32,7 @@ func init() {
 	rootCmd.AddCommand(dashboardCmd)
 }
 
-func runDashboardCommand(cfgPort, cfgBind, cfgToken string, noOpen bool, portOverride string) {
+func runDashboardCommand(cfgPort, cfgBind string, noOpen bool, portOverride string) {
 	port, err := resolvePort(cfgPort, portOverride)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "Error: %s\n", err)
@@ -44,21 +44,11 @@ func runDashboardCommand(cfgPort, cfgBind, cfgToken string, noOpen bool, portOve
 	if !isDashboardReachable(host, port) {
 		fmt.Println(cli.StyleStdout(cli.WarningStyle, "  Dashboard doesn't appear to be running."))
 		fmt.Printf("  Start with %s or %s\n\n",
-			cli.StyleStdout(cli.CommandStyle, "pinchtab server"),
+			cli.StyleStdout(cli.CommandStyle, "pinchtab server --port <port>"),
 			cli.StyleStdout(cli.CommandStyle, "pinchtab daemon start"))
 	}
 
 	fmt.Printf("%s %s\n", cli.StyleStdout(cli.HeadingStyle, "Dashboard:"), cli.StyleStdout(cli.ValueStyle, url))
-
-	// Copy token to clipboard (never embed in URL)
-	if cfgToken != "" {
-		if err := copyToClipboard(cfgToken); err == nil {
-			fmt.Println(cli.StyleStdout(cli.SuccessStyle, "  Token copied to clipboard") +
-				cli.StyleStdout(cli.MutedStyle, " — paste it on the login page."))
-		} else {
-			fmt.Println(cli.StyleStdout(cli.WarningStyle, "  Token could not be copied to clipboard."))
-		}
-	}
 
 	if !noOpen {
 		if err := openBrowser(url); err == nil {

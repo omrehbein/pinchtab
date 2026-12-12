@@ -31,7 +31,6 @@ export interface DashboardServerInfo {
   mode: string;
   version: string;
   uptime: number;
-  authRequired?: boolean;
   profiles: number;
   instances: number;
   agents: number;
@@ -54,30 +53,13 @@ export interface MonitoringSnapshot {
 }
 
 export interface BackendServerConfig {
-  port: string;
-  bind: string;
-  token: string;
   stateDir: string;
   trustProxyHeaders: boolean;
-  cookieSecure?: boolean;
-}
-
-export interface BackendDashboardSessionConfig {
-  persist: boolean;
-  idleTimeoutSec: number;
-  maxLifetimeSec: number;
-  elevationWindowSec: number;
-  persistElevationAcrossRestart: boolean;
-  requireElevation: boolean;
 }
 
 export interface BackendWorkspacesConfig {
   enabled: boolean;
   mode: "off" | "preferred";
-}
-
-export interface BackendSessionsConfig {
-  dashboard: BackendDashboardSessionConfig;
 }
 
 export interface BackendActivityEventsConfig {
@@ -240,26 +222,20 @@ export interface BackendConfig {
   timeouts: BackendTimeoutsConfig;
   observability: BackendObservabilityConfig;
   workspaces: BackendWorkspacesConfig;
-  sessions: BackendSessionsConfig;
   autoSolver: BackendAutoSolverConfig;
 }
 
 export interface BackendConfigState {
   config: BackendConfig;
   configPath: string;
-  tokenConfigured: boolean;
   restartRequired: boolean;
   restartReasons: string[];
 }
 
 export const defaultBackendConfig: BackendConfig = {
   server: {
-    port: "9867",
-    bind: "127.0.0.1",
-    token: "",
     stateDir: "",
     trustProxyHeaders: false,
-    cookieSecure: undefined,
   },
   browser: {
     provider: "chrome",
@@ -366,16 +342,6 @@ export const defaultBackendConfig: BackendConfig = {
     },
   },
   workspaces: { enabled: true, mode: "preferred" },
-  sessions: {
-    dashboard: {
-      persist: true,
-      idleTimeoutSec: 7 * 24 * 60 * 60,
-      maxLifetimeSec: 7 * 24 * 60 * 60,
-      elevationWindowSec: 15 * 60,
-      persistElevationAcrossRestart: false,
-      requireElevation: false,
-    },
-  },
   autoSolver: {
     enabled: false,
     autoTrigger: true,
@@ -398,8 +364,10 @@ export function normalizeBackendConfig(
 ): BackendConfig {
   return {
     server: {
-      ...defaultBackendConfig.server,
-      ...(input?.server ?? {}),
+      stateDir: input?.server?.stateDir ?? defaultBackendConfig.server.stateDir,
+      trustProxyHeaders:
+        input?.server?.trustProxyHeaders ??
+        defaultBackendConfig.server.trustProxyHeaders,
     },
     browser: {
       ...defaultBackendConfig.browser,
@@ -479,14 +447,6 @@ export function normalizeBackendConfig(
       ...(input?.agents ?? {}),
       ...(input?.workspaces ?? {}),
     },
-    sessions: {
-      ...defaultBackendConfig.sessions,
-      ...(input?.sessions ?? {}),
-      dashboard: {
-        ...defaultBackendConfig.sessions.dashboard,
-        ...(input?.sessions?.dashboard ?? {}),
-      },
-    },
     autoSolver: {
       ...defaultBackendConfig.autoSolver,
       ...(input?.autoSolver ?? {}),
@@ -502,7 +462,6 @@ export function normalizeBackendConfigState(
   return {
     config: normalizeBackendConfig(input.config),
     configPath: input.configPath ?? "",
-    tokenConfigured: input.tokenConfigured ?? false,
     restartRequired: input.restartRequired ?? false,
     restartReasons: input.restartReasons ?? [],
   };
@@ -513,7 +472,6 @@ export function normalizeDashboardServerInfo(
 ): DashboardServerInfo {
   return {
     ...input,
-    authRequired: input.authRequired ?? false,
     restartRequired: input.restartRequired ?? false,
     restartReasons: input.restartReasons ?? [],
   };

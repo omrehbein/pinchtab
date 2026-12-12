@@ -2,8 +2,10 @@ package handlers
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
+	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 )
@@ -11,22 +13,21 @@ import (
 func CorsMiddleware(live *config.Live, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		cfg := live.Get()
+		w.Header().Add("Vary", "Origin")
+		origin := r.Header.Values("Origin")
 		allowedOrigin := corsAllowedOrigin(cfg, r)
+		if len(origin) != 0 && allowedOrigin == "" {
+			httpx.ErrorCode(w, http.StatusForbidden, "cors_forbidden", "same-origin browser request required", false, nil)
+			return
+		}
 		if allowedOrigin != "" {
 			w.Header().Set("Access-Control-Allow-Origin", allowedOrigin)
-			if allowedOrigin != "*" {
-				w.Header().Set("Access-Control-Allow-Credentials", "true")
-				w.Header().Add("Vary", "Origin")
-			}
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
 		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-		if r.Method == "OPTIONS" {
-			if strings.TrimSpace(r.Header.Get("Origin")) != "" && allowedOrigin == "" && cfg != nil && strings.TrimSpace(cfg.Token) != "" {
-				httpx.ErrorCode(w, 403, "cors_forbidden", "cross-origin requests are disabled when auth is enabled", false, nil)
-				return
-			}
-			w.WriteHeader(204)
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, "+activity.HeaderPTProfileID+", "+activity.HeaderWorkspaceID)
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -34,12 +35,14 @@ func CorsMiddleware(live *config.Live, next http.Handler) http.Handler {
 }
 
 func corsAllowedOrigin(cfg *config.RuntimeConfig, r *http.Request) string {
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" || cfg == nil {
+	origins := r.Header.Values("Origin")
+	if cfg == nil || len(origins) != 1 {
 		return ""
 	}
-	if strings.TrimSpace(cfg.Token) == "" {
-		return "*"
+	origin := strings.TrimSpace(origins[0])
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" || origin != parsed.Scheme+"://"+parsed.Host {
+		return ""
 	}
 	if sameOriginRequest(origin, r, cfg.TrustProxyHeaders) {
 		return origin

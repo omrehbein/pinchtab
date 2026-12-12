@@ -1,10 +1,6 @@
 package config
 
 import (
-	"crypto/rand"
-	"encoding/hex"
-	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -52,54 +48,6 @@ func defaultExtensionsDir(baseDir string) string {
 
 func (c *RuntimeConfig) ListenAddr() string {
 	return c.Bind + ":" + c.Port
-}
-
-func GenerateAuthToken() (string, error) {
-	buf := make([]byte, 24)
-	if _, err := rand.Read(buf); err != nil {
-		return "", fmt.Errorf("generate auth token: %w", err)
-	}
-	return hex.EncodeToString(buf), nil
-}
-
-// ErrOperatorConfigToken marks the refusal to write a generated credential into
-// a config file the operator supplied via PINCHTAB_CONFIG.
-var ErrOperatorConfigToken = errors.New("server token is required")
-
-// ProvisionFileToken is the one decision point for adding a token to an
-// EXISTING config: it refuses when the operator supplied the file explicitly
-// (PINCHTAB_CONFIG set and the file present), and otherwise generates one via
-// EnsureFileToken. Only config init may call EnsureFileToken directly — a fresh
-// default file has no operator-authored content to protect.
-func ProvisionFileToken(fc *FileConfig, configPath string) (bool, error) {
-	if fc != nil && strings.TrimSpace(fc.Server.Token) != "" {
-		return false, nil
-	}
-	if strings.TrimSpace(os.Getenv("PINCHTAB_CONFIG")) != "" {
-		if _, statErr := os.Stat(configPath); statErr == nil {
-			return false, fmt.Errorf("%w in %s when PINCHTAB_CONFIG is set; add server.token or set PINCHTAB_TOKEN", ErrOperatorConfigToken, configPath)
-		} else if !os.IsNotExist(statErr) {
-			return false, fmt.Errorf("stat config file: %w", statErr)
-		}
-	}
-	return EnsureFileToken(fc)
-}
-
-// EnsureFileToken guarantees that a persisted config carries a non-empty
-// server token. It returns true when a new token was generated.
-func EnsureFileToken(fc *FileConfig) (bool, error) {
-	if fc == nil {
-		return false, fmt.Errorf("file config is nil")
-	}
-	if strings.TrimSpace(fc.Server.Token) != "" {
-		return false, nil
-	}
-	token, err := GenerateAuthToken()
-	if err != nil {
-		return false, err
-	}
-	fc.Server.Token = token
-	return true, nil
 }
 
 func effectiveSecurityAllowedDomains(s SecurityConfig) []string {

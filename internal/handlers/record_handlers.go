@@ -19,6 +19,11 @@ func (h *Handlers) HandleRecordStart(w http.ResponseWriter, r *http.Request) {
 		h.writeCapabilityDisabled(w, routes.CapScreencast)
 		return
 	}
+	owner, ok := WorkspaceOwner(r)
+	if !ok {
+		httpx.ErrorCode(w, http.StatusNotFound, "workspace_not_found", "workspace not found", false, nil)
+		return
+	}
 
 	if !h.ensureBrowserOrRespond(w, h.Config) {
 		return
@@ -79,8 +84,6 @@ func (h *Handlers) HandleRecordStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	owner := authenticatedOwner(r)
-
 	if err := h.recorder.start(ctx, resolvedTabID, owner, req.Format, req.FPS, req.Quality, req.Scale); err != nil {
 		httpx.ErrorCode(w, 409, "recording_error", err.Error(), false, nil)
 		return
@@ -105,6 +108,11 @@ func (h *Handlers) HandleRecordStop(w http.ResponseWriter, r *http.Request) {
 		h.writeCapabilityDisabled(w, routes.CapScreencast)
 		return
 	}
+	owner, ok := WorkspaceOwner(r)
+	if !ok {
+		httpx.ErrorCode(w, http.StatusNotFound, "workspace_not_found", "workspace not found", false, nil)
+		return
+	}
 
 	var req struct {
 		Discard bool `json:"discard"`
@@ -114,27 +122,23 @@ func (h *Handlers) HandleRecordStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var outputPath string
+	var reserveOutput func(string) (string, error)
+	var outputErr error
 	if !req.Discard {
-		var err error
-		outputPath, err = h.recordingsOutputPath()
-		if err != nil {
-			httpx.ErrorCode(w, 500, "recording_error", err.Error(), false, nil)
-			return
+		reserveOutput = func(format string) (string, error) {
+			var path string
+			path, outputErr = h.recordingsOutputPath(format)
+			return path, outputErr
 		}
 	}
 
-	owner := authenticatedOwner(r)
-	result, err := h.recorder.stop(owner, outputPath)
+	result, err := h.recorder.stop(owner, reserveOutput)
 	if err != nil {
-		// The path is RESERVED before stop, because stop needs it. Reserving now
-		// creates a real file, so a refused stop — no active recording, a foreign
-		// owner — has to give the name back or every rejected request leaves a
-		// 0-byte recording behind.
-		if outputPath != "" {
-			_ = os.Remove(outputPath)
+		status := http.StatusBadRequest
+		if outputErr != nil {
+			status = http.StatusInternalServerError
 		}
-		httpx.ErrorCode(w, 400, "recording_error", err.Error(), false, nil)
+		httpx.ErrorCode(w, status, "recording_error", err.Error(), false, nil)
 		return
 	}
 
@@ -161,13 +165,13 @@ func (h *Handlers) HandleRecordStop(w http.ResponseWriter, r *http.Request) {
 // recordingsOutputPath returns a reserved output path inside the server-controlled
 // recordings directory. The caller never chooses the path — only the server does. The
 // encoder writes over the 0-byte placeholder fileout leaves behind.
-func (h *Handlers) recordingsOutputPath() (string, error) {
+func (h *Handlers) recordingsOutputPath(format string) (string, error) {
 	dir := filepath.Join(h.Config.StateDir, "recordings")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return "", fmt.Errorf("create recordings dir: %w", err)
 	}
 	base := "rec_" + time.Now().Format("20060102_150405")
-	path, err := fileout.ReserveUnique(dir, base, "."+h.recorder.activeFormat())
+	path, err := fileout.ReserveUnique(dir, base, "."+format)
 	if err != nil {
 		return "", fmt.Errorf("reserve recording path: %w", err)
 	}
@@ -180,25 +184,15 @@ func (h *Handlers) HandleRecordStatus(w http.ResponseWriter, r *http.Request) {
 		h.writeCapabilityDisabled(w, routes.CapScreencast)
 		return
 	}
-	// A verified child-hop bearer must not override its workspace owner.
-	if _, scoped := WorkspaceOwner(r); !scoped && authenticatedAdmin(r) {
-		httpx.JSON(w, http.StatusOK, h.recorder.status())
+	owner, ok := WorkspaceOwner(r)
+	if !ok {
+		httpx.ErrorCode(w, http.StatusNotFound, "workspace_not_found", "workspace not found", false, nil)
 		return
 	}
-	status, err := h.recorder.statusForOwner(authenticatedOwner(r))
+	status, err := h.recorder.statusForOwner(owner)
 	if err != nil {
 		httpx.ErrorCode(w, http.StatusNotFound, "recording_not_found", "recording not found", false, nil)
 		return
 	}
 	httpx.JSON(w, 200, status)
-}
-
-// authenticatedOwner adapts the stable profile/workspace pair to recorder ownership.
-// Credential rotation and trusted forwarding do not change this key.
-func authenticatedOwner(r *http.Request) string {
-	owner, ok := WorkspaceOwner(r)
-	if !ok {
-		return ""
-	}
-	return workspaceOwnerString(owner)
 }

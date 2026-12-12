@@ -8,6 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -22,10 +23,10 @@ var runtimeGOOS = runtime.GOOS
 
 type Manager interface {
 	Preflight() error
-	Install(configPath string) (string, error)
+	Install(configPath string, port int) (string, error)
 	ServicePath() string
-	Start() (string, error)
-	Restart() (string, error)
+	Start(port int) (string, error)
+	Restart(port int) (string, error)
 	Status() (string, error)
 	Stop() (string, error)
 	Uninstall() (string, error)
@@ -50,6 +51,31 @@ type environment struct {
 	osName        string
 	userID        string
 	xdgConfigHome string
+}
+
+// InstallationPort resolves the explicit port set by the PinchTab installation.
+func InstallationPort() (int, error) {
+	port, err := strconv.Atoi(os.Getenv("PINCHTAB_PORT"))
+	if err != nil {
+		return 0, errInvalidInstallationPort
+	}
+	if err := validateInstallationPort(port); err != nil {
+		return 0, err
+	}
+	return port, nil
+}
+
+var errInvalidInstallationPort = errors.New("PINCHTAB_PORT must be an integer in the range 1-65535")
+
+func validateInstallationPort(port int) error {
+	if port < 1 || port > 65535 {
+		return errInvalidInstallationPort
+	}
+	return nil
+}
+
+func servicePortMismatch(path string, port int) error {
+	return fmt.Errorf("service definition at %s does not declare server --port %d; reinstall the daemon with the installation port", path, port)
 }
 
 func CurrentManager() (Manager, error) {

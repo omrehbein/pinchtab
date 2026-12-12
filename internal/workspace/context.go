@@ -3,7 +3,33 @@ package workspace
 import (
 	"context"
 	"net/http"
+	"strings"
 )
+
+type workspaceKeyContextKey struct{}
+
+// WithWorkspaceKey stores a validated workspace pair on the request context.
+// It returns nil and false when the request or pair is invalid.
+func WithWorkspaceKey(r *http.Request, key WorkspaceKey) (*http.Request, bool) {
+	if r == nil || !validWorkspaceKey(key) {
+		return nil, false
+	}
+	return r.WithContext(context.WithValue(r.Context(), workspaceKeyContextKey{}, key)), true
+}
+
+// WorkspaceKeyFromRequest returns only the validated pair stored on the request context.
+func WorkspaceKeyFromRequest(r *http.Request) (WorkspaceKey, bool) {
+	if r != nil {
+		if key, ok := r.Context().Value(workspaceKeyContextKey{}).(WorkspaceKey); ok && validWorkspaceKey(key) {
+			return key, true
+		}
+	}
+	return WorkspaceKey{}, false
+}
+
+func validWorkspaceKey(key WorkspaceKey) bool {
+	return strings.TrimSpace(key.ProfileID) != "" && strings.TrimSpace(key.WorkspaceID) != ""
+}
 
 type contextKey struct{}
 

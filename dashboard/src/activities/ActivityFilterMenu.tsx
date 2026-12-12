@@ -169,13 +169,6 @@ export function ActivityFilterFields({
               }
             />
             <Input
-              label="Credential ID"
-              value={filters.credentialId ?? ""}
-              onChange={(event) =>
-                onFilterChange("credentialId", event.target.value)
-              }
-            />
-            <Input
               label="Path prefix"
               placeholder="/tabs/ or /instances/"
               value={filters.pathPrefix}

@@ -1,41 +1,17 @@
 import { useEffect, useState } from "react";
-import {
-  BrowserRouter,
-  Navigate,
-  Route,
-  Routes,
-  useLocation,
-  useNavigate,
-} from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ActivityPage, AgentsPage } from "./activities";
 import { HandoffNotifications, NavBar } from "./components/molecules";
-import { LoginPage, MonitoringPage, ProfilesPage, SettingsPage } from "./pages";
+import { MonitoringPage, ProfilesPage, SettingsPage } from "./pages";
 import * as api from "./services/api";
-import {
-  AUTH_REQUIRED_EVENT,
-  AUTH_STATE_CHANGED_EVENT,
-  INSECURE_DASHBOARD_TRANSPORT_WARNING,
-  isInsecureDashboardTransport,
-  SERVER_UNREACHABLE_EVENT,
-} from "./services/auth";
+import { SERVER_UNREACHABLE_EVENT } from "./services/auth";
 import { acquireDashboardRealtime } from "./services/dashboardRealtime";
 import { useAppStore } from "./stores/useAppStore";
 
-type AuthMode = "probing" | "required" | "open" | "unreachable";
-const AUTH_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000] as const;
+type ServerReadiness = "checking" | "ready" | "unreachable";
+const READINESS_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000] as const;
 
 function AppContent() {
-  const delivery = useAppStore((state) => state.credentialDelivery);
-  const dismissDelivery = useAppStore(
-    (state) => state.dismissCredentialDelivery,
-  );
-  const authorizeDelivery = useAppStore(
-    (state) => state.authorizeCredentialDelivery,
-  );
-  const endDeliveryLifetime = useAppStore(
-    (state) => state.endCredentialDeliveryLifetime,
-  );
-  useEffect(() => () => endDeliveryLifetime(), [endDeliveryLifetime]);
   const setInstances = useAppStore((state) => state.setInstances);
   const setProfiles = useAppStore((state) => state.setProfiles);
   const setAgents = useAppStore((state) => state.setAgents);
@@ -43,132 +19,70 @@ function AppContent() {
   const memoryMetricsEnabled = useAppStore(
     (state) => state.settings.monitoring?.memoryMetrics ?? false,
   );
-  const location = useLocation();
-  const navigate = useNavigate();
-  const [authMode, setAuthMode] = useState<AuthMode>("probing");
-  const [authProtected, setAuthProtected] = useState(false);
-  const [authRetryCount, setAuthRetryCount] = useState(0);
-  const dashboardAccessible = authMode === "open";
-  const loginRequired = authMode === "required";
-  const insecureDashboardTransport = isInsecureDashboardTransport();
+  const [readiness, setReadiness] = useState<ServerReadiness>("checking");
+  const [retryCount, setRetryCount] = useState(0);
+  const dashboardAccessible = readiness === "ready";
 
   useEffect(() => {
     document.documentElement.setAttribute("data-site-mode", "agent");
   }, []);
 
   useEffect(() => {
-    if (
-      authMode === "open" ||
-      authMode === "required" ||
-      authMode === "unreachable"
-    ) {
+    if (readiness !== "checking") {
       return;
     }
 
     let cancelled = false;
-    const deliveryEpoch = useAppStore.getState().credentialDeliveryEpoch;
     api
-      .probeBackendAuth()
-      .then((result) => {
-        if (
-          cancelled ||
-          useAppStore.getState().credentialDeliveryEpoch !== deliveryEpoch
-        ) {
-          return;
-        }
-        if (result.mode === "required") endDeliveryLifetime();
-        else authorizeDelivery();
-        setAuthProtected(result.mode !== "open");
-        setAuthMode(result.mode === "required" ? "required" : "open");
-        setAuthRetryCount(0);
-        if (result.health) {
-          setServerInfo(result.health);
-        }
+      .fetchHealth()
+      .then((health) => {
+        if (cancelled) return;
+        setServerInfo(health);
+        setRetryCount(0);
+        setReadiness("ready");
       })
       .catch((error) => {
-        if (
-          cancelled ||
-          useAppStore.getState().credentialDeliveryEpoch !== deliveryEpoch
-        ) {
-          return;
-        }
-        console.error("Failed to probe backend auth", error);
-        setAuthMode("unreachable");
+        if (cancelled) return;
+        console.error("Failed to check server readiness", error);
+        setReadiness("unreachable");
       });
 
     return () => {
       cancelled = true;
     };
-  }, [authMode, setServerInfo, authorizeDelivery, endDeliveryLifetime]);
+  }, [readiness, setServerInfo]);
 
   useEffect(() => {
     if (
-      authMode !== "unreachable" ||
-      authRetryCount >= AUTH_RETRY_DELAYS_MS.length
+      readiness !== "unreachable" ||
+      retryCount >= READINESS_RETRY_DELAYS_MS.length
     ) {
       return;
     }
 
     const timer = window.setTimeout(() => {
-      setAuthRetryCount((count) => count + 1);
-      setAuthMode("probing");
-    }, AUTH_RETRY_DELAYS_MS[authRetryCount]);
+      setRetryCount((count) => count + 1);
+      setReadiness("checking");
+    }, READINESS_RETRY_DELAYS_MS[retryCount]);
 
     return () => {
       window.clearTimeout(timer);
     };
-  }, [authMode, authRetryCount]);
+  }, [readiness, retryCount]);
 
   useEffect(() => {
-    const handleAuthRequired = () => {
-      endDeliveryLifetime();
-      setAuthProtected(true);
-      setAuthMode("required");
-      setAuthRetryCount(0);
-      navigate("/login", {
-        replace: true,
-        state: { from: location.pathname },
-      });
-    };
-    const handleAuthStateChanged = () => {
-      endDeliveryLifetime();
-      setAuthMode("probing");
-      setAuthRetryCount(0);
-    };
     const handleServerUnreachable = () => {
-      setAuthMode("unreachable");
+      setReadiness("unreachable");
     };
 
-    window.addEventListener(AUTH_REQUIRED_EVENT, handleAuthRequired);
-    window.addEventListener(AUTH_STATE_CHANGED_EVENT, handleAuthStateChanged);
     window.addEventListener(SERVER_UNREACHABLE_EVENT, handleServerUnreachable);
     return () => {
-      window.removeEventListener(AUTH_REQUIRED_EVENT, handleAuthRequired);
-      window.removeEventListener(
-        AUTH_STATE_CHANGED_EVENT,
-        handleAuthStateChanged,
-      );
       window.removeEventListener(
         SERVER_UNREACHABLE_EVENT,
         handleServerUnreachable,
       );
     };
-  }, [location.pathname, navigate, endDeliveryLifetime]);
-
-  useEffect(() => {
-    if (loginRequired && location.pathname !== "/login") {
-      navigate("/login", {
-        replace: true,
-        state: { from: location.pathname },
-      });
-    }
-  }, [location.pathname, loginRequired, navigate]);
-
-  useEffect(() => {
-    if (dashboardAccessible && location.pathname === "/login") {
-      navigate("/dashboard/monitoring", { replace: true });
-    }
-  }, [dashboardAccessible, location.pathname, navigate]);
+  }, []);
 
   useEffect(() => {
     if (!dashboardAccessible) {
@@ -176,28 +90,20 @@ function AppContent() {
     }
     const load = async () => {
       try {
-        const [instances, profiles, agents, health] = await Promise.all([
+        const [instances, profiles, agents] = await Promise.all([
           api.fetchInstances(),
           api.fetchProfiles(),
           api.fetchAgents(),
-          api.fetchHealth(),
         ]);
         setInstances(instances);
         setProfiles(profiles);
         setAgents(agents);
-        setServerInfo(health);
       } catch (e) {
         console.error("Failed to load initial data", e);
       }
     };
     void load();
-  }, [
-    dashboardAccessible,
-    setAgents,
-    setInstances,
-    setProfiles,
-    setServerInfo,
-  ]);
+  }, [dashboardAccessible, setAgents, setInstances, setProfiles]);
 
   useEffect(() => {
     if (!dashboardAccessible) {
@@ -206,20 +112,20 @@ function AppContent() {
     return acquireDashboardRealtime(memoryMetricsEnabled);
   }, [dashboardAccessible, memoryMetricsEnabled]);
 
-  if (authMode === "probing") {
+  if (readiness === "checking") {
     return (
       <div className="flex min-h-screen items-center justify-center bg-bg-app px-4">
         <div className="rounded-sm border border-border-subtle bg-black/10 px-4 py-3 text-sm text-text-muted">
-          Checking server authentication...
+          Checking server readiness...
         </div>
       </div>
     );
   }
 
-  if (authMode === "unreachable") {
+  if (readiness === "unreachable") {
     const nextRetryDelay =
-      authRetryCount < AUTH_RETRY_DELAYS_MS.length
-        ? AUTH_RETRY_DELAYS_MS[authRetryCount]
+      retryCount < READINESS_RETRY_DELAYS_MS.length
+        ? READINESS_RETRY_DELAYS_MS[retryCount]
         : null;
 
     return (
@@ -237,8 +143,8 @@ function AppContent() {
                 type="button"
                 className="rounded-sm border border-border-subtle px-3 py-2 text-sm text-text-primary transition-all duration-150 hover:border-primary/30 hover:bg-bg-elevated"
                 onClick={() => {
-                  setAuthRetryCount(0);
-                  setAuthMode("probing");
+                  setRetryCount(0);
+                  setReadiness("checking");
                 }}
               >
                 Retry now
@@ -257,68 +163,14 @@ function AppContent() {
     );
   }
 
-  if (loginRequired) {
-    return (
-      <Routes>
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="*" element={<Navigate to="/login" replace />} />
-      </Routes>
-    );
-  }
-
   return (
     <div className="dashboard-shell flex h-screen flex-col bg-bg-app">
-      <NavBar showLogout={authProtected} />
-      {insecureDashboardTransport && (
-        <div className="border-b border-warning/25 bg-warning/10 px-4 py-2 text-sm text-warning">
-          {INSECURE_DASHBOARD_TRANSPORT_WARNING}
-        </div>
-      )}
+      <NavBar />
       <HandoffNotifications />
-      {delivery && (
-        <section
-          aria-label="Workspace credential delivery"
-          className="space-y-2 border-b border-border-subtle p-3 text-xs"
-        >
-          <p className="break-all">Profile: {delivery.identity.profileId}</p>
-          <p className="break-all">
-            Workspace: {delivery.identity.workspaceId}
-          </p>
-          {delivery.pending && <p role="status">Issuing credential…</p>}
-          {delivery.error && <p role="alert">{delivery.error}</p>}
-          {delivery.issued && (
-            <>
-              <p>
-                Copy this token now. It is only returned once. Reloading or
-                closing this page loses it.
-              </p>
-              <p className="break-all">
-                Credential: {delivery.issued.credentialId}
-              </p>
-              <input
-                aria-label="New credential token"
-                readOnly
-                value={delivery.issued.token}
-                className="w-full font-mono"
-                onFocus={(event) => event.currentTarget.select()}
-              />
-            </>
-          )}
-          {!delivery.pending && (
-            <button type="button" onClick={dismissDelivery}>
-              Dismiss credential delivery
-            </button>
-          )}
-        </section>
-      )}
       <main className="dashboard-grid flex-1 overflow-hidden">
         <Routes>
           <Route
             path="/"
-            element={<Navigate to="/dashboard/monitoring" replace />}
-          />
-          <Route
-            path="/login"
             element={<Navigate to="/dashboard/monitoring" replace />}
           />
           <Route

@@ -11,9 +11,6 @@ import (
 // CheckServerAndGuide checks if pinchtab server is running and provides guidance
 func CheckServerAndGuide(client *http.Client, base, token string) bool {
 	req, _ := http.NewRequest("GET", base+"/health", nil)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -23,7 +20,6 @@ func CheckServerAndGuide(client *http.Client, base, token string) bool {
 			fmt.Fprintln(os.Stderr, "To start the server")
 			fmt.Fprintln(os.Stderr, "  pinchtab # Run in foreground (recommended for beginners)")
 			fmt.Fprintln(os.Stderr, "  pinchtab & # Run in background")
-			fmt.Fprintln(os.Stderr, "  pinchtab server --port 9868 # Use different port")
 			fmt.Fprintln(os.Stderr)
 			fmt.Fprintln(os.Stderr, "Then try your command again")
 			fmt.Fprintf(os.Stderr, "  %s\n", strings.Join(os.Args, " "))
@@ -35,11 +31,6 @@ func CheckServerAndGuide(client *http.Client, base, token string) bool {
 		return false
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == 401 {
-		fmt.Fprintln(os.Stderr, "Authentication required. Set PINCHTAB_TOKEN.")
-		return false
-	}
 
 	if resp.StatusCode >= 400 {
 		// The read error is discarded on purpose here, unlike in the transport: this

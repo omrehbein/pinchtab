@@ -1,13 +1,18 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/config/workflow"
+	"github.com/pinchtab/pinchtab/internal/daemon"
+	"github.com/pinchtab/pinchtab/internal/server"
 	"github.com/spf13/cobra"
 )
 
@@ -31,11 +36,11 @@ func init() {
 	})
 	securityCmd.AddCommand(&cobra.Command{
 		Use:   "down",
-		Short: "Apply a documented security-reducing preset while keeping loopback bind and API auth enabled",
+		Short: "Apply a documented security-reducing preset while keeping loopback bind",
 		Long: "Applies the guards-down preset for local operator workflows. " +
 			"This is a documented, non-default, security-reducing configuration change: " +
 			"sensitive endpoint families and attach are enabled, while IDPI protections are disabled. " +
-			"Loopback bind and API authentication remain enabled, and attach host allowlisting stays local-only until you widen it explicitly.",
+			"The server stays bound to loopback, and attach host allowlisting stays local-only until you widen it explicitly.",
 		Run: func(cmd *cobra.Command, args []string) {
 			handleSecurityDownCommand()
 		},
@@ -49,16 +54,17 @@ func init() {
 // guard and allowlist are snapshotted at boot, so an edit without a restart left
 // the running server enforcing stale policy with nothing signalling it; this is
 // that signal.
-func printEnforcedDriftWarning(cfg *config.RuntimeConfig) {
-	if cfg == nil {
-		return
-	}
-	localToken, err := resolveCLIToken(cfg, resolveDefaultCLIBase(cfg))
+func printEnforcedDriftWarning() {
+	port, err := daemon.InstallationPort()
 	if err != nil {
 		return
 	}
-	snap, state := fetchHealthSnapshotWithToken(cfg.Port, localToken)
-	if state != healthSnapshotRunning || snap == nil || !snap.RestartRequired {
+	probe := server.ProbeLocalPinchTabListener(context.Background(), fmt.Sprintf("127.0.0.1:%d", port), 500*time.Millisecond)
+	if probe.State != server.LocalListenerReady {
+		return
+	}
+	var snap healthSnapshot
+	if err := json.Unmarshal(probe.Health.Body, &snap); err != nil || !snap.RestartRequired {
 		return
 	}
 	fmt.Println(cli.StyleStdout(cli.WarningStyle,
@@ -71,7 +77,7 @@ func printEnforcedDriftWarning(cfg *config.RuntimeConfig) {
 }
 
 func printSecurityOverview(cfg *config.RuntimeConfig) {
-	printEnforcedDriftWarning(cfg)
+	printEnforcedDriftWarning()
 	posture := cli.AssessSecurityPosture(cfg)
 	recommended := cli.RecommendedSecurityDefaultLines(cfg)
 	warnings := cli.AssessSecurityWarnings(cfg)
@@ -132,7 +138,7 @@ func applySecurityDown() (*config.RuntimeConfig, bool, error) {
 	}
 	fmt.Println(cli.StyleStdout(cli.WarningStyle, fmt.Sprintf("Guards down preset applied in %s", configPath)))
 	fmt.Println(cli.StyleStdout(cli.WarningStyle, "This is a documented, non-default, security-reducing preset."))
-	fmt.Println(cli.StyleStdout(cli.MutedStyle, "Loopback bind and API auth remain enabled; sensitive endpoints and attach are enabled, and IDPI protections are disabled."))
+	fmt.Println(cli.StyleStdout(cli.MutedStyle, "The server stays bound to loopback; sensitive endpoints and attach are enabled, and IDPI protections are disabled."))
 	fmt.Println(cli.StyleStdout(cli.MutedStyle, "Attach host allowlisting remains local-only. Widening allowHosts or enabling bridge schemes later is an additional explicit weakening."))
 	fmt.Println(cli.StyleStdout(cli.MutedStyle, "Changing server.bind away from 127.0.0.1 later is also an additional explicit weakening unless another network boundary still constrains access."))
 	return nextCfg, true, nil

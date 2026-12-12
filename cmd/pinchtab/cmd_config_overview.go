@@ -29,7 +29,6 @@ func printConfigOverview(cfg *config.RuntimeConfig) {
 	_, _ = fmt.Fprintf(out, "  %-20s %s\n", "tab eviction", cli.StyleStdout(cli.ValueStyle, cfg.TabEvictionPolicy))
 	_, _ = fmt.Fprintf(out, "  %-20s %s\n", "tab lifecycle", cli.StyleStdout(cli.ValueStyle, formatTabLifecycle(cfg)))
 	_, _ = fmt.Fprintf(out, "  %-20s %s\n", "file", cli.StyleStdout(cli.ValueStyle, configPath))
-	_, _ = fmt.Fprintf(out, "  %-20s %s\n", "token", cli.StyleStdout(cli.ValueStyle, config.MaskToken(cfg.Token)))
 	if running {
 		_, _ = fmt.Fprintf(out, "  %-20s %s\n", "dashboard", cli.StyleStdout(cli.ValueStyle, dashboardURL))
 	} else {
@@ -38,10 +37,9 @@ func printConfigOverview(cfg *config.RuntimeConfig) {
 	_, _ = fmt.Fprintln(out)
 
 	cli.WriteCommandHints(out, "Change config:", []cli.CommandHint{
-		{Command: "pinchtab config get <path>", Comment: "# read a value (e.g. server.port)"},
+		{Command: "pinchtab config get <path>", Comment: "# read a value"},
 		{Command: "pinchtab config set <path> <value>", Comment: "# update a value"},
 		{Command: "pinchtab config show", Comment: "# print labelled config summary"},
-		{Command: "pinchtab config token", Comment: "# copy API token to clipboard"},
 		{Command: "pinchtab security", Comment: "# review security posture"},
 	}, 44, true)
 	_, _ = fmt.Fprintf(out, "  %s %s\n", cli.StyleStdout(cli.MutedStyle, "Or edit the file directly:"), cli.StyleStdout(cli.ValueStyle, configPath))

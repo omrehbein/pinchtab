@@ -1,6 +1,6 @@
 import type { Dispatch, SetStateAction } from "react";
 import { useState } from "react";
-import { Button, Card, Input, Modal } from "../components/atoms";
+import { Button, Card } from "../components/atoms";
 import { SidebarPanel, SidebarPanelHeader } from "../components/molecules";
 import type {
   BackendConfig,
@@ -28,7 +28,6 @@ import { useSettingsController } from "./settings/useSettingsController";
 function renderActiveSection(
   activeSection: SectionId,
   options: {
-    apiTokenMissing: boolean;
     attachWildcard: boolean;
     backendConfig: BackendConfig;
     backendState: BackendConfigState | null;
@@ -36,7 +35,6 @@ function renderActiveSection(
     idpiEnabled: boolean;
     idpiWildcard: boolean;
     localSettings: LocalDashboardSettings;
-    nonLoopbackBind: boolean;
     sensitiveEndpointsEnabled: boolean;
     setLocalSettings: Dispatch<SetStateAction<LocalDashboardSettings>>;
     updateBackendSection: UpdateBackendSection;
@@ -92,11 +90,8 @@ function renderActiveSection(
     case "network":
       return (
         <NetworkSettingsSection
-          apiTokenMissing={options.apiTokenMissing}
           attachWildcard={options.attachWildcard}
           backendConfig={options.backendConfig}
-          backendState={options.backendState}
-          nonLoopbackBind={options.nonLoopbackBind}
           updateBackendSection={options.updateBackendSection}
         />
       );
@@ -144,85 +139,21 @@ export default function SettingsPage() {
     saving,
     error,
     notice,
-    pendingElevatedAction,
-    elevationToken,
-    setElevationToken,
-    elevationError,
-    elevating,
     hasChanges,
     restartRequired,
     restartReasons,
     sensitiveEndpointsEnabled,
-    apiTokenMissing,
     idpiEnabled,
     idpiWildcard,
     idpiDomainsConfigured,
     attachWildcard,
-    nonLoopbackBind,
     updateBackendSection,
     handleReset,
     handleSave,
-    closeElevationPrompt,
-    handleElevationSubmit,
   } = useSettingsController();
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <Modal
-        open={pendingElevatedAction !== null}
-        onClose={closeElevationPrompt}
-        title="Confirm admin action"
-        actions={
-          <>
-            <Button
-              variant="secondary"
-              onClick={closeElevationPrompt}
-              disabled={elevating}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="primary"
-              type="submit"
-              form="settings-elevation-form"
-              disabled={elevating || elevationToken.trim() === ""}
-            >
-              {elevating ? "Verifying..." : "Continue"}
-            </Button>
-          </>
-        }
-      >
-        <form
-          id="settings-elevation-form"
-          className="space-y-4"
-          autoComplete="off"
-          onSubmit={handleElevationSubmit}
-        >
-          <p className="leading-6 text-text-muted">
-            Re-enter the API token to save backend configuration changes. The
-            elevated session stays active briefly so you do not need to repeat
-            this for every admin action.
-          </p>
-          <Input
-            id="settings-elevation-password"
-            type="password"
-            autoComplete="off"
-            label="API token"
-            placeholder="Paste API token"
-            value={elevationToken}
-            onChange={(e) => setElevationToken(e.target.value)}
-            autoFocus
-            spellCheck={false}
-            autoCapitalize="none"
-          />
-          {elevationError && (
-            <div className="rounded-sm border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs leading-5 text-destructive">
-              {elevationError}
-            </div>
-          )}
-        </form>
-      </Modal>
-
       <div className="flex flex-1 flex-col overflow-hidden lg:flex-row">
         <SidebarPanel
           as="aside"
@@ -308,7 +239,6 @@ export default function SettingsPage() {
             </Card>
           ) : (
             renderActiveSection(activeSection, {
-              apiTokenMissing,
               attachWildcard,
               backendConfig,
               backendState,
@@ -316,7 +246,6 @@ export default function SettingsPage() {
               idpiEnabled,
               idpiWildcard,
               localSettings,
-              nonLoopbackBind,
               sensitiveEndpointsEnabled,
               setLocalSettings,
               updateBackendSection,

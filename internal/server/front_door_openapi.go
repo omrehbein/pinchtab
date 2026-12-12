@@ -7,13 +7,8 @@ import (
 	"github.com/pinchtab/pinchtab/internal/handlers"
 )
 
-// frontDoorOpenAPIScope is the info.description carried by the spec the front door
-// serves. The document is the catalogue-derived instance surface the front door
-// forwards to; the orchestrator's own management routes are registered
-// imperatively rather than in the shared route catalogue, so enumerating them
-// here would add a second hand-maintained route list — the drift this endpoint
-// exists to avoid — and they are named as a scope instead.
-const frontDoorOpenAPIScope = "Browser-automation API reachable through the pinchtab server front door; requests are forwarded to the active instance. The front door also serves orchestrator management routes under /instances/ and /profiles/, which are not enumerated in this document."
+// frontDoorOpenAPIScope describes the forwarded catalogue and the native workspace surface.
+const frontDoorOpenAPIScope = "Browser-automation API reachable through the pinchtab server front door; requests are forwarded to the active instance. Native workspace resources: POST and GET /profiles/{profileId}/workspaces, GET /profiles/{profileId}/workspaces/{workspaceId}, and GET /workspace/me. Other orchestrator management routes under /instances/ and /profiles/ are not enumerated in this document."
 
 // frontDoorOpenAPIRoutes is the single source of truth for API-discovery routes
 // registered specially on the front door rather than through the route catalogue.

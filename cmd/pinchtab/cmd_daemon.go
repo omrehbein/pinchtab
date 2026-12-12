@@ -66,6 +66,17 @@ func dispatchDaemonCommand(subcommand string, jsonOut bool) int {
 		return code
 	}
 
+	var port int
+	switch subcommand {
+	case "install", "start", "restart":
+		var err error
+		port, err = daemon.InstallationPort()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
+			return 1
+		}
+	}
+
 	manager, err := daemonCurrentManager()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
@@ -74,11 +85,11 @@ func dispatchDaemonCommand(subcommand string, jsonOut bool) int {
 
 	switch subcommand {
 	case "install":
-		handleDaemonInstall(manager)
+		handleDaemonInstall(manager, port)
 	case "start":
-		printDaemonManagerResult(manager.Start())
+		printDaemonManagerResult(manager.Start(port))
 	case "restart":
-		printDaemonManagerResult(manager.Restart())
+		printDaemonManagerResult(manager.Restart(port))
 	case "stop":
 		handleDaemonStop(manager, notInstalled)
 	case "uninstall":
@@ -160,8 +171,8 @@ func printDaemonOK(message string) {
 	fmt.Println(cli.StyleStdout(cli.SuccessStyle, "  [ok] ") + message)
 }
 
-func handleDaemonInstall(manager daemon.Manager) {
-	configPath, fileCfg, _, err := daemon.EnsureConfig(false)
+func handleDaemonInstall(manager daemon.Manager, port int) {
+	configPath, fileCfg, _, err := daemon.EnsureConfig(port)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, fmt.Sprintf("daemon install failed: %v", err)))
 		os.Exit(1)
@@ -174,7 +185,7 @@ func handleDaemonInstall(manager daemon.Manager) {
 		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, fmt.Sprintf("daemon install unavailable: %v", err)))
 		os.Exit(1)
 	}
-	message, err := manager.Install(configPath)
+	message, err := manager.Install(configPath, port)
 	if err != nil {
 		printDaemonActionError(manager, fmt.Sprintf("daemon install failed: %v", err))
 	}

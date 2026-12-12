@@ -204,6 +204,7 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 	logBuf := newRingBuffer(256 * 1024)
 	args := []string{
 		"bridge",
+		"--port", portStr,
 		"--cdp-attach", cdpURL,
 		"--browser", resolved.Browser,
 		"--remote-browser-name", name,

@@ -6,7 +6,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"strings"
 	"sync"
 	"time"
 
@@ -14,7 +13,6 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/bridge"
-	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 )
@@ -37,7 +35,6 @@ type ConfigAPI struct {
 	profiles      profileLister
 	applier       runtimeConfigApplier
 	agents        agentCounter
-	sessions      *browsersession.Manager
 	agentSessions *workspace.Store
 	version       string
 	startedAt     time.Time
@@ -57,7 +54,6 @@ type ConfigAPI struct {
 type configEnvelope struct {
 	Config          config.FileConfig `json:"config"`
 	ConfigPath      string            `json:"configPath"`
-	TokenConfigured bool              `json:"tokenConfigured"`
 	RestartRequired bool              `json:"restartRequired"`
 	RestartReasons  []string          `json:"restartReasons,omitempty"`
 }
@@ -89,20 +85,12 @@ func NewConfigAPI(
 	}
 }
 
-// cfg is the one read of the published runtime config, shared with the
-// orchestrator and the auth API so a save is seen by all three at once.
+// cfg reads the published runtime config shared with the orchestrator.
 func (c *ConfigAPI) cfg() *config.RuntimeConfig {
 	if c == nil {
 		return nil
 	}
 	return c.live.Get()
-}
-
-func (c *ConfigAPI) SetSessionManager(sessions *browsersession.Manager) {
-	if c == nil {
-		return
-	}
-	c.sessions = sessions
 }
 
 // SetAgentSessionStore wires the agent session store so a save of the
@@ -151,18 +139,15 @@ func (c *ConfigAPI) HandlePutConfig(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	changes, ok := c.authorizeSensitiveChanges(w, r, current, &normalized)
-	if !ok {
-		return
-	}
+	changes := sensitiveConfigChanges(current, &normalized)
 	if !c.persistAndApply(w, &normalized, path) {
 		return
 	}
 	c.respondConfigUpdated(w, r, normalized, path, changes)
 }
 
-// parseConfigUpdate reads the PUT body, rejects write-only token changes, decodes it onto a
-// copy of the current config, restores redacted secrets, and validates the result.
+// parseConfigUpdate decodes the PUT body onto a copy of the current config,
+// restores redacted secrets, and validates the result.
 func (c *ConfigAPI) parseConfigUpdate(w http.ResponseWriter, r *http.Request, current *config.FileConfig) (config.FileConfig, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if err != nil {
@@ -170,17 +155,8 @@ func (c *ConfigAPI) parseConfigUpdate(w http.ResponseWriter, r *http.Request, cu
 		return config.FileConfig{}, false
 	}
 
-	var tokenProbe struct {
-		Server struct {
-			Token *string `json:"token"`
-		} `json:"server"`
-	}
-	if err := json.Unmarshal(body, &tokenProbe); err != nil {
+	if !json.Valid(body) {
 		httpx.ErrorCode(w, 400, "bad_config_json", "invalid config payload", false, nil)
-		return config.FileConfig{}, false
-	}
-	if tokenProbe.Server.Token != nil && strings.TrimSpace(*tokenProbe.Server.Token) != "" {
-		httpx.ErrorCode(w, 400, "token_write_only", "manage the API token outside the dashboard", false, nil)
 		return config.FileConfig{}, false
 	}
 
@@ -218,20 +194,8 @@ func (c *ConfigAPI) parseConfigUpdate(w http.ResponseWriter, r *http.Request, cu
 	return normalized, true
 }
 
-// authorizeSensitiveChanges computes the sensitive change set and rejects proxy/security
-// changes that require elevation the caller doesn't have.
-func (c *ConfigAPI) authorizeSensitiveChanges(w http.ResponseWriter, r *http.Request, current, normalized *config.FileConfig) (sensitiveConfigChangeSet, bool) {
-	changes := sensitiveConfigChanges(current, normalized)
-	if changes.requiresElevation && !c.hasConfigWriteElevation(r) {
-		authn.AuditWarn(r, "config.update_elevation_required", "changes", changes.names)
-		httpx.ErrorCode(w, http.StatusForbidden, "session_elevation_required", "re-enter the API token before changing proxy or security settings", false, nil)
-		return changes, false
-	}
-	return changes, true
-}
-
 // persistAndApply writes the normalized config to disk and applies it to the runtime,
-// session manager, and applier.
+// workspace store, and applier.
 func (c *ConfigAPI) persistAndApply(w http.ResponseWriter, normalized *config.FileConfig, path string) bool {
 	if err := config.SaveFileConfig(normalized, path); err != nil {
 		httpx.Error(w, 500, err)
@@ -245,9 +209,6 @@ func (c *ConfigAPI) persistAndApply(w http.ResponseWriter, normalized *config.Fi
 	// already reading is never written to.
 	next := config.NextRuntimeConfig(c.cfg(), normalized)
 	c.live.Publish(next)
-	if c.sessions != nil {
-		c.sessions.UpdateConfig(browserSessionConfig(next, c.sessions.PersistPath()))
-	}
 	if c.agentSessions != nil {
 		c.agentSessions.UpdateConfig(WorkspaceConfig(next, c.agentSessions.PersistPath()))
 	}
@@ -271,18 +232,6 @@ func (c *ConfigAPI) respondConfigUpdated(w http.ResponseWriter, r *http.Request,
 		"restartReasons", restartReasons,
 	)
 	httpx.JSON(w, 200, c.configEnvelopeFor(normalized, path, restartReasons))
-}
-
-func (c *ConfigAPI) hasConfigWriteElevation(r *http.Request) bool {
-	cfg := c.cfg()
-	if cfg == nil || strings.TrimSpace(cfg.Token) == "" {
-		return true
-	}
-	creds := authn.CredentialsFromRequest(r)
-	if creds.Method != authn.MethodCookie {
-		return true
-	}
-	return c.sessions != nil && c.sessions.IsElevated(creds.Value, cfg.Token)
 }
 
 func (c *ConfigAPI) currentConfig() (config.FileConfig, string, []string, error) {
@@ -321,7 +270,6 @@ func (c *ConfigAPI) configEnvelopeFor(cfg config.FileConfig, path string, restar
 	return configEnvelope{
 		Config:          redactToken(cfg),
 		ConfigPath:      path,
-		TokenConfigured: c.tokenConfigured(cfg),
 		RestartRequired: len(restartReasons) > 0,
 		RestartReasons:  restartReasons,
 	}

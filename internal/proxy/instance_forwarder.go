@@ -15,18 +15,38 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type InstanceForwardOptions struct {
 	Transport         http.RoundTripper
 	AllowedURL        func(*url.URL) bool
-	RequestHeaders    http.Header
+	RequestHeaders    http.Header // Legacy ForwardToInstance only.
 	OnResponseHeaders func(*http.Request, *http.Response)
 	OnResponseBody    func(*http.Request, []byte) []byte
 }
 
-// ForwardToInstance keeps target selection and authorization outside HTTP transport.
+// ForwardToInstance keeps legacy headers until both ends of the hop switch together.
 func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *url.URL, options InstanceForwardOptions) {
+	forwardToInstance(w, request, targetURL, options, nil)
+}
+
+// ForwardWorkspaceToInstance forwards an already authorized workspace operation.
+// The pair selects the workspace; the caller must independently validate the destination.
+func ForwardWorkspaceToInstance(w http.ResponseWriter, request *http.Request, targetURL *url.URL, options InstanceForwardOptions) {
+	key, ok := workspace.WorkspaceKeyFromRequest(request)
+	if !ok {
+		httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
+		return
+	}
+	if options.AllowedURL == nil {
+		httpx.Error(w, http.StatusBadRequest, fmt.Errorf("invalid proxy target"))
+		return
+	}
+	forwardToInstance(w, request, targetURL, options, &key)
+}
+
+func forwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *url.URL, options InstanceForwardOptions, pair *workspace.WorkspaceKey) {
 	if targetURL == nil {
 		httpx.Error(w, http.StatusBadGateway, fmt.Errorf("proxy error: missing target URL"))
 		return
@@ -108,7 +128,12 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 			if resolvedID != "" {
 				pr.Out.Header.Set(httpx.RequestIDHeader, resolvedID)
 			}
-			// RequestHeaders originate from the orchestrator, never the inbound request.
+			if pair != nil {
+				pr.Out.Header.Set(activity.HeaderPTProfileID, pair.ProfileID)
+				pr.Out.Header.Set(activity.HeaderWorkspaceID, pair.WorkspaceID)
+				return
+			}
+			// Legacy RequestHeaders originate from the orchestrator, never the inbound request.
 			for name, values := range options.RequestHeaders {
 				if httpx.IsHopByHopHeader(name) || strings.EqualFold(name, "Cookie") ||
 					strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "X-Forwarded-") ||
@@ -138,16 +163,13 @@ func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 				response.Header.Set("Content-Length", fmt.Sprintf("%d", len(body)))
 				response.Body = io.NopCloser(bytes.NewReader(body))
 			}
-			if response.StatusCode != http.StatusSwitchingProtocols {
-				for name := range response.Header {
-					if httpx.IsHopByHopHeader(name) || httpx.OuterChainOwnsResponseHeader(name) ||
-						strings.EqualFold(name, "X-PinchTab-Internal-Token") {
-						response.Header.Del(name)
-					}
-				}
-			} else {
-				for _, name := range httpx.OuterChainResponseHeaders() {
-					response.Header.Del(name)
+			for name := range response.Header {
+				if httpx.OuterChainOwnsResponseHeader(name) || strings.EqualFold(name, "X-PinchTab-Internal-Token") ||
+					response.StatusCode != http.StatusSwitchingProtocols && httpx.IsHopByHopHeader(name) ||
+					pair != nil && (strings.EqualFold(name, activity.HeaderPTProfileID) ||
+						strings.EqualFold(name, activity.HeaderWorkspaceID) || strings.EqualFold(name, activity.HeaderCredentialID) ||
+						strings.EqualFold(name, activity.HeaderPTTabCreated)) {
+					delete(response.Header, name)
 				}
 			}
 			return nil

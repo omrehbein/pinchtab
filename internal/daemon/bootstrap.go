@@ -1,9 +1,7 @@
 package daemon
 
 import (
-	"fmt"
 	"os"
-	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/config"
 )
@@ -11,51 +9,25 @@ import (
 type ConfigBootstrapStatus string
 
 const (
-	ConfigCreated   ConfigBootstrapStatus = "created"
-	ConfigRecovered ConfigBootstrapStatus = "recovered"
-	ConfigVerified  ConfigBootstrapStatus = "verified"
+	ConfigCreated  ConfigBootstrapStatus = "created"
+	ConfigVerified ConfigBootstrapStatus = "verified"
 )
 
-func EnsureConfig(force bool) (string, *config.FileConfig, ConfigBootstrapStatus, error) {
-	_, configPath, err := config.LoadFileConfig()
+func EnsureConfig(port int) (string, *config.FileConfig, ConfigBootstrapStatus, error) {
+	if err := validateInstallationPort(port); err != nil {
+		return "", nil, "", err
+	}
+	fileCfg, configPath, err := config.LoadFileConfig()
 	if err != nil {
 		return "", nil, "", err
 	}
-
-	exists := fileExists(configPath)
-	if !exists || force {
-		defaults := config.DefaultFileConfig()
-		defaults.ConfigVersion = ""
-		token, err := config.GenerateAuthToken()
-		if err != nil {
-			return "", nil, "", err
-		}
-		defaults.Server.Token = token
-		if err := config.SaveFileConfig(&defaults, configPath); err != nil {
-			return "", nil, "", err
-		}
-		status := ConfigCreated
-		if exists {
-			status = ConfigRecovered
-		}
-		return configPath, &defaults, status, nil
+	if fileExists(configPath) {
+		return configPath, fileCfg, ConfigVerified, nil
 	}
-
-	fileCfg, _, _ := config.LoadFileConfig()
-	if fileCfg == nil {
-		return configPath, nil, "", fmt.Errorf("failed to load existing config at %s", configPath)
+	if err := config.SaveFileConfig(fileCfg, configPath); err != nil {
+		return "", nil, "", err
 	}
-
-	if strings.TrimSpace(fileCfg.Server.Token) == "" {
-		token, err := config.GenerateAuthToken()
-		if err == nil {
-			fileCfg.Server.Token = token
-			_ = config.SaveFileConfig(fileCfg, configPath)
-			return configPath, fileCfg, ConfigRecovered, nil
-		}
-	}
-
-	return configPath, fileCfg, ConfigVerified, nil
+	return configPath, fileCfg, ConfigCreated, nil
 }
 
 func fileExists(path string) bool {

@@ -7,6 +7,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -118,7 +120,7 @@ type recorder struct {
 	tabCtx       context.Context
 	tabCancel    context.CancelFunc
 	tabID        string
-	owner        string // serialized profile/workspace pair, never exposed
+	owner        workspace.WorkspaceKey // never exposed
 	format       string
 	fps          int
 	quality      int
@@ -134,14 +136,14 @@ type recorder struct {
 	captureFrame func(ctx context.Context, quality int) ([]byte, error)
 }
 
-func (rec *recorder) start(tabCtx context.Context, tabID, owner, format string, fps, quality int, scale float64) error {
+func (rec *recorder) start(tabCtx context.Context, tabID string, owner workspace.WorkspaceKey, format string, fps, quality int, scale float64) error {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 
 	if rec.state == stateAborted || rec.state == stateFinished {
 		rec.cleanup()
 		rec.state = stateIdle
-		rec.owner = ""
+		rec.owner = workspace.WorkspaceKey{}
 		rec.stopReason = ""
 	}
 	if rec.state != stateIdle {
@@ -175,14 +177,18 @@ func (rec *recorder) start(tabCtx context.Context, tabID, owner, format string, 
 	return nil
 }
 
-func (rec *recorder) stop(callerOwner, outputPath string) (RecordStopResult, error) {
+func (rec *recorder) stop(callerOwner workspace.WorkspaceKey, reserveOutput func(format string) (string, error)) (RecordStopResult, error) {
 	rec.mu.Lock()
+	if rec.state == stateIdle {
+		rec.mu.Unlock()
+		return RecordStopResult{}, fmt.Errorf("no active recording")
+	}
 	if callerOwner != rec.owner {
 		rec.mu.Unlock()
 		return RecordStopResult{}, fmt.Errorf("recording owned by another workspace")
 	}
 
-	if rec.state == stateIdle || rec.state == stateAborted {
+	if rec.state == stateAborted {
 		rec.mu.Unlock()
 		return RecordStopResult{}, fmt.Errorf("no active recording")
 	}
@@ -198,6 +204,15 @@ func (rec *recorder) stop(callerOwner, outputPath string) (RecordStopResult, err
 	if rec.state == stateStopping || rec.state == stateFinished {
 		rec.mu.Unlock()
 		return RecordStopResult{}, fmt.Errorf("no active recording")
+	}
+	var outputPath string
+	if reserveOutput != nil {
+		var err error
+		outputPath, err = reserveOutput(rec.format)
+		if err != nil {
+			rec.mu.Unlock()
+			return RecordStopResult{}, err
+		}
 	}
 	rec.state = stateStopping
 	rec.outputPath = outputPath
@@ -246,6 +261,9 @@ func (rec *recorder) stop(callerOwner, outputPath string) (RecordStopResult, err
 	}
 
 	if frameNum == 0 {
+		if outputPath != "" {
+			_ = os.Remove(outputPath)
+		}
 		rec.mu.Lock()
 		rec.state = stateFinished
 		rec.cleanup()
@@ -330,35 +348,20 @@ func (rec *recorder) cleanup() {
 	// Aborted status retains tab and reason, so its owner must survive too.
 	// A new start discards that terminal status and replaces the owner under mu.
 	if rec.state != stateAborted {
-		rec.owner = ""
+		rec.owner = workspace.WorkspaceKey{}
 	}
 	rec.outputPath = ""
 	rec.encodeErr = nil
 	rec.encodeWarn = ""
 }
 
-func (rec *recorder) activeFormat() string {
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	if rec.format == "" {
-		return "gif"
-	}
-	return rec.format
-}
-
-func (rec *recorder) statusForOwner(owner string) (RecordingStatus, error) {
+func (rec *recorder) statusForOwner(owner workspace.WorkspaceKey) (RecordingStatus, error) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	if rec.state != stateIdle && rec.owner != owner {
 		return RecordingStatus{}, fmt.Errorf("recording owned by another workspace")
 	}
 	return rec.statusLocked(), nil
-}
-
-func (rec *recorder) status() RecordingStatus {
-	rec.mu.Lock()
-	defer rec.mu.Unlock()
-	return rec.statusLocked()
 }
 
 func (rec *recorder) statusLocked() RecordingStatus {

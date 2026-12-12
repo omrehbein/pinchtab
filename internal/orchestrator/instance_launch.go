@@ -214,7 +214,7 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 	logBuf := newRingBuffer(256 * 1024)
 	slog.Info("starting instance process", "id", instanceID, "profile", name, "port", port)
 
-	cmd, err := o.runner.Run(context.Background(), o.binary, []string{"bridge"}, env, logBuf, logBuf)
+	cmd, err := o.runner.Run(context.Background(), o.binary, []string{"bridge", "--port", port}, env, logBuf, logBuf)
 	if err != nil {
 		if cmd != nil && errors.Is(err, ErrOwnedCohortUnreaped) {
 			// The child exited, but its job still owns the profile. Retain its

@@ -180,12 +180,11 @@ func renderAPIErrorBody(statusCode int, body []byte) string {
 		fmt.Fprintf(&b, "Error %d: %s\n", statusCode, string(body))
 	}
 
-	if errResp.Details != nil {
+	if errResp.Details != nil && errResp.Code != "workspace_token_invalid" {
 		hint, _ := errResp.Details["hint"].(string)
 		line, _ := errResp.Details["remedy"].(string)
 		b.WriteString(renderGuidance(hint, remedy.Remedy(line)))
 	}
-	b.WriteString(renderGuidance(rejectedTokenProvenance(statusCode, errResp.Code), remedy.None))
 	b.WriteString(renderGuidance(staleTabAdvice(statusCode, body)))
 	return b.String()
 }

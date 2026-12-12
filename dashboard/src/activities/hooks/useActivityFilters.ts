@@ -83,7 +83,6 @@ export function useActivityFilters(
         ...current,
         [key]: value,
         agentId: "",
-        credentialId: "",
         sessionId: "",
         ...(key === "profileId" ? { workspaceId: "" } : {}),
       }));
@@ -117,7 +116,6 @@ export function useActivityFilters(
       agentId: "",
       profileId: "",
       workspaceId: "",
-      credentialId: "",
       sessionId: "",
       instanceId:
         value === "" ||

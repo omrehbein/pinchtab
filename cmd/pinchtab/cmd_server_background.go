@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -65,8 +66,15 @@ var serverStopCmd = &cobra.Command{
 var serverRestartCmd = &cobra.Command{
 	Use:   "restart",
 	Short: "Restart the running server (stop + start in background)",
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		return validateExplicitServerPort(cmd.Flags())
+	},
 	Run: func(cmd *cobra.Command, args []string) {
-		if err := runServerRestart(loadConfig()); err != nil {
+		port, _ := cmd.Flags().GetString("port")
+		opts := serverBackgroundOptions{Bind: "127.0.0.1", Port: canonicalServerPort(port)}
+		cfg := loadLocalConfig()
+		applyServerAddressFlags(cfg, opts.Bind, opts.Port)
+		if err := runServerRestart(cfg, opts); err != nil {
 			fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
 			os.Exit(1)
 		}
@@ -84,21 +92,18 @@ func detachedDaemonOwnership() (bool, error) {
 	return installed, nil
 }
 
-func requireDetachedServerOwnership(action string, addressChanged bool) error {
-	if addressChanged {
-		return nil
-	}
+func requireDetachedServerOwnership(action string) error {
 	installed, err := detachedDaemonOwnership()
 	if err != nil {
 		return fmt.Errorf("cannot determine background-service ownership; refusing %s: %w", action, err)
 	}
 	if installed {
-		return fmt.Errorf("background service is installed; use `pinchtab daemon start` so one service manager owns the server, or pass --bind/--port with a different address to run a separate detached server")
+		return fmt.Errorf("background service is installed; use `pinchtab daemon start` so one service manager owns the server")
 	}
 	return nil
 }
 
-func runServerRestart(cfg *config.RuntimeConfig) error {
+func runServerRestart(cfg *config.RuntimeConfig, opts serverBackgroundOptions) error {
 	installed, err := detachedDaemonOwnership()
 	if err != nil {
 		return fmt.Errorf("cannot determine background-service ownership; refusing restart: %w", err)
@@ -106,14 +111,18 @@ func runServerRestart(cfg *config.RuntimeConfig) error {
 	if installed {
 		return fmt.Errorf("background service is installed; use `pinchtab daemon restart` so one service manager owns the server")
 	}
-	if server.CheckPinchTabRunning(cfg.Port, cfg.Token) {
+	baseURL := "http://127.0.0.1:" + opts.Port
+	if info, ok := readServerPID(stateDirForConfig(cfg)); ok && processAlive(info.PID) {
 		fmt.Println("Stopping server...")
-		if err := runServerStop(); err != nil {
-			fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.WarningStyle, fmt.Sprintf("stop: %v", err)))
+		if err := stopTrackedServer(cfg, info); err != nil {
+			return fmt.Errorf("cannot confirm background server exit; refusing restart: %w", err)
 		}
 	}
+	if err := listenerStartError(baseURL, probeLocalServer(baseURL)); err != nil {
+		return fmt.Errorf("cannot confirm the restart endpoint is free; refusing replacement: %w", err)
+	}
 	fmt.Println("Starting server...")
-	return runServerBackground(cfg, serverBackgroundOptions{}, false)
+	return runServerBackground(cfg, opts)
 }
 
 func stateDirForConfig(cfg *config.RuntimeConfig) string {
@@ -254,25 +263,17 @@ func spawnDetachedServer(stateDir, binary string, args []string) (int, error) {
 	return spawnDetachedChild(binary, args, logF)
 }
 
-func runServerBackground(cfg *config.RuntimeConfig, opts serverBackgroundOptions, addressChanged bool) error {
-	if err := requireDetachedServerOwnership("background start", addressChanged); err != nil {
+func runServerBackground(cfg *config.RuntimeConfig, opts serverBackgroundOptions) error {
+	if err := requireDetachedServerOwnership("background start"); err != nil {
 		return err
 	}
 
-	stateDir := stateDirForConfig(cfg)
-	if info, ok := readServerPID(stateDir); ok {
-		if processAlive(info.PID) {
-			if err := verifyServerPIDInfo(info); err == nil {
-				return fmt.Errorf("server already running (pid %d); stop with: pinchtab server stop", info.PID)
-			} else {
-				return fmt.Errorf("background PID file at %s points to a live process that cannot be verified: %w", serverPIDFilePath(stateDir), err)
-			}
-		}
-		_ = os.Remove(serverPIDFilePath(stateDir))
+	baseURL := "http://127.0.0.1:" + opts.Port
+	if err := listenerStartError(baseURL, probeLocalServer(baseURL)); err != nil {
+		return err
 	}
-
-	baseURL := fmt.Sprintf("http://127.0.0.1:%s", cfg.Port)
-	if err := portBusyError(baseURL, config.ConfigFilePath()); err != nil {
+	stateDir := stateDirForConfig(cfg)
+	if err := ensureNoLiveBackgroundPID(stateDir); err != nil {
 		return err
 	}
 
@@ -291,7 +292,9 @@ func runServerBackground(cfg *config.RuntimeConfig, opts serverBackgroundOptions
 		return fmt.Errorf("write pid file: %w", err)
 	}
 
-	if !waitForServerWith(baseURL, marker, backgroundStartTimeout, isBackgroundServerReady) {
+	if !waitForServerWith(baseURL, backgroundStartTimeout, func(url string) bool {
+		return processAlive(pid) && isBackgroundServerReady(url, marker)
+	}) {
 		if !processAlive(pid) {
 			_ = os.Remove(serverPIDFilePath(stateDir))
 		}
@@ -301,7 +304,6 @@ func runServerBackground(cfg *config.RuntimeConfig, opts serverBackgroundOptions
 	out := map[string]any{
 		"pid":     pid,
 		"url":     baseURL,
-		"token":   cfg.Token,
 		"logFile": serverLogFilePath(stateDir),
 		"pidFile": serverPIDFilePath(stateDir),
 	}
@@ -335,119 +337,121 @@ func backgroundServerArgs(marker string, opts serverBackgroundOptions) []string 
 	if opts.Bind != "" {
 		args = append(args, "--bind", opts.Bind)
 	}
-	if opts.Port != "" {
-		args = append(args, "--port", opts.Port)
+	return append(args, "--port", opts.Port)
+}
+
+func ensureNoLiveBackgroundPID(stateDir string) error {
+	info, ok := readServerPID(stateDir)
+	if !ok || !processAlive(info.PID) {
+		return nil
 	}
-	return args
+	if err := verifyServerPIDInfo(info); err != nil {
+		return fmt.Errorf("background PID file at %s points to a live process that cannot be verified: %w", serverPIDFilePath(stateDir), err)
+	}
+	return fmt.Errorf("background server already running (pid %d)", info.PID)
+}
+
+func writeBackgroundReuse(baseURL string) error {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(map[string]any{"url": baseURL, "reused": true})
 }
 
 func isBackgroundServerReady(baseURL, marker string) bool {
-	marker = strings.TrimSpace(marker)
-	if marker == "" {
-		return false
-	}
-	return isPinchTabHealthReady(baseURL+"/health/background", marker)
+	return backgroundMarkerMatches(baseURL, marker, probeLocalServer(baseURL))
 }
 
-func isUnauthenticatedPinchTabServerReady(baseURL string) bool {
-	return isPinchTabHealthReady(baseURL+"/health", "")
-}
-
-// portBusyError classifies whatever holds the port and returns an
-// actionable error, or nil when the port is free: a ready PinchTab server,
-// a PinchTab server running with a different config/token (its /health
-// answers with the PinchTab auth-error shape), or a foreign process.
-func portBusyError(baseURL, configPath string) error {
-	if isUnauthenticatedPinchTabServerReady(baseURL) {
-		return fmt.Errorf("server already running at %s; stop it with: pinchtab server stop", baseURL)
-	}
-	if isAuthenticatedPinchTabServer(baseURL) {
-		return fmt.Errorf("a PinchTab server (different config/token) is already running at %s; stop it with `pinchtab server stop` (or from its own checkout), or change \"port\" in %s", baseURL, configPath)
-	}
-	if portIsListening(baseURL) {
-		return fmt.Errorf("port already in use at %s by a process that is not a PinchTab server; stop that process or change \"port\" in %s", baseURL, configPath)
-	}
-	return nil
-}
-
-// isAuthenticatedPinchTabServer reports whether /health answered with a
-// PinchTab-shaped auth error, i.e. the occupant is a PinchTab server whose
-// token this config does not hold.
-func isAuthenticatedPinchTabServer(baseURL string) bool {
-	status, body, reachable := server.ProbeHealth(baseURL+"/health", 3*time.Second, nil)
-	if !reachable {
+func backgroundMarkerMatches(baseURL, marker string, probe server.LocalListenerProbe) bool {
+	if strings.TrimSpace(marker) == "" || probe.State != server.LocalListenerReady {
 		return false
 	}
-	return isPinchTabAuthError(status, body)
-}
-
-func isPinchTabAuthError(status int, body []byte) bool {
-	if status != http.StatusUnauthorized && status != http.StatusForbidden {
+	client := &http.Client{
+		Timeout:   3 * time.Second,
+		Transport: &http.Transport{DisableKeepAlives: true},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	req, err := http.NewRequest(http.MethodGet, baseURL+"/health/background", nil)
+	if err != nil {
 		return false
 	}
-	var resp struct {
-		Error string `json:"error"`
-		Code  string `json:"code"`
-	}
-	if err := json.Unmarshal(body, &resp); err != nil {
+	req.Header.Set(backgroundHealthProbeHeader, marker)
+	resp, err := client.Do(req)
+	if err != nil {
 		return false
 	}
-	return resp.Error != "" && resp.Code != ""
-}
-
-func isPinchTabHealthReady(url, marker string) bool {
-	var headers map[string]string
-	if marker != "" {
-		headers = map[string]string{backgroundHealthProbeHeader: marker}
-	}
-	status, body, reachable := server.ProbeHealth(url, 3*time.Second, headers)
-	if !reachable || status != http.StatusOK {
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
 		return false
 	}
-
+	const maxMarkerReply = 4096
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxMarkerReply+1))
+	if err != nil || len(body) > maxMarkerReply {
+		return false
+	}
 	var health struct {
 		Status  string `json:"status"`
 		Mode    string `json:"mode"`
 		Version string `json:"version"`
 		Marker  string `json:"marker"`
 	}
-	if err := json.Unmarshal(body, &health); err != nil {
-		return false
-	}
-	if !types.HealthStatusServing(health.Status) || health.Mode != types.ModeDashboard || strings.TrimSpace(health.Version) == "" {
-		return false
-	}
-	return marker == "" || health.Marker == marker
+	return json.Unmarshal(body, &health) == nil && types.HealthStatusServing(health.Status) &&
+		health.Mode == types.ModeDashboard && strings.TrimSpace(health.Version) != "" && health.Marker == marker
 }
 
 func stopViaAPI() error {
-	cfg := loadConfig()
-	if !server.CheckPinchTabRunning(cfg.Port, cfg.Token) {
-		return fmt.Errorf("no server running on port %s", cfg.Port)
+	port, err := daemon.InstallationPort()
+	if err != nil {
+		return err
 	}
-	if err := server.ShutdownServer(cfg.Port, cfg.Token); err != nil {
+	portFlag := strconv.Itoa(port)
+	baseURL := "http://127.0.0.1:" + portFlag
+	if probeLocalServer(baseURL).State != server.LocalListenerReady {
+		return fmt.Errorf("no ready compatible PinchTab server at %s; refusing shutdown", baseURL)
+	}
+	if err := server.RequestLocalShutdown(portFlag); err != nil {
 		return fmt.Errorf("shutdown: %w", err)
 	}
-	fmt.Printf("Stopped server on port %s\n", cfg.Port)
+	const timeout = 10 * time.Second
+	if !waitForServerWith(baseURL, timeout, func(url string) bool {
+		return probeLocalServer(url).State == server.LocalListenerAbsent
+	}) {
+		return fmt.Errorf("cannot confirm server exit at %s within %s", baseURL, timeout)
+	}
+	fmt.Printf("Stopped server on port %s\n", portFlag)
 	return nil
 }
 
 func runServerStop() error {
-	cfg := loadConfig()
+	cfg := loadLocalConfig()
 	stateDir := stateDirForConfig(cfg)
 	info, ok := readServerPID(stateDir)
 	if !ok {
 		return stopViaAPI()
 	}
-	pid := info.PID
-	if !processAlive(pid) {
+	if !processAlive(info.PID) {
 		_ = os.Remove(serverPIDFilePath(stateDir))
 		return stopViaAPI()
 	}
+	port, ok := strings.CutPrefix(info.URL, "http://127.0.0.1:")
+	if !ok {
+		return fmt.Errorf("missing loopback endpoint for background pid %d; refusing shutdown", info.PID)
+	}
+	if _, err := resolvePort("", port); err != nil || canonicalServerPort(port) != port {
+		return fmt.Errorf("invalid loopback endpoint for background pid %d; refusing shutdown", info.PID)
+	}
+	cfg.Port = port
+	return stopTrackedServer(cfg, info)
+}
+
+func stopTrackedServer(cfg *config.RuntimeConfig, info serverPIDInfo) error {
+	stateDir := stateDirForConfig(cfg)
+	pid := info.PID
 	if err := verifyServerPIDInfo(info); err != nil {
 		return err
 	}
-	if err := stopProcess(pid); err != nil {
+	if err := stopProcess(cfg, pid); err != nil {
 		return fmt.Errorf("stop pid %d: %w", pid, err)
 	}
 
@@ -458,6 +462,10 @@ func runServerStop() error {
 		return nil
 	}
 
+	probe := probeLocalServer(info.URL)
+	if probe.State != server.LocalListenerAbsent && !backgroundMarkerMatches(info.URL, info.Marker, probe) {
+		return fmt.Errorf("background endpoint identity changed; refusing to force stop pid %d", pid)
+	}
 	if err := verifyServerPIDInfo(info); err != nil {
 		return err
 	}
@@ -472,8 +480,7 @@ func runServerStop() error {
 	return fmt.Errorf("background server (pid %d) did not exit after SIGTERM+SIGKILL; pid file left at %s", pid, serverPIDFilePath(stateDir))
 }
 
-func stopProcess(pid int) error {
-	cfg := loadConfig()
+func stopProcess(cfg *config.RuntimeConfig, pid int) error {
 	info, ok := readServerPID(stateDirForConfig(cfg))
 	if !ok || info.PID != pid {
 		return fmt.Errorf("background server identity changed; refusing to stop pid %d", pid)
@@ -485,7 +492,7 @@ func stopProcess(pid int) error {
 	if info.URL != expectedURL || !isBackgroundServerReady(info.URL, info.Marker) {
 		return fmt.Errorf("background server endpoint identity is unconfirmed; refusing to stop pid %d", pid)
 	}
-	return server.RequestShutdown(cfg.Port, cfg.Token)
+	return server.RequestLocalShutdown(cfg.Port)
 }
 
 func gracefulStopTimeout(cfg *config.RuntimeConfig) time.Duration {
@@ -528,9 +535,8 @@ func writeServerPID(stateDir string, info serverPIDInfo) error {
 }
 
 // recordServerPID writes the PID record for a freshly spawned server child,
-// stamping the start time. Shared by the foreground auto-start and background
-// server paths (url is empty for the URL-less auto-start record); each caller
-// keeps its own write-error policy (best-effort vs fatal).
+// stamping the start time. Shared by the CLI auto-start and background server
+// paths; each caller keeps its own write-error policy (best-effort vs fatal).
 func recordServerPID(stateDir string, pid int, binary string, args []string, url, marker string) error {
 	return writeServerPID(stateDir, serverPIDInfo{
 		PID:        pid,

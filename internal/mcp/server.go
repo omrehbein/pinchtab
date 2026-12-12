@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/mark3labs/mcp-go/server"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // Version is the MCP server version, set at build time.
@@ -11,8 +12,15 @@ var Version = "dev"
 
 // NewServer creates a fully configured MCP server with all PinchTab tools registered.
 func NewServer(baseURL, token string) *server.MCPServer {
-	c := NewClient(baseURL, token)
+	return newServer(NewClient(baseURL, token))
+}
 
+// NewServerForWorkspace registers all MCP tools for the caller's workspace pair.
+func NewServerForWorkspace(baseURL string, key workspace.WorkspaceKey) *server.MCPServer {
+	return newServer(NewClientForWorkspace(baseURL, key))
+}
+
+func newServer(c *Client) *server.MCPServer {
 	s := server.NewMCPServer(
 		"PinchTab",
 		Version,
@@ -38,4 +46,9 @@ func NewServer(baseURL, token string) *server.MCPServer {
 func Serve(baseURL, token string) error {
 	s := NewServer(baseURL, token)
 	return server.ServeStdio(s)
+}
+
+// ServeForWorkspace starts the MCP stdio server with the caller's workspace pair.
+func ServeForWorkspace(baseURL string, key workspace.WorkspaceKey) error {
+	return server.ServeStdio(NewServerForWorkspace(baseURL, key))
 }

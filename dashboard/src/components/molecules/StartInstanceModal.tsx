@@ -72,7 +72,7 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
       browser: browser || undefined,
     };
 
-    return `curl -X POST http://localhost:9867/instances/start -H "Content-Type: application/json" -H "Authorization: Bearer <token>" -d '${JSON.stringify(payload)}'`;
+    return `curl -X POST ${window.location.origin}/instances/start -H "Content-Type: application/json" -d '${JSON.stringify(payload)}'`;
   }, [browser, headless, normalizedPort, profile]);
 
   const handleLaunch = async () => {
@@ -211,10 +211,6 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
               <span className="text-xs text-success">{copyFeedback}</span>
             )}
           </div>
-          <p className="mt-2 text-xs text-text-muted">
-            Replace <code>{"<token>"}</code> with the value from{" "}
-            <code>pinchtab config token</code> when auth is enabled.
-          </p>
         </div>
       </div>
     </Modal>

@@ -25,7 +25,7 @@ export function SecuritySettingsSection({
   return (
     <SectionCard
       title="Security"
-      description="These controls define what risky capabilities PinchTab exposes."
+      description="Manage browser capabilities and protections for website navigation. These controls do not authenticate clients connecting to PinchTab over loopback."
     >
       <div
         className={`rounded-sm px-4 py-3 text-sm leading-6 ${
@@ -35,8 +35,8 @@ export function SecuritySettingsSection({
         }`}
       >
         {sensitiveEndpointsEnabled
-          ? "One or more sensitive endpoint families are enabled. Features like script execution, downloads, uploads, and live capture can expose high-risk capabilities. Only enable them in trusted environments. You are responsible for securing network access, authentication, and downstream use."
-          : "These endpoint families can expose high-risk capabilities when enabled. Only turn them on in trusted environments, and only when you accept responsibility for network access, authentication, and downstream use."}
+          ? "One or more sensitive endpoint families are enabled. Features like script execution, downloads, uploads, and live capture can expose high-risk capabilities. Only enable them in trusted environments."
+          : "These endpoint families can expose high-risk capabilities when enabled. Only enable them in trusted environments."}
       </div>
       {securityEndpointRows.map((row) => {
         const [key, label] = row;

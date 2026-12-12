@@ -17,17 +17,7 @@ var routePatterns = []string{
 	"POST /profiles/{profileId}/workspaces",
 	"GET /profiles/{profileId}/workspaces",
 	"GET /profiles/{profileId}/workspaces/{workspaceId}",
-	"POST /profiles/{profileId}/workspaces/{workspaceId}/credentials",
-	"GET /profiles/{profileId}/workspaces/{workspaceId}/credentials",
-	"POST /profiles/{profileId}/workspaces/{workspaceId}/credentials/{credentialId}/revoke",
 	"GET /workspace/me",
-	"POST /profiles/{profileId}/agents",
-	"GET /profiles/{profileId}/agents",
-	"GET /profiles/{profileId}/agents/{agentId}",
-	"POST /profiles/{profileId}/agents/{agentId}/credentials",
-	"GET /profiles/{profileId}/agents/{agentId}/credentials",
-	"POST /profiles/{profileId}/agents/{agentId}/credentials/{credentialId}/revoke",
-	"GET /agent/me",
 }
 
 // RoutePatterns returns the family's mux patterns. The copy is deliberate: a caller that

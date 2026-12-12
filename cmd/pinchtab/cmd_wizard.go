@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -14,56 +13,18 @@ import (
 // isNew indicates a fresh install (full wizard) vs upgrade (migration notice).
 // Returns true if the user completed setup, false if they cancelled.
 func runSecurityWizard(cfg *config.FileConfig, configPath string, isNew bool) bool {
-	interactive := isInteractiveTerminal()
-	tokenGenerated, err := config.ProvisionFileToken(cfg, configPath)
-	if errors.Is(err, config.ErrOperatorConfigToken) {
-		tokenGenerated = false
-	} else if err != nil {
-		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, fmt.Sprintf("failed to generate auth token: %v", err)))
-		return false
-	}
-
-	if !interactive {
-		return runNonInteractiveSetup(cfg, configPath, isNew, tokenGenerated)
-	}
-
-	if isNew {
-		return runFullWizard(cfg, configPath, tokenGenerated)
-	}
-	return runUpgradeNotice(cfg, configPath, tokenGenerated)
-}
-
-// A non-interactive start writes the config ONLY when a token had to be generated.
-// Nothing else here is genuinely required: a config that loads, validates and already
-// authenticates needs no rewrite, and stamping configVersion was never worth touching
-// the user's file for — that stamp is what turned a plain `pinchtab server` into a
-// silent whole-file rewrite. So an existing valid config is now left byte-identical and
-// the banner stays quiet, since there is nothing to report and nothing was recorded.
-func runNonInteractiveSetup(cfg *config.FileConfig, configPath string, isNew, tokenGenerated bool) bool {
-	if !tokenGenerated {
+	if !isInteractiveTerminal() {
+		// Keep unattended startup read-only.
 		return true
 	}
 
 	if isNew {
-		fmt.Println()
-		fmt.Println(cli.StyleStdout(cli.HeadingStyle, "🛡️  Know your config"))
-		fmt.Println()
-		fmt.Println("   Guard: UP (maximum security)")
-		fmt.Printf("   Allowed domains: %s\n", strings.Join(getAllowedDomains(cfg), ", "))
-		fmt.Println()
-		fmt.Println("   Run " + cli.StyleStdout(cli.CommandStyle, "pinchtab security") + " to review all settings.")
-		fmt.Println()
-	} else {
-		fmt.Println()
-		fmt.Println(cli.StyleStdout(cli.HeadingStyle, "🛡️  Config updated to v"+config.CurrentConfigVersion))
-		fmt.Println("   Run " + cli.StyleStdout(cli.CommandStyle, "pinchtab security") + " to review changes.")
-		fmt.Println()
+		return runFullWizard(cfg, configPath)
 	}
-
-	return recordConfigVersion(cfg, configPath, true, tokenGenerated)
+	return runUpgradeNotice(cfg, configPath)
 }
 
-func runFullWizard(cfg *config.FileConfig, configPath string, tokenGenerated bool) bool {
+func runFullWizard(cfg *config.FileConfig, configPath string) bool {
 	fmt.Println()
 	fmt.Println(cli.StyleStdout(cli.HeadingStyle, "🛡️  Know your config"))
 	fmt.Println()
@@ -102,21 +63,7 @@ func runFullWizard(cfg *config.FileConfig, configPath string, tokenGenerated boo
 		applyPosture(cfg, guardDownPosture)
 	}
 
-	printSeparator()
-	fmt.Println()
-	fmt.Println(cli.StyleStdout(cli.HeadingStyle, "Dashboard"))
-	fmt.Println()
-	loginURL := dashboardURL(cfg, "")
-	fmt.Println(cli.StyleStdout(cli.CommandStyle, loginURL))
-	if err := copyToClipboard(loginURL); err == nil {
-		fmt.Println(cli.StyleStdout(cli.MutedStyle, "Copied to clipboard"))
-	}
-	fmt.Println()
-
 	cfg.ConfigVersion = config.CurrentConfigVersion
-	if tokenGenerated {
-		fmt.Fprintf(os.Stderr, "pinchtab: generated server.token in %s\n", configPath)
-	}
 	if err := config.SaveFileConfig(cfg, configPath); err != nil {
 		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, fmt.Sprintf("failed to save config: %v", err)))
 		return false
@@ -128,7 +75,7 @@ func runFullWizard(cfg *config.FileConfig, configPath string, tokenGenerated boo
 	return true
 }
 
-func runUpgradeNotice(cfg *config.FileConfig, configPath string, tokenGenerated bool) bool {
+func runUpgradeNotice(cfg *config.FileConfig, configPath string) bool {
 	fmt.Println()
 	fmt.Println(cli.StyleStdout(cli.HeadingStyle, "🛡️  Config update (v"+config.CurrentConfigVersion+")"))
 	fmt.Println()
@@ -143,7 +90,7 @@ func runUpgradeNotice(cfg *config.FileConfig, configPath string, tokenGenerated 
 	fmt.Println("   Run " + cli.StyleStdout(cli.CommandStyle, "pinchtab security") + " to review all settings.")
 	fmt.Println()
 
-	return recordConfigVersion(cfg, configPath, false, tokenGenerated)
+	return recordConfigVersion(cfg, configPath)
 }
 
 // securityPosture is the single source of truth for a wizard security choice:
@@ -246,12 +193,6 @@ func printSetting(name, value string) {
 	fmt.Printf("  %-12s %s\n", name+":", value)
 }
 
-func dashboardURL(cfg *config.FileConfig, path string) string {
-	host := orDefault(cfg.Server.Bind, "127.0.0.1")
-	port := orDefault(cfg.Server.Port, "9867")
-	return fmt.Sprintf("http://%s:%s%s", host, port, path)
-}
-
 func orDefault(val, fallback string) string {
 	if val == "" {
 		return fallback
@@ -259,25 +200,13 @@ func orDefault(val, fallback string) string {
 	return val
 }
 
-// recordConfigVersion is the only write a plain `pinchtab server` start performs. It
-// exists to stamp configVersion (plus any token ProvisionFileToken generated), and it used
-// to be silent and to marshal the whole defaults-populated struct — which is how a
-// 50-byte config became a 3.8kB frozen snapshot of one build's defaults. SaveFileConfig
-// now writes only changed keys; announce says it out loud on the startup path, where
-// nothing else tells the user their file was touched.
+// recordConfigVersion stamps the config version after the interactive update notice.
+// SaveFileConfig writes only changed keys, preserving the user's config shape.
 //
 // The error is reported rather than discarded either way: a config the user marked
 // read-only must not be replaced, and swallowing EACCES here is what made that silent.
-func recordConfigVersion(cfg *config.FileConfig, configPath string, announce, tokenGenerated bool) bool {
+func recordConfigVersion(cfg *config.FileConfig, configPath string) bool {
 	cfg.ConfigVersion = config.CurrentConfigVersion
-	switch {
-	case announce && tokenGenerated:
-		fmt.Fprintf(os.Stderr, "pinchtab: recording configVersion %s and a generated server.token in %s\n", config.CurrentConfigVersion, configPath)
-	case announce:
-		fmt.Fprintf(os.Stderr, "pinchtab: recording configVersion %s in %s\n", config.CurrentConfigVersion, configPath)
-	case tokenGenerated:
-		fmt.Fprintf(os.Stderr, "pinchtab: generated server.token in %s\n", configPath)
-	}
 	if err := config.SaveFileConfig(cfg, configPath); err != nil {
 		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, fmt.Sprintf("pinchtab: could not record configVersion in %s: %v", configPath, err)))
 		return false

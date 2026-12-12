@@ -1,4 +1,4 @@
-import type { Dispatch, FormEvent, SetStateAction } from "react";
+import type { Dispatch, SetStateAction } from "react";
 import { useEffect, useMemo, useState } from "react";
 import * as api from "../../services/api";
 import { useAppStore } from "../../stores/useAppStore";
@@ -11,8 +11,6 @@ import type {
 import { deepEqual } from "./deepEqual";
 import { backendSaveNotice, type UpdateBackendSection } from "./settingsShared";
 
-export type PendingElevatedAction = "save" | null;
-
 export interface UseSettingsControllerResult {
   serverInfo: DashboardServerInfo | null;
   localSettings: LocalDashboardSettings;
@@ -23,26 +21,17 @@ export interface UseSettingsControllerResult {
   saving: boolean;
   error: string;
   notice: string;
-  pendingElevatedAction: PendingElevatedAction;
-  elevationToken: string;
-  setElevationToken: Dispatch<SetStateAction<string>>;
-  elevationError: string;
-  elevating: boolean;
   hasChanges: boolean;
   restartRequired: boolean;
   restartReasons: string[];
   sensitiveEndpointsEnabled: boolean;
-  apiTokenMissing: boolean;
   idpiEnabled: boolean;
   idpiWildcard: boolean;
   idpiDomainsConfigured: boolean;
   attachWildcard: boolean;
-  nonLoopbackBind: boolean;
   updateBackendSection: UpdateBackendSection;
   handleReset: () => void;
   handleSave: () => Promise<void>;
-  closeElevationPrompt: () => void;
-  handleElevationSubmit: (event: FormEvent<HTMLFormElement>) => Promise<void>;
 }
 
 export function useSettingsController(): UseSettingsControllerResult {
@@ -59,11 +48,6 @@ export function useSettingsController(): UseSettingsControllerResult {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [pendingElevatedAction, setPendingElevatedAction] =
-    useState<PendingElevatedAction>(null);
-  const [elevationToken, setElevationToken] = useState("");
-  const [elevationError, setElevationError] = useState("");
-  const [elevating, setElevating] = useState(false);
 
   useEffect(() => {
     setLocalSettings(settings);
@@ -125,7 +109,6 @@ export function useSettingsController(): UseSettingsControllerResult {
         backendConfig.security.allowFileScheme,
       ].some(Boolean)
     : false;
-  const apiTokenMissing = !backendState?.tokenConfigured;
   const idpiEnabled = backendConfig
     ? backendConfig.security.idpi.enabled
     : false;
@@ -138,11 +121,6 @@ export function useSettingsController(): UseSettingsControllerResult {
     ? backendConfig.security.attach.allowHosts
     : [];
   const attachWildcard = attachAllowedHosts.includes("*");
-  const nonLoopbackBind = backendConfig
-    ? !["127.0.0.1", "localhost", "::1", ""].includes(
-        backendConfig.server.bind.trim().toLowerCase(),
-      )
-    : false;
 
   const updateBackendSection: UpdateBackendSection = (section, patch) => {
     setBackendConfig((current) =>
@@ -200,51 +178,9 @@ export function useSettingsController(): UseSettingsControllerResult {
         setNotice("Dashboard preferences saved in this browser.");
       }
     } catch (e) {
-      if (api.isApiError(e) && e.code === "elevation_required") {
-        setElevationToken("");
-        setElevationError("");
-        setPendingElevatedAction("save");
-        return;
-      }
       setError(e instanceof Error ? e.message : "Failed to save settings");
     } finally {
       setSaving(false);
-    }
-  };
-
-  const closeElevationPrompt = () => {
-    if (elevating) {
-      return;
-    }
-    setPendingElevatedAction(null);
-    setElevationToken("");
-    setElevationError("");
-  };
-
-  const handleElevationSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!pendingElevatedAction) {
-      return;
-    }
-
-    const action = pendingElevatedAction;
-    setElevating(true);
-    setElevationError("");
-
-    try {
-      await api.elevate(elevationToken);
-      setPendingElevatedAction(null);
-      setElevationToken("");
-
-      if (action === "save") {
-        await handleSave();
-      }
-    } catch (e) {
-      setElevationError(
-        e instanceof Error ? e.message : "Failed to verify API token",
-      );
-    } finally {
-      setElevating(false);
     }
   };
 
@@ -258,25 +194,16 @@ export function useSettingsController(): UseSettingsControllerResult {
     saving,
     error,
     notice,
-    pendingElevatedAction,
-    elevationToken,
-    setElevationToken,
-    elevationError,
-    elevating,
     hasChanges,
     restartRequired,
     restartReasons,
     sensitiveEndpointsEnabled,
-    apiTokenMissing,
     idpiEnabled,
     idpiWildcard,
     idpiDomainsConfigured,
     attachWildcard,
-    nonLoopbackBind,
     updateBackendSection,
     handleReset,
     handleSave,
-    closeElevationPrompt,
-    handleElevationSubmit,
   };
 }

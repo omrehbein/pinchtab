@@ -6,48 +6,11 @@ import (
 	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/api/types"
-	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/cli/output"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/config/workflow"
 	configschema "github.com/pinchtab/pinchtab/internal/schema"
 )
-
-func handleConfigTokenCopy(toStdout bool) {
-	cfg := loadLocalConfig()
-	if err := emitConfigToken(cfg.Token, toStdout); err != nil {
-		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
-		os.Exit(1)
-	}
-}
-
-// emitConfigToken puts the token where the caller asked for it. Every human
-// message goes to stderr: stdout is the machine channel, so
-// TOKEN=$(pinchtab config token) captures the token or nothing, never prose
-// that would then be sent as a bearer credential.
-//
-// A clipboard failure is an error, not a notice. It used to print and return
-// nil, so on the headless hosts where agents actually run the command exited 0
-// having done nothing and named no other way to get the token.
-func emitConfigToken(token string, toStdout bool) error {
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return fmt.Errorf("server token is empty")
-	}
-
-	if toStdout {
-		fmt.Println(token)
-		return nil
-	}
-
-	if err := copyToClipboard(token); err != nil {
-		return fmt.Errorf("clipboard unavailable (%v); run `pinchtab config token --stdout` to print it, or read server.token from %s",
-			err, workflow.CurrentConfigPath())
-	}
-
-	fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.SuccessStyle, "Token copied to clipboard."))
-	return nil
-}
 
 func handleConfigInit() {
 	configPath := workflow.CurrentConfigPath()
@@ -68,7 +31,6 @@ func handleConfigInit() {
 	}
 
 	fmt.Printf("Config file created at %s\n", configPath)
-	fmt.Fprintf(os.Stderr, "pinchtab: generated server.token in %s\n", configPath)
 }
 
 func handleConfigPath() {
@@ -233,18 +195,10 @@ func emitDefaultConfigHint() {
 
 func hintRestartIfRunning() {
 	cfg := loadLocalConfig()
-	snap, state := probeHealthSnapshot(cfg.Port, cfg.Token)
-	// A token mismatch (healthSnapshotProtected) hides the mode, so the instance is
-	// running but we cannot confirm it is the server front door: still remind the
-	// caller to restart, in the mode-neutral form. Without this a protected instance
-	// gets no hint — the regression the earlier CheckPinchTabRunning did not have.
-	// One emission point so the hint census records a single occurrence.
+	snap, state := fetchHealthSnapshot(cfg.Port)
 	var hint string
-	switch state {
-	case healthSnapshotRunning:
+	if state == healthSnapshotRunning {
 		hint = restartHintForMode(snap.Mode)
-	case healthSnapshotProtected:
-		hint = restartHintForMode("")
 	}
 	if hint != "" {
 		output.Hint(hint)
@@ -253,12 +207,12 @@ func hintRestartIfRunning() {
 
 // restartHintForMode names the restart appropriate to the running instance. Only
 // the server/daemon front door (/health mode ModeDashboard) is safe to restart
-// with `pinchtab server restart`; a bridge is Ctrl-C + re-run `pinchtab bridge`,
+// with `pinchtab server restart --port <port>`; a bridge is Ctrl-C + re-run `pinchtab bridge`,
 // and naming the server command would tell a bridge user to kill their bridge. Any
 // other, empty, or unknown mode gets the mode-neutral instruction.
 func restartHintForMode(mode string) string {
 	if mode == types.ModeDashboard {
-		return "Server is running — restart it to apply changes: pinchtab server restart"
+		return "Server is running — restart it to apply changes: pinchtab server restart --port <port>"
 	}
 	return "A PinchTab instance is running — restart it to apply this change."
 }

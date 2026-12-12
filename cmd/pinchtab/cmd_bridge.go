@@ -38,6 +38,14 @@ Examples:
     --browser cloak --remote-browser-name cloak-manager-profile
 `,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		var explicitPort string
+		if cmd.Flags().Changed("port") {
+			var err error
+			explicitPort, err = resolvePort("", strings.TrimSpace(bridgePort))
+			if err != nil {
+				return fmt.Errorf("bridge --port: %w", err)
+			}
+		}
 		if err := awaitManagedBridgeStart(); err != nil {
 			return err
 		}
@@ -56,8 +64,8 @@ Examples:
 		if v := strings.TrimSpace(bridgeBind); v != "" {
 			cfg.Bind = v
 		}
-		if v := strings.TrimSpace(bridgePort); v != "" {
-			cfg.Port = v
+		if explicitPort != "" {
+			cfg.Port = explicitPort
 		}
 
 		if browser, err := resolveBridgeBrowser(bridgeBrowser, cfg.BrowsersAvailable); err != nil {

@@ -11,7 +11,6 @@ func HandleConfigShow(cfg *config.RuntimeConfig) {
 	fmt.Println(styleStdout(headingStyle, "Server"))
 	fmt.Printf("  Port:           %s\n", cfg.Port)
 	fmt.Printf("  Bind:           %s\n", cfg.Bind)
-	fmt.Printf("  Token:          %s\n", config.MaskToken(cfg.Token))
 	fmt.Printf("  State Dir:      %s\n", cfg.StateDir)
 	fmt.Printf("  Instance Ports: %d-%d\n", cfg.InstancePortStart, cfg.InstancePortEnd)
 	fmt.Println()

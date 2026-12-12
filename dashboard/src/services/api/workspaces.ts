@@ -13,14 +13,6 @@ export interface Workspace extends WorkspaceIdentity {
   status: string;
 }
 
-export interface WorkspaceCredential extends Workspace {
-  credentialId: string;
-}
-
-export interface IssuedWorkspaceCredential extends WorkspaceCredential {
-  token: string;
-}
-
 export function workspaceKey(identity: WorkspaceIdentity): string {
   return JSON.stringify([identity.profileId, identity.workspaceId]);
 }
@@ -62,39 +54,5 @@ export function registerWorkspace(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ workspaceId: identity.workspaceId, label }),
     },
-  );
-}
-
-export function fetchWorkspaceCredentials(
-  identity: WorkspaceIdentity,
-): Promise<WorkspaceCredential[]> {
-  return request<WorkspaceCredential[]>(
-    workspacePath(identity) + "/credentials",
-  );
-}
-
-export function issueWorkspaceCredential(
-  identity: WorkspaceIdentity,
-): Promise<IssuedWorkspaceCredential> {
-  return request<IssuedWorkspaceCredential>(
-    workspacePath(identity) + "/credentials",
-    { method: "POST" },
-  );
-}
-
-export function revokeWorkspaceCredential(
-  identity: WorkspaceIdentity,
-  credentialId: string,
-): Promise<{
-  status: string;
-  credentialId: string;
-  remainingTabIds: string[];
-}> {
-  return request(
-    workspacePath(identity) +
-      "/credentials/" +
-      encodeURIComponent(credentialId) +
-      "/revoke",
-    { method: "POST" },
   );
 }

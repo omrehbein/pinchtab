@@ -25,10 +25,7 @@ func portConflictError(port string, inspection PortInspection) error {
 		if command := strings.TrimSpace(inspection.Command); command != "" {
 			process = fmt.Sprintf("%s (%s)", process, command)
 		}
-		if strings.Contains(strings.ToLower(inspection.Command), "pinchtab") {
-			return fmt.Errorf("instance port %s is already in use by %s; stop the stale process and restart PinchTab, for example: kill %d", port, process, inspection.PID)
-		}
-		return fmt.Errorf("instance port %s is already in use by %s; stop the process and restart PinchTab, for example: kill %d", port, process, inspection.PID)
+		return fmt.Errorf("instance port %s is already in use by %s", port, process)
 	}
 	return fmt.Errorf("instance port %s is already in use on this machine", port)
 }

@@ -52,7 +52,6 @@ export function toDashboardActivityEvent(
     instanceId: detailString(details, "instanceId"),
     profileId: detailString(details, "profileId"),
     workspaceId: detailString(details, "workspaceId"),
-    credentialId: detailString(details, "credentialId"),
     profileName: detailString(details, "profileName"),
     tabId: detailString(details, "tabId"),
     url: detailString(details, "url"),
@@ -104,8 +103,6 @@ export function matchesVisibleEvent(
   }
   if (filters.profileId && event.profileId !== filters.profileId) return false;
   if (filters.workspaceId && event.workspaceId !== filters.workspaceId)
-    return false;
-  if (filters.credentialId && event.credentialId !== filters.credentialId)
     return false;
   if (filters.tabId && event.tabId !== filters.tabId) {
     return false;

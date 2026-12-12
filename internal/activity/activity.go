@@ -84,6 +84,7 @@ type Filter struct {
 	AgentID     string
 	AgentIDLike string
 	InstanceID  string
+	WorkspaceID string
 	ProfileID   string
 	ProfileName string
 	TabID       string
@@ -499,6 +500,9 @@ func (f Filter) matches(evt Event) bool {
 		return false
 	}
 	if f.InstanceID != "" && evt.InstanceID != f.InstanceID {
+		return false
+	}
+	if f.WorkspaceID != "" && evt.WorkspaceID != f.WorkspaceID {
 		return false
 	}
 	if f.ProfileID != "" && evt.ProfileID != f.ProfileID {

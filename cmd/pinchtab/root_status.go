@@ -51,23 +51,16 @@ func nextStepsForState(state healthSnapshotState) ([]cli.CommandHint, int) {
 	switch state {
 	case healthSnapshotRunning:
 		return cli.NextStepsRunningHints, 64
-	case healthSnapshotProtected:
+	case healthSnapshotIncompatible, healthSnapshotUnknown:
 		return []cli.CommandHint{
-			{Command: "pinchtab config token --stdout", Comment: "# print the API token (capture with $(...))"},
-			{Command: "pinchtab health --json", Comment: "# retry health with the current token"},
-			{Command: "pinchtab config show", Comment: "# inspect configured port and token"},
-		}, 44
-	case healthSnapshotInvalid, healthSnapshotUnhealthy:
-		return []cli.CommandHint{
-			{Command: "pinchtab health --json", Comment: "# inspect the current listener"},
-			{Command: "pinchtab config show", Comment: "# verify configured port/token"},
-			{Command: "pinchtab server", Comment: "# start after freeing the port"},
+			{Command: "pinchtab --server http://127.0.0.1:<port> health --json", Comment: "# inspect the current listener"},
+			{Command: "pinchtab server --port <port>", Comment: "# start after freeing the port"},
 		}, 44
 	default:
 		return []cli.CommandHint{
-			{Command: "pinchtab server", Comment: "# start the server (foreground)"},
-			{Command: "pinchtab server -y", Comment: "# start with guards down (this run only)"},
-			{Command: "pinchtab daemon install", Comment: "# install background service"},
+			{Command: "pinchtab server --port <port>", Comment: "# start the server (foreground)"},
+			{Command: "pinchtab server --port <port> -y", Comment: "# start with guards down (this run only)"},
+			{Command: "PINCHTAB_PORT=<port> pinchtab daemon install", Comment: "# install background service"},
 		}, 44
 	}
 }

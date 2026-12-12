@@ -3,9 +3,7 @@ package workflow
 import (
 	"encoding/json"
 	"fmt"
-	"os"
 	"reflect"
-	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/routes"
@@ -27,19 +25,12 @@ func RestoreSecurityDefaults() (string, bool, error) {
 	}
 	before := securityDefaultsSnapshot(fc)
 	ApplyRecommendedSecurityDefaults(fc)
-	tokenGenerated, err := config.ProvisionFileToken(fc, configPath)
-	if err != nil {
-		return "", false, err
-	}
 	after := securityDefaultsSnapshot(fc)
 	if reflect.DeepEqual(before, after) {
 		return configPath, false, nil
 	}
 	if err := config.SaveFileConfig(fc, configPath); err != nil {
 		return "", false, err
-	}
-	if tokenGenerated {
-		fmt.Fprintf(os.Stderr, "pinchtab: generated server.token in %s\n", configPath)
 	}
 	return configPath, true, nil
 }
@@ -89,20 +80,6 @@ func BuildGuardsDownConfig(fc *config.FileConfig) (bool, error) {
 	originalJSON, err := formatFileConfigJSON(fc)
 	if err != nil {
 		return false, err
-	}
-
-	original, err := config.GetConfigValue(fc, "server.token")
-	if err != nil {
-		return false, fmt.Errorf("read server.token: %w", err)
-	}
-	if strings.TrimSpace(original) == "" {
-		token, err := config.GenerateAuthToken()
-		if err != nil {
-			return false, fmt.Errorf("generate token: %w", err)
-		}
-		if err := config.SetConfigValue(fc, "server.token", token); err != nil {
-			return false, fmt.Errorf("set server.token: %w", err)
-		}
 	}
 
 	for cap := range routes.CapabilityEndpoints() {
@@ -175,7 +152,6 @@ func formatFileConfigJSON(fc *config.FileConfig) (string, error) {
 
 type securityDefaultsState struct {
 	Bind     string
-	Token    string
 	Security securityConfigValues
 }
 
@@ -204,8 +180,7 @@ func securityDefaultsSnapshot(fc *config.FileConfig) securityDefaultsState {
 		return securityDefaultsState{}
 	}
 	s := securityDefaultsState{
-		Bind:  fc.Server.Bind,
-		Token: fc.Server.Token,
+		Bind: fc.Server.Bind,
 		Security: securityConfigValues{
 			IDPI: fc.Security.EffectiveIDPI(),
 		},

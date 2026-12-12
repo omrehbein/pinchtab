@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/cli"
@@ -18,19 +19,39 @@ import (
 var serverCmd = &cobra.Command{
 	Use:   "server",
 	Short: "Start server",
+	PreRunE: func(cmd *cobra.Command, args []string) error {
+		return validateServerStartupFlags(cmd.Flags())
+	},
 	Run: func(cmd *cobra.Command, args []string) {
+		opts := serverBackgroundOptionsFromFlags(cmd.Flags())
+		background, _ := cmd.Flags().GetBool("background")
+		backgroundMarker, _ := cmd.Flags().GetString(backgroundChildFlagName)
+		baseURL := "http://127.0.0.1:" + opts.Port
+		probe := probeLocalServer(baseURL)
+		if probe.State == server.LocalListenerReady && backgroundMarker == "" {
+			if background {
+				if err := writeBackgroundReuse(baseURL); err != nil {
+					fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
+					os.Exit(1)
+				}
+			} else {
+				fmt.Fprintf(os.Stdout, "PinchTab server already running at %s\n", baseURL)
+			}
+			return
+		}
+		if err := listenerStartError(baseURL, probe); err != nil {
+			fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
+			os.Exit(1)
+		}
+
 		maybeRunWizard()
 
-		cfg, loadDiags := loadConfigDeferringDiagnostics()
-		opts := serverBackgroundOptionsFromFlags(cmd.Flags())
+		cfg, loadDiags := config.LoadDeferringDiagnostics()
 		cfg.VerboseBanner = opts.Verbose
 		resolveLogLevel(cfg, opts.LogLevel, opts.Verbose)
 		config.EmitLoadDiagnostics(loadDiags)
 
-		backgroundMarker, _ := cmd.Flags().GetString(backgroundChildFlagName)
 		cfg.BackgroundMarker = backgroundMarker
-
-		addressChanged := applyServerAddressFlags(cfg, opts.Bind, opts.Port)
 
 		if opts.Yolo {
 			fc, _, err := config.LoadFileConfig()
@@ -45,6 +66,9 @@ var serverCmd = &cobra.Command{
 			config.ApplyFileConfigToRuntime(cfg, fc)
 			fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.WarningStyle, "YOLO mode: guards down for this run only (config file unchanged)"))
 		}
+
+		// Apply the explicit address after --yolo reapplies file settings.
+		applyServerAddressFlags(cfg, opts.Bind, opts.Port)
 
 		if opts.Headed {
 			cfg.Headless = false
@@ -61,12 +85,16 @@ var serverCmd = &cobra.Command{
 			cfg.DefaultBrowser = browser
 		}
 
-		if background, _ := cmd.Flags().GetBool("background"); background {
-			if err := runServerBackground(cfg, opts, addressChanged); err != nil {
+		if background {
+			if err := runServerBackground(cfg, opts); err != nil {
 				fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
 				os.Exit(1)
 			}
 			return
+		}
+		if err := listenerStartError(baseURL, probeLocalServer(baseURL)); err != nil {
+			fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle, err.Error()))
+			os.Exit(1)
 		}
 		server.RunDashboard(cfg, version)
 	},
@@ -81,6 +109,10 @@ func serverBackgroundOptionsFromFlags(flags *pflag.FlagSet) serverBackgroundOpti
 	browser, _ := flags.GetString("browser")
 	bind, _ := flags.GetString("bind")
 	port, _ := flags.GetString("port")
+	if flags.Changed("port") {
+		port = canonicalServerPort(port)
+		bind = "127.0.0.1"
+	}
 	return serverBackgroundOptions{
 		Yolo:       yolo,
 		Headed:     headed,
@@ -93,15 +125,51 @@ func serverBackgroundOptionsFromFlags(flags *pflag.FlagSet) serverBackgroundOpti
 	}
 }
 
-func applyServerAddressFlags(cfg *config.RuntimeConfig, bind, port string) bool {
-	configuredBind, configuredPort := cfg.Bind, cfg.Port
+// validateExplicitServerPort checks the parsed flag without falling back to config.
+func validateExplicitServerPort(flags *pflag.FlagSet) error {
+	if !flags.Changed("port") {
+		return fmt.Errorf("--port is required")
+	}
+	port, err := flags.GetString("port")
+	if err != nil {
+		return err
+	}
+	port = strings.TrimSpace(port)
+	if port == "" {
+		return fmt.Errorf("--port must not be empty")
+	}
+	_, err = resolvePort("", port)
+	return err
+}
+
+func validateServerStartupFlags(flags *pflag.FlagSet) error {
+	if err := validateExplicitServerPort(flags); err != nil {
+		return err
+	}
+	bind, err := flags.GetString("bind")
+	if err != nil {
+		return err
+	}
+	switch strings.TrimSpace(bind) {
+	case "", "127.0.0.1", "localhost":
+		return nil
+	default:
+		return fmt.Errorf("--bind must select the loopback address 127.0.0.1")
+	}
+}
+
+func canonicalServerPort(port string) string {
+	n, _ := strconv.Atoi(strings.TrimSpace(port))
+	return strconv.Itoa(n)
+}
+
+func applyServerAddressFlags(cfg *config.RuntimeConfig, bind, port string) {
 	if v := strings.TrimSpace(bind); v != "" {
 		cfg.Bind = v
 	}
 	if v := strings.TrimSpace(port); v != "" {
 		cfg.Port = v
 	}
-	return cfg.Bind != configuredBind || cfg.Port != configuredPort
 }
 
 // resolveLogLevel settles a run's threshold from the only inputs that carry it, in
@@ -114,8 +182,8 @@ func applyServerAddressFlags(cfg *config.RuntimeConfig, bind, port string) bool 
 // The long-running runtimes call it: `server` and `bridge`. The short-lived
 // commands do not, and do not need to. cmd_server_ensure.go and
 // cmd_server_background.go log about spawning a server rather than being one, so
-// their warnings and errors are recorded at the default level and their two
-// slog.Debug lines are deliberately not reachable — a CLI command that
+// their warnings and errors are recorded at the default level and startup
+// debug messages are deliberately not reachable — a CLI command that
 // auto-starts a server has no --log-level of its own to honour, and the server it
 // starts resolves its own. Give either of them a level flag and it must route
 // through here.
@@ -171,18 +239,19 @@ func applyLogLevel(cfg *config.RuntimeConfig, verbose bool) {
 
 func init() {
 	serverCmd.GroupID = "primary"
-	serverCmd.Flags().String("bind", "", "Bind address for the HTTP server (overrides config server.bind)")
-	serverCmd.Flags().String("port", "", "Port for the HTTP server (overrides config server.port)")
+	serverCmd.Flags().String("bind", "", "Loopback address for the HTTP server (127.0.0.1)")
+	serverCmd.Flags().String("port", "", "Required loopback port for the HTTP server (1–65535)")
 	serverCmd.Flags().StringArrayP("extension", "e", nil, "Load browser extension (repeatable)")
 	serverCmd.Flags().BoolP("headed", "H", false, "Start default instance in headed mode")
 	serverCmd.Flags().BoolP("yolo", "y", false, "Apply guards down preset (enables evaluate, macro, download, cookies)")
 	serverCmd.Flags().BoolP("verbose", "v", false, "Show the full startup banner and log at debug level")
 	serverCmd.Flags().String("log-level", "", "Minimum log level: debug, info (default), warn or error")
 	serverCmd.Flags().String("browser", "", "Browser to use: chrome, cloak, or ghost-chrome (overrides config)")
-	serverCmd.Flags().BoolP("background", "b", false, "Spawn the server detached and return JSON with pid/url/token")
+	serverCmd.Flags().BoolP("background", "b", false, "Start or reuse a detached server endpoint and return JSON")
 	serverCmd.Flags().String(backgroundChildFlagName, "", "Internal marker for background server ownership")
 	_ = serverCmd.Flags().MarkHidden(backgroundChildFlagName)
 	serverCmd.AddCommand(serverStopCmd)
+	serverRestartCmd.Flags().String("port", "", "Loopback port of the server to restart")
 	serverCmd.AddCommand(serverRestartCmd)
 	rootCmd.AddCommand(serverCmd)
 }

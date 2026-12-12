@@ -14,15 +14,9 @@ import "sync/atomic"
 // dashboard reports the save as applied. Take the Live and resolve it per
 // request; a nil Live answers nil, which every reader already handles.
 //
-// Two fields are excluded from that rule on provable properties rather than on
-// expectations, and they are named here so the next holder knows which side it is
-// on. BackgroundMarker exists only on RuntimeConfig, so no config file can carry
-// it and no save can change it. Token cannot be written through the dashboard at
-// all — PUT /api/config refuses a token write outright (token_write_only) — and
-// the whole Security section is separately declared restart-required. Both are
-// resolved per request anyway now that the chain reads through the Live; that is
-// a consequence of one contract for the chain, not a change in what either can
-// do.
+// BackgroundMarker exists only on RuntimeConfig, so no config file can carry
+// it and no save can change it. The whole Security section is separately declared
+// restart-required.
 type Live struct {
 	current atomic.Pointer[RuntimeConfig]
 }
@@ -57,5 +51,7 @@ func NextRuntimeConfig(base *RuntimeConfig, fc *FileConfig) *RuntimeConfig {
 		return nil
 	}
 	ApplyFileConfigToRuntime(next, fc)
+	// A config save cannot change the port the server is listening on.
+	next.Port = base.Port
 	return next
 }

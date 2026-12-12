@@ -57,22 +57,9 @@ func init() {
 	}
 	configSchemaCmd.Flags().Bool("print", false, "Print the bundled schema JSON instead of the schema URL")
 	configCmd.AddCommand(configSchemaCmd)
-	configTokenCmd := &cobra.Command{
-		Use:   "token",
-		Short: "Copy the API token to clipboard",
-		Long: "Copies the configured server.token to the system clipboard. Nothing is printed to stdout " +
-			"unless you pass --stdout, which prints the token and nothing else so it can be captured " +
-			"with $(...) on a host with no clipboard tool.",
-		Run: func(cmd *cobra.Command, args []string) {
-			toStdout, _ := cmd.Flags().GetBool("stdout")
-			handleConfigTokenCopy(toStdout)
-		},
-	}
-	configTokenCmd.Flags().Bool("stdout", false, "Print the token to stdout instead of copying it to the clipboard")
-	configCmd.AddCommand(configTokenCmd)
 	configCmd.AddCommand(&cobra.Command{
 		Use:   "get <path>",
-		Short: "Get a config value (e.g., server.port)",
+		Short: "Get a config value",
 		Args:  cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			handleConfigGet(args[0])
@@ -80,7 +67,7 @@ func init() {
 	})
 	configSetCmd := &cobra.Command{
 		Use:   "set <path> <val>",
-		Short: "Set a config value (e.g., server.port 8080)",
+		Short: "Set a config value",
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return handleConfigSet(args[0], args[1])

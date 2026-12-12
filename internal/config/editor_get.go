@@ -27,8 +27,6 @@ func getServerField(s *ServerConfig, field string) (string, error) {
 		return s.Port, nil
 	case "bind":
 		return s.Bind, nil
-	case "token":
-		return s.Token, nil
 	case "stateDir":
 		return s.StateDir, nil
 	case "logLevel":
@@ -90,7 +88,7 @@ func getBrowserField(b *BrowserConfig, field string) (string, error) {
 	}
 }
 
-// getBrowserProxyField returns proxy values plainly — like server.token, the
+// getBrowserProxyField returns proxy values plainly — the
 // CLI editor reads the operator's own file.
 func getBrowserProxyField(p *BrowserProxyConfig, field string) (string, error) {
 	if strings.HasPrefix(field, "geo.") {

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -28,14 +30,17 @@ func (m *launchdManager) Preflight() error {
 	return nil
 }
 
-func (m *launchdManager) Install(configPath string) (string, error) {
+func (m *launchdManager) Install(configPath string, port int) (string, error) {
+	if err := validateInstallationPort(port); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(m.ServicePath()), 0755); err != nil {
 		return "", fmt.Errorf("create LaunchAgents directory: %w", err)
 	}
 	if err := ensureDaemonLogDir(m.env); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(m.ServicePath(), []byte(renderLaunchdPlist(m.env.execPath, configPath, m.env.homeDir, daemonStdoutLogPath(m.env), daemonStderrLogPath(m.env))), 0644); err != nil {
+	if err := os.WriteFile(m.ServicePath(), []byte(renderLaunchdPlist(m.env.execPath, configPath, m.env.homeDir, daemonStdoutLogPath(m.env), daemonStderrLogPath(m.env), port)), 0644); err != nil {
 		return "", fmt.Errorf("write launchd plist: %w", err)
 	}
 	_, _ = runCommand(m.runner, "launchctl", "bootout", launchdDomainTarget(m.env), m.ServicePath())
@@ -48,7 +53,10 @@ func (m *launchdManager) Install(configPath string) (string, error) {
 	return fmt.Sprintf("Installed launchd agent at %s", m.ServicePath()), nil
 }
 
-func (m *launchdManager) Start() (string, error) {
+func (m *launchdManager) Start(port int) (string, error) {
+	if err := m.checkServicePort(port); err != nil {
+		return "", err
+	}
 	if err := ensureDaemonLogDir(m.env); err != nil {
 		return "", err
 	}
@@ -61,7 +69,10 @@ func (m *launchdManager) Start() (string, error) {
 	return "Pinchtab daemon started.", nil
 }
 
-func (m *launchdManager) Restart() (string, error) {
+func (m *launchdManager) Restart(port int) (string, error) {
+	if err := m.checkServicePort(port); err != nil {
+		return "", err
+	}
 	if err := ensureDaemonLogDir(m.env); err != nil {
 		return "", err
 	}
@@ -190,7 +201,50 @@ func plistString(value string) string {
 	return b.String()
 }
 
-func renderLaunchdPlist(execPath, configPath, homeDir, stdoutPath, stderrPath string) string {
+func (m *launchdManager) checkServicePort(port int) error {
+	if err := validateInstallationPort(port); err != nil {
+		return err
+	}
+	path := m.ServicePath()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read launchd plist: %w", err)
+	}
+	var plist struct {
+		XMLName xml.Name `xml:"plist"`
+		Dict    struct {
+			Entries []struct {
+				XMLName xml.Name
+				Text    string   `xml:",chardata"`
+				Args    []string `xml:"string"`
+			} `xml:",any"`
+		} `xml:"dict"`
+	}
+	if err := xml.Unmarshal(data, &plist); err != nil {
+		return fmt.Errorf("read launchd program arguments at %s: %w", path, err)
+	}
+	want := []string{m.env.execPath, "server", "--port", strconv.Itoa(port)}
+	found := false
+	for i, entry := range plist.Dict.Entries {
+		if entry.XMLName.Local != "key" || entry.Text != "ProgramArguments" {
+			continue
+		}
+		if found || i+1 == len(plist.Dict.Entries) {
+			return servicePortMismatch(path, port)
+		}
+		next := plist.Dict.Entries[i+1]
+		if next.XMLName.Local != "array" || !slices.Equal(next.Args, want) {
+			return servicePortMismatch(path, port)
+		}
+		found = true
+	}
+	if !found {
+		return servicePortMismatch(path, port)
+	}
+	return nil
+}
+
+func renderLaunchdPlist(execPath, configPath, homeDir, stdoutPath, stderrPath string, port int) string {
 	execPath = plistString(execPath)
 	configPath = plistString(configPath)
 	homeDir = plistString(homeDir)
@@ -206,6 +260,8 @@ func renderLaunchdPlist(execPath, configPath, homeDir, stdoutPath, stderrPath st
   <array>
     <string>%s</string>
     <string>server</string>
+    <string>--port</string>
+    <string>%d</string>
   </array>
   <key>WorkingDirectory</key>
   <string>%s</string>
@@ -228,5 +284,5 @@ func renderLaunchdPlist(execPath, configPath, homeDir, stdoutPath, stderrPath st
   <string>%s</string>
 </dict>
 </plist>
-	`, pinchtabLaunchdLabel, execPath, homeDir, homeDir, configPath, stdoutPath, stderrPath)
+	`, pinchtabLaunchdLabel, execPath, port, homeDir, homeDir, configPath, stdoutPath, stderrPath)
 }

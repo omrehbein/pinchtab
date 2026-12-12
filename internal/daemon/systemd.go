@@ -24,14 +24,17 @@ func (m *systemdUserManager) Preflight() error {
 	return nil
 }
 
-func (m *systemdUserManager) Install(configPath string) (string, error) {
+func (m *systemdUserManager) Install(configPath string, port int) (string, error) {
+	if err := validateInstallationPort(port); err != nil {
+		return "", err
+	}
 	if err := os.MkdirAll(filepath.Dir(m.ServicePath()), 0755); err != nil {
 		return "", fmt.Errorf("create systemd user directory: %w", err)
 	}
 	if err := ensureDaemonLogDir(m.env); err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(m.ServicePath(), []byte(renderSystemdUnit(m.env.execPath, configPath, daemonStdoutLogPath(m.env), daemonStderrLogPath(m.env))), 0644); err != nil {
+	if err := os.WriteFile(m.ServicePath(), []byte(renderSystemdUnit(m.env.execPath, configPath, daemonStdoutLogPath(m.env), daemonStderrLogPath(m.env), port)), 0644); err != nil {
 		return "", fmt.Errorf("write systemd unit: %w", err)
 	}
 	if _, err := runCommand(m.runner, "systemctl", "--user", "daemon-reload"); err != nil {
@@ -43,7 +46,10 @@ func (m *systemdUserManager) Install(configPath string) (string, error) {
 	return fmt.Sprintf("Installed systemd user service at %s", m.ServicePath()), nil
 }
 
-func (m *systemdUserManager) Start() (string, error) {
+func (m *systemdUserManager) Start(port int) (string, error) {
+	if err := m.checkServicePort(port); err != nil {
+		return "", err
+	}
 	if err := ensureDaemonLogDir(m.env); err != nil {
 		return "", err
 	}
@@ -53,7 +59,10 @@ func (m *systemdUserManager) Start() (string, error) {
 	return "Pinchtab daemon started.", nil
 }
 
-func (m *systemdUserManager) Restart() (string, error) {
+func (m *systemdUserManager) Restart(port int) (string, error) {
+	if err := m.checkServicePort(port); err != nil {
+		return "", err
+	}
 	if err := ensureDaemonLogDir(m.env); err != nil {
 		return "", err
 	}
@@ -145,8 +154,46 @@ func unitValue(value string) string {
 	return strings.ReplaceAll(value, "%", "%%")
 }
 
-func renderSystemdUnit(execPath, configPath, stdoutPath, stderrPath string) string {
-	execPath = unitValue(execPath)
+func systemdExecStart(execPath string, port int) string {
+	return fmt.Sprintf("\"%s\" server --port %d", unitValue(execPath), port)
+}
+
+func (m *systemdUserManager) checkServicePort(port int) error {
+	if err := validateInstallationPort(port); err != nil {
+		return err
+	}
+	path := m.ServicePath()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("read systemd unit: %w", err)
+	}
+	want := systemdExecStart(m.env.execPath, port)
+	section := ""
+	found := false
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			section = line
+		}
+		if section != "[Service]" {
+			continue
+		}
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) != "ExecStart" {
+			continue
+		}
+		if found || strings.TrimSpace(value) != want {
+			return servicePortMismatch(path, port)
+		}
+		found = true
+	}
+	if !found {
+		return servicePortMismatch(path, port)
+	}
+	return nil
+}
+
+func renderSystemdUnit(execPath, configPath, stdoutPath, stderrPath string, port int) string {
 	configPath = unitValue(configPath)
 	stdoutPath = unitValue(stdoutPath)
 	stderrPath = unitValue(stderrPath)
@@ -156,7 +203,7 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart="%s" server
+ExecStart=%s
 Environment="PINCHTAB_CONFIG=%s"
 StandardOutput=append:%s
 StandardError=append:%s
@@ -165,5 +212,5 @@ RestartSec=5
 
 [Install]
 WantedBy=default.target
-`, execPath, configPath, stdoutPath, stderrPath)
+`, systemdExecStart(execPath, port), configPath, stdoutPath, stderrPath)
 }

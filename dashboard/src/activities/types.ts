@@ -30,7 +30,6 @@ export interface ActivityGroup {
 export interface ActivityFilters {
   profileId?: string;
   workspaceId?: string;
-  credentialId?: string;
   agentId: string;
   tabId: string;
   instanceId: string;
@@ -44,7 +43,6 @@ export interface ActivityFilters {
 
 export interface ActivityQuery {
   workspaceId?: string;
-  credentialId?: string;
   source?: string;
   requestId?: string;
   sessionId?: string;

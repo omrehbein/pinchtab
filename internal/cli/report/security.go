@@ -40,12 +40,6 @@ func AssessSecurityPosture(cfg *config.RuntimeConfig) SecurityPosture {
 			Detail: cfg.Bind,
 		},
 		{
-			ID:     "api_auth_enabled",
-			Label:  "api auth",
-			Passed: strings.TrimSpace(cfg.Token) != "",
-			Detail: map[bool]string{true: "required", false: "disabled"}[strings.TrimSpace(cfg.Token) != ""],
-		},
-		{
 			ID:     "sensitive_endpoints_disabled",
 			Label:  "sensitive endpoints",
 			Passed: len(cfg.EnabledSensitiveEndpoints()) == 0,
@@ -112,27 +106,11 @@ func AssessSecurityWarnings(cfg *config.RuntimeConfig) []SecurityWarning {
 		})
 	}
 
-	if cfg.Token == "" {
-		warnings = append(warnings, SecurityWarning{
-			ID:      "api_auth_disabled",
-			Message: "api authentication disabled",
-			Attrs:   []any{"hint", "set PINCHTAB_TOKEN to require bearer auth for all endpoints"},
-		})
-	}
-
-	if len(enabled) > 0 && cfg.Token == "" {
-		warnings = append(warnings, SecurityWarning{
-			ID:      "sensitive_endpoints_without_auth",
-			Message: "high-risk configuration: sensitive endpoints enabled without API authentication",
-			Attrs:   []any{"endpoints", enabled, "hint", "set PINCHTAB_TOKEN or disable the sensitive endpoints"},
-		})
-	}
-
 	if !isLoopbackBind(cfg.Bind) {
 		warnings = append(warnings, SecurityWarning{
 			ID:      "non_loopback_bind",
 			Message: "server exposed on a non-loopback bind address",
-			Attrs:   []any{"bind", cfg.Bind, "hint", "non-loopback bind is a documented, non-default, security-reducing choice; keep a token set and review reverse proxy or port-publishing boundaries explicitly"},
+			Attrs:   []any{"bind", cfg.Bind, "hint", "non-loopback bind is a documented, non-default, security-reducing choice; review reverse proxy or port-publishing boundaries explicitly"},
 		})
 	}
 

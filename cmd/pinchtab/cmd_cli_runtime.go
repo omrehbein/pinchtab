@@ -15,8 +15,8 @@ import (
 	"github.com/pinchtab/pinchtab/internal/browsers/runtimekit"
 	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
-	"github.com/pinchtab/pinchtab/internal/cli/output"
 	"github.com/pinchtab/pinchtab/internal/config"
+	"github.com/pinchtab/pinchtab/internal/daemon"
 	"github.com/spf13/cobra"
 )
 
@@ -31,11 +31,21 @@ func runCLI(fn func(cliRuntime)) {
 }
 
 func runCLIWithError(fn func(cliRuntime) error) error {
-	return fn(newCLIRuntime(loadConfig()))
+	rt, err := newCLIRuntime(loadConfig())
+	if err != nil {
+		return newCommandExitError(2, err)
+	}
+	return fn(rt)
 }
 
 func runCLIWith(cfg *config.RuntimeConfig, fn func(cliRuntime)) {
-	fn(newCLIRuntime(cfg))
+	rt, err := newCLIRuntime(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
+		osExit(2)
+		return
+	}
+	fn(rt)
 }
 
 func runCLIEnsuringServer(command string, fn func(cliRuntime)) {
@@ -49,8 +59,13 @@ func runCLIEnsuringServer(command string, fn func(cliRuntime)) {
 // only browser commands auto-start the server.
 func runCLIEnsuringServerNoBrowser(command string, fn func(cliRuntime)) {
 	cfg := loadConfig()
-	rt := newCLIRuntime(cfg)
-	if err := ensureServerForCLI(cfg, rt.base, rt.token, command); err != nil {
+	rt, err := newCLIRuntime(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
+		osExit(2)
+		return
+	}
+	if err := ensureServerForCLI(cfg, rt.base, command); err != nil {
 		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
 		os.Exit(1)
 	}
@@ -58,7 +73,12 @@ func runCLIEnsuringServerNoBrowser(command string, fn func(cliRuntime)) {
 }
 
 func runCLIWithServerCheck(cfg *config.RuntimeConfig, command string, fn func(cliRuntime)) {
-	rt := newCLIRuntime(cfg)
+	rt, err := newCLIRuntime(cfg)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
+		osExit(2)
+		return
+	}
 	// Only preflight when this command would auto-start the local server. For a
 	// remote --server the browser lives on that host, so local discovery is moot.
 	if canAutoStartServerForCLI(cfg, rt.base) {
@@ -67,7 +87,7 @@ func runCLIWithServerCheck(cfg *config.RuntimeConfig, command string, fn func(cl
 			os.Exit(1)
 		}
 	}
-	if err := ensureServerForCLI(cfg, rt.base, rt.token, command); err != nil {
+	if err := ensureServerForCLI(cfg, rt.base, command); err != nil {
 		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
 		os.Exit(1)
 	}
@@ -105,13 +125,16 @@ func preflightBrowserBinary(cfg *config.RuntimeConfig) error {
 	return nil
 }
 
-func newCLIRuntime(cfg *config.RuntimeConfig) cliRuntime {
-	base := resolveCLIBase(cfg)
+func newCLIRuntime(cfg *config.RuntimeConfig) (cliRuntime, error) {
+	base, err := resolveCLIBase()
+	if err != nil {
+		return cliRuntime{}, err
+	}
 	return cliRuntime{
 		client: newCLIHTTPClient(resolveCLIAgentID()),
 		base:   base,
 		token:  tokenForBaseOrExit(cfg, base),
-	}
+	}, nil
 }
 
 func newCLIHTTPClient(agentID string) *http.Client {
@@ -125,31 +148,26 @@ func newCLIHTTPClient(agentID string) *http.Client {
 	}
 }
 
-func resolveCLIBase(cfg *config.RuntimeConfig) string {
-	defaultBase := resolveDefaultCLIBase(cfg)
-	resolved, err := resolveBaseURL(defaultBase)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
-		osExit(2)
-		return ""
-	}
-	if resolved == defaultBase {
-		if serverURL != "" {
-			output.Advisory("--server " + resolved + " is the default and can be omitted")
-		} else if os.Getenv("PINCHTAB_SERVER") != "" {
-			output.Advisory("PINCHTAB_SERVER=" + resolved + " is the default and can be omitted")
-		}
-	}
-	return resolved
+func resolveCLIBase() (string, error) {
+	return resolveBaseURL("")
 }
 
-func resolveDefaultCLIBase(cfg *config.RuntimeConfig) string {
-	return fmt.Sprintf("http://127.0.0.1:%s", cfg.Port)
+func resolveDefaultCLIBase(_ *config.RuntimeConfig) string {
+	base, _ := installationCLIBase()
+	return base
+}
+
+func installationCLIBase() (string, error) {
+	port, err := daemon.InstallationPort()
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("http://127.0.0.1:%d", port), nil
 }
 
 // resolveTabStateEndpoint resolves the server the cached current tab belongs to,
 // with the SAME precedence the command being guarded uses: --server/PINCHTAB_SERVER,
-// else the configured port; token from PINCHTAB_SESSION/PINCHTAB_TOKEN, else the
+// else the installation port; token from PINCHTAB_SESSION/PINCHTAB_TOKEN, else the
 // config file's. The tab probe used the env-only resolvers with a hardcoded 9867
 // fallback, so with a configured port it probed a different server than the command
 // — found nothing listening, assumed the stale tab valid, and refreshed its own
@@ -161,12 +179,11 @@ func resolveDefaultCLIBase(cfg *config.RuntimeConfig) string {
 // refuse properly at its own site. Either way the config token does not leave the
 // machine; the probe simply learns less.
 var resolveTabStateEndpoint = func() (base, token string) {
-	cfg := config.Load()
-	base, err := resolveBaseURL(resolveDefaultCLIBase(cfg))
+	base, err := resolveCLIBase()
 	if err != nil {
 		return "", ""
 	}
-	token, err = resolveCLIToken(cfg, base)
+	token, err = resolveCLIToken(config.Load(), base)
 	if err != nil {
 		return base, ""
 	}
@@ -179,21 +196,25 @@ func resolveBaseURL(defaultBase string) (string, error) {
 		source, value = "PINCHTAB_SERVER", os.Getenv("PINCHTAB_SERVER")
 	}
 	if value == "" {
-		return defaultBase, nil
+		if defaultBase != "" {
+			return defaultBase, nil
+		}
+		return installationCLIBase()
 	}
 	base := strings.TrimRight(value, "/")
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-		return "", fmt.Errorf("%s must be an absolute http(s) URL, e.g. http://127.0.0.1:9867: got %q", source, value)
+		return "", fmt.Errorf("%s must be an absolute http(s) URL: got %q", source, value)
 	}
 	return base, nil
 }
 
-func canAutoStartServerForCLI(cfg *config.RuntimeConfig, baseURL string) bool {
+func canAutoStartServerForCLI(_ *config.RuntimeConfig, baseURL string) bool {
 	if serverURL != "" || os.Getenv("PINCHTAB_SERVER") != "" {
 		return false
 	}
-	return strings.TrimRight(baseURL, "/") == resolveDefaultCLIBase(cfg)
+	base, err := installationCLIBase()
+	return err == nil && baseURL == base
 }
 
 // resolveCLIToken is the ONE owner pairing a credential with its destination.

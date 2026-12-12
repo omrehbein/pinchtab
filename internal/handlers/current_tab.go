@@ -9,28 +9,19 @@ import (
 	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
-const (
-	currentTabScopeGlobal    = "global"
-	currentTabScopeSession   = "session"
-	currentTabScopeWorkspace = "workspace"
-)
-
 type currentTabScope struct {
-	kind  string
-	key   string
-	owner workspace.WorkspaceKey
-	label string
+	key workspace.WorkspaceKey
 }
 
 func (s currentTabScope) IsGlobal() bool {
-	return s.kind == currentTabScopeGlobal
+	return s.key == (workspace.WorkspaceKey{})
 }
 
 func (s currentTabScope) Description() string {
-	if s.label != "" {
-		return s.label
+	if s.IsGlobal() {
+		return "global"
 	}
-	return "global"
+	return fmt.Sprintf("workspace %q in profile %q", s.key.WorkspaceID, s.key.ProfileID)
 }
 
 const defaultCurrentTabCap = 5000
@@ -81,24 +72,24 @@ func (s *CurrentTabStore) SetCap(n int) {
 	s.mu.Unlock()
 }
 
-func (s *CurrentTabStore) Get(scope currentTabScope) (string, bool) {
-	if s == nil || scope.IsGlobal() || scope.key == "" {
+func (s *CurrentTabStore) Get(key workspace.WorkspaceKey) (string, bool) {
+	if s == nil || key.ProfileID == "" || key.WorkspaceID == "" {
 		return "", false
 	}
 	s.mu.Lock()
-	entry, ok := s.entries[scope.owner]
+	entry, ok := s.entries[key]
 	if !ok || entry.tabID == "" {
 		s.mu.Unlock()
 		return "", false
 	}
 	entry.touchedAt = s.nextTouchLocked()
-	s.entries[scope.owner] = entry
+	s.entries[key] = entry
 	s.mu.Unlock()
 	return entry.tabID, true
 }
 
-func (s *CurrentTabStore) Set(scope currentTabScope, tabID string) {
-	if s == nil || scope.IsGlobal() || scope.key == "" {
+func (s *CurrentTabStore) Set(key workspace.WorkspaceKey, tabID string) {
+	if s == nil || key.ProfileID == "" || key.WorkspaceID == "" {
 		return
 	}
 	tabID = strings.TrimSpace(tabID)
@@ -106,7 +97,7 @@ func (s *CurrentTabStore) Set(scope currentTabScope, tabID string) {
 		return
 	}
 	s.mu.Lock()
-	s.entries[scope.owner] = currentTabEntry{tabID: tabID, touchedAt: s.nextTouchLocked()}
+	s.entries[key] = currentTabEntry{tabID: tabID, touchedAt: s.nextTouchLocked()}
 	s.evictExcessLocked()
 	s.mu.Unlock()
 }
@@ -143,12 +134,12 @@ func (s *CurrentTabStore) nextTouchLocked() uint64 {
 	return s.touches
 }
 
-func (s *CurrentTabStore) Clear(scope currentTabScope) {
-	if s == nil || scope.IsGlobal() || scope.key == "" {
+func (s *CurrentTabStore) Clear(key workspace.WorkspaceKey) {
+	if s == nil || key.ProfileID == "" || key.WorkspaceID == "" {
 		return
 	}
 	s.mu.Lock()
-	delete(s.entries, scope.owner)
+	delete(s.entries, key)
 	s.mu.Unlock()
 }
 
@@ -170,16 +161,6 @@ func (s *CurrentTabStore) ClearTab(tabID string) {
 }
 
 func currentTabScopeFromRequest(r *http.Request) currentTabScope {
-	if owner, ok := WorkspaceOwner(r); ok {
-		return currentTabScope{kind: currentTabScopeWorkspace, owner: owner, key: workspaceOwnerString(owner), label: fmt.Sprintf("workspace %q in profile %q", owner.WorkspaceID, owner.ProfileID)}
-	}
-	return currentTabScope{kind: currentTabScopeGlobal, key: currentTabScopeGlobal, label: "global"}
-}
-
-func scopedCurrentTab(kind, id string) currentTabScope {
-	return currentTabScope{
-		kind:  kind,
-		key:   kind + ":" + id,
-		label: fmt.Sprintf("%s %q", kind, id),
-	}
+	key, _ := WorkspaceOwner(r)
+	return currentTabScope{key: key}
 }

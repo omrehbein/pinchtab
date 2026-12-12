@@ -88,15 +88,12 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	live := orch.LiveConfig()
 	configAPI := dashboard.NewConfigAPI(live, orch, profMgr, orch, dash, version, startedAt)
 	sessions := browsersession.NewManager(dashboard.BrowserSessionConfig(cfg))
-	configAPI.SetSessionManager(sessions)
-	authAPI := dashboard.NewAuthAPI(live, sessions)
 
 	sessionStore := workspace.NewStore(dashboard.WorkspaceConfig(cfg, dashboard.WorkspaceStatePath(cfg)))
 	configAPI.SetAgentSessionStore(sessionStore)
 	var sessionAPI *dashboard.WorkspaceAPI
 	if sessionStore.Enabled() {
 		sessionAPI = dashboard.NewWorkspaceAPI(sessionStore, cfg.BrowsersAvailable)
-		sessionAPI.SetPrincipalTabSource(orch.PrincipalTabIDs)
 		sessionAPI.SetProfileExists(func(profileID string) bool { _, err := profMgr.FindByID(profileID); return err == nil })
 	}
 
@@ -117,7 +114,6 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 				} else {
 					fmt.Println("READY")
 				}
-				fmt.Println("HINT: export PINCHTAB_AGENT_TOKEN=$(pinchtab agent create --agent-id myagent --profile-id <immutable-profile-id>) && pinchtab nav https://pinchtab.com --snap")
 			})
 		}
 	})
@@ -149,17 +145,13 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	liveActivity := newDashboardActivityRecorder(actStore, dash)
 	dash.RegisterAdminRoutes(mux, dashboard.AdminDeps{
 		ConfigAPI:     configAPI,
-		AuthAPI:       authAPI,
 		AgentAPI:      sessionAPI,
 		Activity:      liveActivity,
 		ServerMetrics: handlers.SnapshotMetrics,
 	})
 	profMgr.RegisterHandlers(mux)
 	if !sessionStore.Enabled() {
-		// Without this the family is a bare mux 404, indistinguishable from a typo and
-		// from bridge mode — which is what made the CLI print a config remedy at users
-		// for whom no config could work.
-		RegisterSessionsDisabled(mux, sessionStore.DisabledBy())
+		RegisterSessionsDisabled(mux)
 	}
 
 	syncCtx, syncCancel := context.WithCancel(context.Background())

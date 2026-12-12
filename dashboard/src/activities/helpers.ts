@@ -94,7 +94,6 @@ export function buildActivityQuery(filters: ActivityFilters): ActivityQuery {
   const query: ActivityQuery = {};
   if (filters.profileId) query.profileId = filters.profileId;
   if (filters.workspaceId) query.workspaceId = filters.workspaceId;
-  if (filters.credentialId) query.credentialId = filters.credentialId;
   if (filters.agentId.trim()) {
     const identity = parseActivityAgentKey(filters.agentId.trim());
     query.agentId = identity.agentId;
@@ -146,7 +145,6 @@ export function sameActivityFilters(
   return (
     left.profileId === right.profileId &&
     left.workspaceId === right.workspaceId &&
-    left.credentialId === right.credentialId &&
     left.agentId === right.agentId &&
     left.tabId === right.tabId &&
     left.instanceId === right.instanceId &&

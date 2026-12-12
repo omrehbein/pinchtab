@@ -1,7 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import * as api from "../../services/api";
-import { dispatchAuthRequired } from "../../services/auth";
 import { useAppStore } from "../../stores/useAppStore";
 import ServerStatusBadge from "./ServerStatusBadge";
 import "./NavBar.css";
@@ -21,10 +19,9 @@ const tabs: Tab[] = [
 
 interface NavBarProps {
   onRefresh?: () => void;
-  showLogout?: boolean;
 }
 
-export default function NavBar({ onRefresh, showLogout = false }: NavBarProps) {
+export default function NavBar({ onRefresh }: NavBarProps) {
   const {
     serverInfo,
     instances,
@@ -61,16 +58,6 @@ export default function NavBar({ onRefresh, showLogout = false }: NavBarProps) {
     onRefresh();
     setTimeout(() => setRefreshing(false), 800);
   }, [onRefresh, refreshing]);
-
-  const handleLogout = useCallback(async () => {
-    try {
-      await api.logout();
-      setMobileMenuOpen(false);
-      dispatchAuthRequired("logout");
-    } catch (error) {
-      console.error("Logout failed", error);
-    }
-  }, []);
 
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -133,17 +120,6 @@ export default function NavBar({ onRefresh, showLogout = false }: NavBarProps) {
               setMonitoringSidebarCollapsed(!monitoringSidebarCollapsed)
             }
           />
-          {showLogout && (
-            <button
-              type="button"
-              className="mr-2 rounded-sm border border-transparent px-3 py-1.5 text-xs font-medium uppercase tracking-[0.08em] text-text-muted transition-all duration-150 hover:border-border-subtle hover:bg-bg-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30"
-              onClick={() => {
-                void handleLogout();
-              }}
-            >
-              Logout
-            </button>
-          )}
           {onRefresh && (
             <button
               className={`navbar-icon-btn flex h-8 w-8 cursor-pointer items-center justify-center rounded-sm border border-transparent bg-transparent text-base text-text-muted transition-all duration-150 hover:border-border-subtle hover:bg-bg-hover hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 ${
@@ -184,17 +160,6 @@ export default function NavBar({ onRefresh, showLogout = false }: NavBarProps) {
               {tab.label}
             </NavLink>
           ))}
-          {showLogout && (
-            <button
-              type="button"
-              className="border-t border-border-subtle px-4 py-3 text-left text-sm font-medium text-text-secondary transition-colors duration-150 hover:bg-bg-elevated hover:text-text-primary"
-              onClick={() => {
-                void handleLogout();
-              }}
-            >
-              Logout
-            </button>
-          )}
         </nav>
       )}
     </header>

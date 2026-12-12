@@ -181,14 +181,6 @@ export default function ActivityItemLine({
           Workspace: {event.workspaceId}
         </span>
       )}
-      {event.credentialId && (
-        <span
-          className="truncate text-[0.68rem] text-text-muted"
-          title={`Credential: ${event.credentialId}`}
-        >
-          Credential: {event.credentialId}
-        </span>
-      )}
       {sessionLabel && (
         <span className="truncate rounded-sm border border-border-subtle bg-white/3 px-1.5 py-0.5 text-[0.68rem] text-text-muted">
           {sessionLabel}

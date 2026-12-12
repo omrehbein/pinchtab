@@ -176,7 +176,6 @@ export default function ActivityExplorer({
             ? {
                 agentId: "",
                 sessionId: "",
-                credentialId: "",
                 ...(key === "profileId" ? { workspaceId: "" } : {}),
               }
             : {}),

@@ -1,9 +1,13 @@
 package bridge
 
-import "sort"
+import (
+	"sort"
 
-func (tm *TabManager) RecordTabScope(tabID, scope string, created bool) {
-	if tm == nil || tabID == "" || scope == "" {
+	"github.com/pinchtab/pinchtab/internal/workspace"
+)
+
+func (tm *TabManager) RecordTabScope(tabID string, scope workspace.WorkspaceKey, created bool) {
+	if tm == nil || tabID == "" {
 		return
 	}
 	tm.mu.Lock()
@@ -12,23 +16,24 @@ func (tm *TabManager) RecordTabScope(tabID, scope string, created bool) {
 	if !ok {
 		return
 	}
-	if created && entry.CreatorScope == "" {
+	if created && !entry.creatorScopeSet {
 		entry.CreatorScope = scope
+		entry.creatorScopeSet = true
 	}
-	if entry.CreatorScope != "" && scope != entry.CreatorScope {
+	if entry.creatorScopeSet && scope != entry.CreatorScope {
 		entry.UsedByOtherScope = true
 	}
 }
 
-func (tm *TabManager) TabsOnlyUsedByCreator(scope string) []string {
-	if tm == nil || scope == "" {
+func (tm *TabManager) TabsOnlyUsedByCreator(scope workspace.WorkspaceKey) []string {
+	if tm == nil {
 		return nil
 	}
 	tm.mu.RLock()
 	defer tm.mu.RUnlock()
 	var ids []string
 	for id, entry := range tm.tabs {
-		if entry.CreatorScope == scope && !entry.UsedByOtherScope {
+		if entry.creatorScopeSet && entry.CreatorScope == scope && !entry.UsedByOtherScope {
 			ids = append(ids, id)
 		}
 	}

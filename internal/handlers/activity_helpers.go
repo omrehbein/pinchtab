@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (h *Handlers) tabContext(r *http.Request, tabID string) (context.Context, string, error) {
@@ -16,7 +17,7 @@ func (h *Handlers) tabContext(r *http.Request, tabID string) (context.Context, s
 	explicitTab := tabID != ""
 
 	if !explicitTab && !scope.IsGlobal() {
-		storedTabID, ok := h.CurrentTabs.Get(scope)
+		storedTabID, ok := h.CurrentTabs.Get(scope.key)
 		if !ok {
 			return nil, "", noCurrentTabError(scope.Description())
 		}
@@ -26,7 +27,7 @@ func (h *Handlers) tabContext(r *http.Request, tabID string) (context.Context, s
 	ctx, resolvedID, err := h.Bridge.TabContext(tabID)
 	var unfreeze *bridge.TabUnfreezeError
 	if err != nil && !explicitTab && !scope.IsGlobal() && !errors.As(err, &unfreeze) {
-		h.CurrentTabs.Clear(scope)
+		h.CurrentTabs.Clear(scope.key)
 		return nil, "", noCurrentTabError(scope.Description())
 	}
 	if err == nil {
@@ -96,8 +97,8 @@ func (h *Handlers) holdTabAwakeForRequest(r *http.Request, tabID string) {
 }
 
 type tabScopeTracker interface {
-	RecordTabScope(tabID, scope string, created bool)
-	TabsOnlyUsedByCreator(scope string) []string
+	RecordTabScope(tabID string, scope workspace.WorkspaceKey, created bool)
+	TabsOnlyUsedByCreator(scope workspace.WorkspaceKey) []string
 }
 
 var _ tabScopeTracker = (*bridge.Bridge)(nil)
@@ -135,7 +136,7 @@ func (h *Handlers) setCurrentTabForRequest(r *http.Request, tabID string) {
 	if h.CurrentTabs == nil {
 		return
 	}
-	h.CurrentTabs.Set(scope, tabID)
+	h.CurrentTabs.Set(scope.key, tabID)
 }
 
 func (h *Handlers) clearCurrentTabReferences(tabID string) {
@@ -149,5 +150,5 @@ func (h *Handlers) scopedCurrentTabForRequest(r *http.Request) (string, bool) {
 	if h == nil || h.CurrentTabs == nil {
 		return "", false
 	}
-	return h.CurrentTabs.Get(currentTabScopeFromRequest(r))
+	return h.CurrentTabs.Get(currentTabScopeFromRequest(r).key)
 }

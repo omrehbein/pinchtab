@@ -149,7 +149,6 @@ export default function ActivityConsole({
             ...current,
             profileId: identity?.profileId ?? "",
             workspaceId: identity?.workspaceId ?? "",
-            credentialId: "",
             profileName: "",
             instanceId: "",
             tabId: "",

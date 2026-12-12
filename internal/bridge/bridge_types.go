@@ -11,6 +11,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/browserops"
 	"github.com/pinchtab/pinchtab/internal/contentguard"
 	"github.com/pinchtab/pinchtab/internal/idpi"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type TabEntry struct {
@@ -23,8 +24,10 @@ type TabEntry struct {
 	Policy                TabPolicyState
 	Watching              bool
 	ConsoleCaptureEnabled bool
-	CreatorScope          string
+	CreatorScope          workspace.WorkspaceKey
 	UsedByOtherScope      bool
+
+	creatorScopeSet bool // Distinguishes a global creator from an unrecorded creator.
 
 	idleTimer   *time.Timer
 	idleGen     uint64

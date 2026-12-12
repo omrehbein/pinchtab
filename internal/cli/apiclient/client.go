@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/api/types"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -140,6 +141,50 @@ func fileSlug(s string) string {
 // policy and returns the body.
 func execute(client *http.Client, token string, r request) []byte {
 	status, body := mustRequest(client, token, r)
+	exitOnAPIError(r, status, body)
+	return body
+}
+
+// DoWorkspacePost sends a POST with an explicit workspace pair and renders the
+// response according to the options, including Quiet.
+func DoWorkspacePost(client *http.Client, base string, key workspace.WorkspaceKey, path string, body map[string]any, opts ...RequestOption) map[string]any {
+	r := newRequest(http.MethodPost, base, path, prepend(WithBody(body), opts)...)
+	return render(r, executeWorkspaceCLI(client, r, key))
+}
+
+// DoWorkspaceGetRaw sends a GET with an explicit workspace pair and returns the
+// response body without printing it.
+func DoWorkspaceGetRaw(client *http.Client, base string, key workspace.WorkspaceKey, path string, params url.Values, opts ...RequestOption) []byte {
+	r := newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...)
+	return executeWorkspaceCLI(client, r, key)
+}
+
+// DoGlobalGet sends a discovery GET without workspace ownership.
+func DoGlobalGet(client *http.Client, base, path string, params url.Values, opts ...RequestOption) map[string]any {
+	r := newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...)
+	return render(r, executeCLI(r, func(req *http.Request) (*http.Response, error) {
+		return DoGlobalRequest(client, req)
+	}))
+}
+
+func executeWorkspaceCLI(client *http.Client, r request, key workspace.WorkspaceKey) []byte {
+	return executeCLI(r, func(req *http.Request) (*http.Response, error) {
+		return DoWorkspaceRequest(client, req, key)
+	})
+}
+
+func executeCLI(r request, send func(*http.Request) (*http.Response, error)) []byte {
+	req, err := r.httpRequest()
+	if err != nil {
+		fatal("Request failed: %v", err)
+		return nil
+	}
+	r.applyHeaders(req)
+	status, body, err := r.readResponse(send(req))
+	if err != nil {
+		fatal("Request failed: %v", err)
+		return nil
+	}
 	exitOnAPIError(r, status, body)
 	return body
 }

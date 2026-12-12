@@ -17,10 +17,7 @@ import (
 // cheaper than the banner asserting a server state it never checked.
 func printAgentHints(cfg *config.RuntimeConfig) {
 	snap, state := fetchHealthSnapshot(cfg.Port)
-	// Any state but "stopped" means something answered on the port, so a log is
-	// being written somewhere: a listener that refused the token is still a running
-	// server, and telling its operator "no server running" is how a live log gets
-	// reported as absent.
+	// Only a confirmed absent listener permits treating the server log as stale.
 	logs := serverLogWhereForConfig(cfg, state != healthSnapshotStopped)
 	renderAgentHints(os.Stdout, projectAgentStatus(cfg, snap, state, logs))
 }

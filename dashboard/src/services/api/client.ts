@@ -1,23 +1,9 @@
 import type { Instance } from "../../generated/types";
-import type { DashboardServerInfo } from "../../types";
-import { normalizeDashboardServerInfo } from "../../types";
-import { dispatchAuthRequired, dispatchServerUnreachable } from "../auth";
+import { dispatchServerUnreachable } from "../auth";
 
 const BASE = ""; // Uses proxy in dev
 const DASHBOARD_SOURCE_HEADER = "X-PinchTab-Source";
 const DASHBOARD_SOURCE = "dashboard";
-const REALTIME_AUTH_PROBE_COOLDOWN_MS = 3000;
-let realtimeAuthProbeInFlight: Promise<void> | null = null;
-let lastRealtimeAuthProbeAt = 0;
-
-export function resetRealtimeAuthProbeStateForTests(): void {
-  realtimeAuthProbeInFlight = null;
-  lastRealtimeAuthProbeAt = 0;
-}
-
-export type RequestMeta = {
-  suppressAuthRedirect?: boolean;
-};
 
 export class ApiError extends Error {
   status: number;
@@ -46,33 +32,19 @@ async function parseError(
   };
 }
 
-function handleUnauthorized(meta?: RequestMeta, reason?: string): void {
-  if (meta?.suppressAuthRedirect || typeof window === "undefined") {
-    return;
-  }
-  dispatchAuthRequired(reason || "unauthorized");
-}
-
 export async function fetchOk(
   url: string,
   options?: RequestInit,
-  meta?: RequestMeta,
 ): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(BASE + url, {
-      ...withDashboardSource(options),
-      credentials: "same-origin",
-    });
+    res = await fetch(BASE + url, withDashboardSource(options));
   } catch (error) {
     dispatchServerUnreachable();
     throw error;
   }
   if (!res.ok) {
     const err = await parseError(res);
-    if (res.status === 401) {
-      handleUnauthorized(meta, err.code);
-    }
     throw new ApiError(err.error || "Request failed", res.status, err.code);
   }
   return res;
@@ -81,25 +53,22 @@ export async function fetchOk(
 export async function request<T>(
   url: string,
   options?: RequestInit,
-  meta?: RequestMeta,
 ): Promise<T> {
-  return (await fetchOk(url, options, meta)).json();
+  return (await fetchOk(url, options)).json();
 }
 
 export async function requestText(
   url: string,
   options?: RequestInit,
-  meta?: RequestMeta,
 ): Promise<string> {
-  return (await fetchOk(url, options, meta)).text();
+  return (await fetchOk(url, options)).text();
 }
 
 export async function requestBlob(
   url: string,
   options?: RequestInit,
-  meta?: RequestMeta,
 ): Promise<Blob> {
-  return (await fetchOk(url, options, meta)).blob();
+  return (await fetchOk(url, options)).blob();
 }
 
 export function withDashboardSource(options?: RequestInit): RequestInit {
@@ -118,50 +87,13 @@ export function normalizeInstance(instance: Instance): Instance {
   };
 }
 
-export async function probeBackendAuth(): Promise<{
-  mode: "open" | "authenticated" | "required";
-  health?: DashboardServerInfo;
-}> {
-  const res = await fetch(BASE + "/health", {
-    ...withDashboardSource(),
-    credentials: "same-origin",
-  });
-  if (res.ok) {
-    const health = normalizeDashboardServerInfo(
-      (await res.json()) as DashboardServerInfo,
-    );
-    return {
-      mode: health.authRequired ? "authenticated" : "open",
-      health,
-    };
-  }
-
-  const err = await parseError(res);
-  if (
-    res.status === 401 &&
-    (err.code === "missing_token" ||
-      err.code === "bad_token" ||
-      err.error === "unauthorized")
-  ) {
-    return { mode: "required" };
-  }
-
-  throw new Error(err.error || "Request failed");
-}
-
-// createEventStream opens an EventSource, wires realtime auth-failure handling
-// and beforeunload cleanup, and returns the source plus an unsubscribe fn. The
-// caller registers its own typed listeners on the returned `es`.
+// createEventStream opens an EventSource and wires beforeunload cleanup.
+// The caller registers its own typed listeners on the returned `es`.
 export function createEventStream(url: string): {
   es: EventSource;
   unsubscribe: () => void;
 } {
   const es = new EventSource(url);
-  // Suppress connection errors (expected on page reload/navigation); a closed
-  // stream from an expired session triggers the realtime auth-failure flow.
-  es.onerror = () => {
-    void handleRealtimeAuthFailure();
-  };
   // Clean up on page unload to prevent ERR_INCOMPLETE_CHUNKED_ENCODING.
   const cleanup = () => es.close();
   window.addEventListener("beforeunload", cleanup);
@@ -189,30 +121,4 @@ export function subscribeJsonEvent<T>(
       // ignore malformed events
     }
   });
-}
-
-export async function handleRealtimeAuthFailure(): Promise<void> {
-  const now = Date.now();
-  if (realtimeAuthProbeInFlight) {
-    return realtimeAuthProbeInFlight;
-  }
-  if (now - lastRealtimeAuthProbeAt < REALTIME_AUTH_PROBE_COOLDOWN_MS) {
-    return;
-  }
-
-  lastRealtimeAuthProbeAt = now;
-  realtimeAuthProbeInFlight = (async () => {
-    try {
-      const result = await probeBackendAuth();
-      if (result.mode === "required") {
-        dispatchAuthRequired("missing_token");
-      }
-    } catch {
-      dispatchServerUnreachable();
-    }
-  })().finally(() => {
-    realtimeAuthProbeInFlight = null;
-  });
-
-  return realtimeAuthProbeInFlight;
 }

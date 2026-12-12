@@ -204,6 +204,54 @@ func authenticatedAdmin(r *http.Request) bool {
 	return verified
 }
 
+// WorkspacePairMiddleware accepts explicit ownership at local ingress, not client authentication.
+// Pair-less requests carry no owner; owned routes must require a workspace key.
+func WorkspacePairMiddleware(next http.Handler) http.Handler {
+	return WorkspacePairIngressMiddleware(RequireValidWorkspacePairMiddleware(next))
+}
+
+type workspacePairIngressKey struct{}
+
+type workspacePairIngress struct {
+	key     workspace.WorkspaceKey
+	present bool
+	valid   bool
+}
+
+// WorkspacePairIngressMiddleware captures the pair and strips reserved headers before activity reads them.
+// It neither grants ownership nor rejects requests; compose it with RequireValidWorkspacePairMiddleware.
+func WorkspacePairIngressMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, present, valid := workspacePairHeaders(r.Header)
+		stripPinchtabHeaders(r.Header)
+		pair := workspacePairIngress{key: key, present: present, valid: valid}
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), workspacePairIngressKey{}, pair)))
+	})
+}
+
+// RequireValidWorkspacePairMiddleware applies the captured pair after rate limiting and CORS preflight.
+// A missing ingress stage is rejected; a captured request without a pair still carries no owner.
+func RequireValidWorkspacePairMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pair, captured := r.Context().Value(workspacePairIngressKey{}).(workspacePairIngress)
+		key, present, valid := pair.key, pair.present, captured && pair.valid
+		if current, ok := workspace.WorkspaceKeyFromRequest(r); ok && (!present || current != key) {
+			valid = false
+		}
+		if valid && present {
+			if owned, ok := workspace.WithWorkspaceKey(r, key); ok {
+				activity.EnrichRequest(owned, activity.Update{ProfileID: key.ProfileID, WorkspaceID: key.WorkspaceID})
+				next.ServeHTTP(w, owned)
+				return
+			}
+		} else if valid {
+			next.ServeHTTP(w, r)
+			return
+		}
+		httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_invalid", "provide one profile ID and one workspace ID", false, nil)
+	})
+}
+
 func AuthMiddleware(live *config.Live, next http.Handler) http.Handler {
 	return AuthMiddlewareWithSessions(live, nil, nil, next)
 }

@@ -3,17 +3,21 @@
 package workspace
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 )
 
 // Credential authenticates one profile-scoped Workspace without owning its tabs.
@@ -75,6 +79,7 @@ type Store struct {
 	byTokenHash map[[32]byte]*Credential // secondary index: token hash → credential
 	workspaces  map[WorkspaceKey]Workspace
 	cfg         Config
+	pairsPath   string // Set only by NewPairStore; legacy configuration does not apply.
 	now         func() time.Time
 
 	// Persistence is split off the data lock: a snapshot is built under mu (with
@@ -104,6 +109,75 @@ func NewStore(cfg Config) *Store {
 	s.applyConfig(cfg)
 	s.loadPersisted()
 	return s
+}
+
+const workspacePairStateFile = "workspace-pairs.json"
+
+// NewPairStore loads and persists only the pair registry in stateDir.
+func NewPairStore(stateDir string) (*Store, error) {
+	if strings.TrimSpace(stateDir) == "" {
+		return nil, fmt.Errorf("workspace pair state directory is required")
+	}
+	path := filepath.Join(stateDir, workspacePairStateFile)
+	workspaces := make(map[WorkspaceKey]Workspace)
+	data, err := os.ReadFile(path)
+	if err == nil {
+		workspaces, err = decodeWorkspacePairs(data)
+		if err != nil {
+			return nil, fmt.Errorf("validate %s: %w", workspacePairStateFile, err)
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("read %s: %w", workspacePairStateFile, err)
+	}
+	return &Store{workspaces: workspaces, pairsPath: path, now: time.Now}, nil
+}
+
+func decodeWorkspacePairs(data []byte) (map[WorkspaceKey]Workspace, error) {
+	if !utf8.Valid(data) || !json.Valid(data) {
+		return nil, fmt.Errorf("invalid workspace pair JSON")
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	if start, _ := dec.Token(); start != json.Delim('[') {
+		return nil, fmt.Errorf("workspace pairs must be an array")
+	}
+	workspaces := make(map[WorkspaceKey]Workspace)
+	for index := 0; dec.More(); index++ {
+		if start, _ := dec.Token(); start != json.Delim('{') {
+			return nil, fmt.Errorf("workspace pair %d must be an object", index)
+		}
+		var key WorkspaceKey
+		for dec.More() {
+			field, _ := dec.Token()
+			var id *string
+			switch field {
+			case "profileId":
+				id = &key.ProfileID
+			case "workspaceId":
+				id = &key.WorkspaceID
+			default:
+				return nil, fmt.Errorf("unknown field in workspace pair %d", index)
+			}
+			if *id != "" {
+				return nil, fmt.Errorf("duplicate field in workspace pair %d", index)
+			}
+			if err := dec.Decode(id); err != nil || strings.TrimSpace(*id) == "" {
+				return nil, fmt.Errorf("invalid ID in workspace pair %d", index)
+			}
+		}
+		_, _ = dec.Token() // Closing brace; json.Valid already checked the syntax.
+		if !validWorkspacePair(key) {
+			return nil, fmt.Errorf("invalid workspace pair %d", index)
+		}
+		if _, exists := workspaces[key]; exists {
+			return nil, fmt.Errorf("duplicate workspace pair %d", index)
+		}
+		workspaces[key] = Workspace{ProfileID: key.ProfileID, WorkspaceID: key.WorkspaceID}
+	}
+	return workspaces, nil
+}
+
+func validWorkspacePair(key WorkspaceKey) bool {
+	return validWorkspaceKey(key) && utf8.ValidString(key.ProfileID) && utf8.ValidString(key.WorkspaceID)
 }
 
 func (s *Store) Enabled() bool {
@@ -137,6 +211,9 @@ func (s *Store) PersistPath() string {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.pairsPath != "" {
+		return s.pairsPath
+	}
 	return s.cfg.PersistPath
 }
 
@@ -152,6 +229,9 @@ func (s *Store) applyConfig(cfg Config) {
 func (s *Store) Create(workspaceID, profileID, label, browser string) (sessionID, sessionToken string, err error) {
 	if s == nil {
 		return "", "", fmt.Errorf("store is nil")
+	}
+	if s.pairsPath != "" {
+		return "", "", fmt.Errorf("workspace pair store does not issue credentials")
 	}
 	if strings.TrimSpace(workspaceID) == "" {
 		return "", "", fmt.Errorf("agent id is required")
@@ -202,7 +282,7 @@ func (s *Store) AuthenticateWithoutTouch(token string) (*Credential, bool) {
 }
 
 func (s *Store) authenticate(token string) (*Credential, bool) {
-	if s == nil {
+	if s == nil || s.pairsPath != "" {
 		return nil, false
 	}
 	token = strings.TrimSpace(token)
@@ -291,7 +371,7 @@ func (s *Store) Revoke(sessionID string) bool {
 
 // UpdateConfig applies new configuration.
 func (s *Store) UpdateConfig(cfg Config) {
-	if s == nil {
+	if s == nil || s.pairsPath != "" {
 		return
 	}
 	s.mu.Lock()
@@ -455,7 +535,7 @@ type snapshotJob struct {
 // and stamps it with a monotonic sequence. Caller must hold s.mu. ok=false when
 // persistence is disabled (no PersistPath), in which case there is nothing to write.
 func (s *Store) snapshotLocked() (snapshotJob, bool) {
-	if s.cfg.PersistPath == "" {
+	if s.pairsPath != "" || s.cfg.PersistPath == "" {
 		return snapshotJob{}, false
 	}
 	s.saveSeq++
@@ -525,4 +605,73 @@ func generatePrefixedHex(size int) (string, error) {
 
 func hashToken(token string) [32]byte {
 	return sha256.Sum256([]byte(strings.TrimSpace(token)))
+}
+
+// buildWorkspacePairSnapshot encodes only the registry keys, in literal pair
+// order. The caller must hold the registry lock while this reads the map.
+func buildWorkspacePairSnapshot(workspaces map[WorkspaceKey]Workspace) ([]byte, error) {
+	type pair struct {
+		ProfileID   string `json:"profileId"`
+		WorkspaceID string `json:"workspaceId"`
+	}
+	pairs := make([]pair, 0, len(workspaces))
+	for key := range workspaces {
+		if strings.TrimSpace(key.ProfileID) == "" || strings.TrimSpace(key.WorkspaceID) == "" ||
+			!utf8.ValidString(key.ProfileID) || !utf8.ValidString(key.WorkspaceID) {
+			return nil, fmt.Errorf("invalid workspace pair in registry")
+		}
+		pairs = append(pairs, pair{ProfileID: key.ProfileID, WorkspaceID: key.WorkspaceID})
+	}
+	sort.Slice(pairs, func(i, j int) bool {
+		if pairs[i].ProfileID != pairs[j].ProfileID {
+			return pairs[i].ProfileID < pairs[j].ProfileID
+		}
+		return pairs[i].WorkspaceID < pairs[j].WorkspaceID
+	})
+	return json.Marshal(pairs)
+}
+
+// writePairSnapshotLocked publishes the current pair snapshot while s.mu is held.
+func (s *Store) writePairSnapshotLocked() error {
+	data, err := buildWorkspacePairSnapshot(s.workspaces)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Dir(s.pairsPath)
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return err
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+
+	tmp := ".workspace-pairs-" + rand.Text() + ".tmp"
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	published := false
+	defer func() {
+		if !published {
+			_ = root.Remove(tmp)
+		}
+	}()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err := root.Rename(tmp, workspacePairStateFile); err != nil {
+		return err
+	}
+	published = true
+	return nil
 }

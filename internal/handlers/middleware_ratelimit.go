@@ -18,8 +18,8 @@ const (
 	rateLimitWindow                    = 10 * time.Second
 	// 3000/10s (~300 req/s per client IP): agent-driven workloads
 	// (snapshot/action loops, the optimization suites) legitimately burst far
-	// past the older 300 cap. Bearer-token auth and the loopback-only default
-	// bind are the primary gates; this limiter is per-client defense-in-depth.
+	// past the older 300 cap. This limiter provides per-client protection
+	// independently of the server's deployment configuration.
 	// Operators exposing the port beyond localhost can lower it via
 	// PINCHTAB_RATE_LIMIT_MAX (documented in docs/reference/config.md).
 	defaultRateLimitMaxReq = 3000
