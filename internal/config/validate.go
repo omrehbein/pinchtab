@@ -32,7 +32,7 @@ func validateWorkspaceMode(mode string) []error {
 	case workspace.ModeRequired:
 		return []error{ValidationError{
 			Field:       "workspaces.mode",
-			Message:     fmt.Sprintf("%q is not implemented: the server bearer token and the dashboard cookie still authenticate, so this value cannot deliver the session-only auth it names (must be off or preferred)", workspace.ModeRequired),
+			Message:     fmt.Sprintf("%q is not implemented (must be off or preferred)", workspace.ModeRequired),
 			FatalAtLoad: true,
 		}}
 	default:
@@ -78,16 +78,6 @@ func (e ValidationError) Error() string {
 func ValidateFileConfig(fc *FileConfig) []error {
 	var errs []error
 
-	if fc.Server.Port != "" {
-		if err := validatePort(fc.Server.Port, "server.port"); err != nil {
-			errs = append(errs, err)
-		}
-	}
-	if fc.Server.Bind != "" {
-		if err := validateBind(fc.Server.Bind, "server.bind"); err != nil {
-			errs = append(errs, err)
-		}
-	}
 	if fc.Server.LogLevel != "" {
 		if _, err := safelog.ParseLevel(fc.Server.LogLevel); err != nil {
 			errs = append(errs, ValidationError{Field: "server.logLevel", Message: err.Error()})
@@ -365,31 +355,6 @@ func ValidateFileConfig(fc *FileConfig) []error {
 		})
 	}
 	errs = append(errs, validateWorkspaceMode(fc.Workspaces.Mode)...)
-	if fc.Sessions.Dashboard.IdleTimeoutSec != nil && *fc.Sessions.Dashboard.IdleTimeoutSec <= 0 {
-		errs = append(errs, ValidationError{
-			Field:   "sessions.dashboard.idleTimeoutSec",
-			Message: fmt.Sprintf("must be > 0 (got %d)", *fc.Sessions.Dashboard.IdleTimeoutSec),
-		})
-	}
-	if fc.Sessions.Dashboard.MaxLifetimeSec != nil && *fc.Sessions.Dashboard.MaxLifetimeSec <= 0 {
-		errs = append(errs, ValidationError{
-			Field:   "sessions.dashboard.maxLifetimeSec",
-			Message: fmt.Sprintf("must be > 0 (got %d)", *fc.Sessions.Dashboard.MaxLifetimeSec),
-		})
-	}
-	if fc.Sessions.Dashboard.ElevationWindowSec != nil && *fc.Sessions.Dashboard.ElevationWindowSec <= 0 {
-		errs = append(errs, ValidationError{
-			Field:   "sessions.dashboard.elevationWindowSec",
-			Message: fmt.Sprintf("must be > 0 (got %d)", *fc.Sessions.Dashboard.ElevationWindowSec),
-		})
-	}
-	if fc.Sessions.Dashboard.IdleTimeoutSec != nil && fc.Sessions.Dashboard.MaxLifetimeSec != nil &&
-		*fc.Sessions.Dashboard.IdleTimeoutSec > *fc.Sessions.Dashboard.MaxLifetimeSec {
-		errs = append(errs, ValidationError{
-			Field:   "sessions.dashboard.idleTimeoutSec/maxLifetimeSec",
-			Message: fmt.Sprintf("idle timeout (%d) must be <= max lifetime (%d)", *fc.Sessions.Dashboard.IdleTimeoutSec, *fc.Sessions.Dashboard.MaxLifetimeSec),
-		})
-	}
 
 	return errs
 }

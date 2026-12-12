@@ -11,7 +11,7 @@ import (
 )
 
 // Visible checks whether an element identified by ref is visible on the page.
-func Visible(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func Visible(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) == 0 {
 		output.Error("visible", "ref argument is required", 1)
 		return
@@ -26,11 +26,11 @@ func Visible(client *http.Client, base, token string, cmd *cobra.Command, args [
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/visible", params)
+		apiclient.DoGet(client, base, "", "/visible", params)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/visible", params)
+	body := apiclient.DoGetRaw(client, base, "", "/visible", params)
 	var result struct {
 		Visible bool `json:"visible"`
 	}

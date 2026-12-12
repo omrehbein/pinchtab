@@ -46,7 +46,7 @@ func (s *Strategy) ensureRunning(r *http.Request) (string, int, error) {
 	if s.orch == nil {
 		return "", 503, fmt.Errorf("no orchestrator configured")
 	}
-	if _, authenticated := workspace.FromRequest(r); authenticated {
+	if _, owned := workspace.WorkspaceKeyFromRequest(r); owned {
 		return s.orch.RouteForRequest(r)
 	}
 	// Fail fast when nothing is running yet *because* no browser is resolvable:

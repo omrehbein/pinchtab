@@ -60,13 +60,13 @@ func printDaemonManageHints(st daemonStatus) {
 	fmt.Println(cli.StyleStdout(cli.HeadingStyle, "Manage daemon:"))
 	switch {
 	case !st.Installed:
-		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon install"), cli.StyleStdout(cli.MutedStyle, "# install background service using PINCHTAB_PORT"))
+		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "PINCHTAB_PORT=<port> pinchtab daemon install"), cli.StyleStdout(cli.MutedStyle, "# install background service using PINCHTAB_PORT"))
 	case st.Running:
 		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon stop"), cli.StyleStdout(cli.MutedStyle, "# stop the service"))
-		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon restart"), cli.StyleStdout(cli.MutedStyle, "# restart (apply config changes)"))
+		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "PINCHTAB_PORT=<port> pinchtab daemon restart"), cli.StyleStdout(cli.MutedStyle, "# restart (apply config changes)"))
 		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon uninstall"), cli.StyleStdout(cli.MutedStyle, "# remove service file"))
 	default:
-		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon start"), cli.StyleStdout(cli.MutedStyle, "# start the service"))
+		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "PINCHTAB_PORT=<port> pinchtab daemon start"), cli.StyleStdout(cli.MutedStyle, "# start the service"))
 		fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon uninstall"), cli.StyleStdout(cli.MutedStyle, "# remove service file"))
 	}
 	fmt.Printf("  %-44s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon --json"), cli.StyleStdout(cli.MutedStyle, "# status as JSON"))
@@ -115,7 +115,7 @@ func printDaemonFollowUp() {
 	fmt.Println()
 	fmt.Println(cli.StyleStdout(cli.HeadingStyle, "Follow-up commands:"))
 	fmt.Printf("  %s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon"), cli.StyleStdout(cli.MutedStyle, "# Check service health and logs"))
-	fmt.Printf("  %s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon restart"), cli.StyleStdout(cli.MutedStyle, "# Apply config changes"))
+	fmt.Printf("  %s %s\n", cli.StyleStdout(cli.CommandStyle, "PINCHTAB_PORT=<port> pinchtab daemon restart"), cli.StyleStdout(cli.MutedStyle, "# Apply config changes"))
 	fmt.Printf("  %s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon stop"), cli.StyleStdout(cli.MutedStyle, "# Stop background service"))
 	fmt.Printf("  %s %s\n", cli.StyleStdout(cli.CommandStyle, "pinchtab daemon uninstall"), cli.StyleStdout(cli.MutedStyle, "# Remove service file"))
 }

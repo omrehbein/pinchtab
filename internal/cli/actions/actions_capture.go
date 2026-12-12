@@ -18,7 +18,7 @@ import (
 // Capture defaults to the agent-friendly terse form (image path +
 // epoch/pairing/viewport line + compact snapshot); --json dumps the full
 // server envelope.
-func Capture(client *http.Client, base, token string, cmd *cobra.Command) {
+func Capture(client *http.Client, base string, cmd *cobra.Command) {
 	params := url.Values{}
 	params.Set("output", "inline")
 
@@ -74,7 +74,7 @@ func Capture(client *http.Client, base, token string, cmd *cobra.Command) {
 		params.Set("tabId", v)
 	}
 
-	raw := apiclient.DoGetRaw(client, base, token, "/capture", params, apiclient.CaptureVocab(params.Get("tabId") == ""))
+	raw := apiclient.DoGetRaw(client, base, "", "/capture", params, apiclient.CaptureVocab(params.Get("tabId") == ""))
 	if raw == nil {
 		return
 	}

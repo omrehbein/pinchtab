@@ -36,7 +36,6 @@ func (o *Orchestrator) buildChildFileConfig(effectiveCfg *config.RuntimeConfig, 
 		effectiveCfg = o.cfg()
 	}
 	fc := config.FileConfigFromRuntime(effectiveCfg)
-	fc.Server.Port = port
 	fc.Server.StateDir = instanceStateDir
 	activityEnabled := false
 	fc.Observability.Activity.Enabled = &activityEnabled
@@ -92,7 +91,6 @@ func (o *Orchestrator) writeChildConfig(effectiveCfg *config.RuntimeConfig, port
 // writeAttachChildConfig writes a minimal child config for a CDP-attach bridge; RemoteCDPURL is passed via CLI flags.
 func (o *Orchestrator) writeAttachChildConfig(port, provider, stateDir string) (string, error) {
 	fc := config.FileConfigFromRuntime(o.cfg())
-	fc.Server.Port = port
 	fc.Server.StateDir = stateDir
 	activityEnabled := false
 	fc.Observability.Activity.Enabled = &activityEnabled

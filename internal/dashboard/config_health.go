@@ -1,12 +1,9 @@
 package dashboard
 
 import (
-	"net/http"
-	"strings"
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/api/types"
-	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/cli/report"
 	"github.com/pinchtab/pinchtab/internal/config"
@@ -32,7 +29,6 @@ type healthEnvelope struct {
 	Mode                  string               `json:"mode"`
 	Version               string               `json:"version"`
 	Uptime                int64                `json:"uptime"`
-	AuthRequired          bool                 `json:"authRequired"`
 	Profiles              int                  `json:"profiles"`
 	TemporaryProfiles     int                  `json:"temporaryProfiles"`
 	QuarantinedProfiles   int                  `json:"quarantinedProfiles"`
@@ -139,7 +135,6 @@ func (c *ConfigAPI) healthInfo(includeSecurity bool) (healthEnvelope, error) {
 		Mode:                  types.ModeDashboard,
 		Version:               c.version,
 		Uptime:                int64(time.Since(c.startedAt).Milliseconds()),
-		AuthRequired:          cfg != nil && strings.TrimSpace(cfg.Token) != "",
 		Profiles:              profileCount,
 		TemporaryProfiles:     temporaryCount,
 		QuarantinedProfiles:   quarantinedCount,
@@ -156,15 +151,6 @@ func (c *ConfigAPI) healthInfo(includeSecurity bool) (healthEnvelope, error) {
 		out.Security = &security
 	}
 	return out, nil
-}
-
-func healthSecurityVisibleTo(r *http.Request) bool {
-	switch authn.CredentialsFromRequest(r).Method {
-	case authn.MethodHeader, authn.MethodCookie:
-		return true
-	default:
-		return false
-	}
 }
 
 func runtimeSecurityInfo(cfg *config.RuntimeConfig) healthSecurityInfo {

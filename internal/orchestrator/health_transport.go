@@ -59,7 +59,8 @@ func (o *Orchestrator) instanceQueryRequest(ctx context.Context, method string, 
 		req.Header[key] = values
 	}
 	tagOrchestratorMonitoringRequest(req)
-	o.applyInstanceAuth(req, inst)
+	req.Header.Del("X-Pinchtab-Proxy-Authorization")
+	req.Header.Del("Authorization")
 	return o.client.Do(req)
 }
 

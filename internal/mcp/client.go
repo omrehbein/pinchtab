@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 	"github.com/pinchtab/pinchtab/internal/workspace"
@@ -51,26 +50,14 @@ func (v *vocabStore) get(tabKey string) string {
 type Client struct {
 	workspaceKey *workspace.WorkspaceKey
 
-	WorkspaceToken string
-	// AgentToken is retained for callers using the legacy field.
-	AgentToken string
-	// SessionToken is retained for callers using the legacy field.
-	SessionToken string
-	authErr      error
-	BaseURL      string
-	Token        string
-	HTTPClient   *http.Client
-	vocab        *vocabStore
+	BaseURL    string
+	HTTPClient *http.Client
+	vocab      *vocabStore
 }
 
 // NewClient creates a Client for the given PinchTab base URL.
-func NewClient(baseURL, token string) *Client {
-	workspaceToken, err := apiclient.WorkspaceTokenFromEnv()
-	c := newClient(baseURL)
-	c.WorkspaceToken = workspaceToken
-	c.authErr = err
-	c.Token = token
-	return c
+func NewClient(baseURL string) *Client {
+	return newClient(baseURL)
 }
 
 // NewClientForWorkspace creates a client that sends only the explicit workspace pair as ownership.
@@ -118,42 +105,15 @@ func (c *Client) do(req *http.Request) ([]byte, int, error) {
 	return body, code, err
 }
 
-func (c *Client) applyLegacyAuth(req *http.Request) error {
-	if c.authErr != nil {
-		return c.authErr
-	}
-	workspaceToken, err := apiclient.ResolveWorkspaceToken(c.WorkspaceToken, c.AgentToken, c.SessionToken)
-	if err != nil {
-		return err
-	}
-	if workspaceToken == "" && strings.HasPrefix(c.Token, "ses_") {
-		workspaceToken = c.Token
-	}
-	if workspaceToken != "" {
-		req.Header.Set("Authorization", "Workspace "+workspaceToken)
-	} else if c.Token != "" {
-		req.Header.Set("Authorization", "Bearer "+c.Token)
-	}
-	return nil
-}
-
 func (c *Client) doWithHeaders(req *http.Request) ([]byte, int, http.Header, error) {
 	var resp *http.Response
 	var err error
-	if c.workspaceKey == nil {
-		if err := c.applyLegacyAuth(req); err != nil {
-			return nil, 0, nil, err
-		}
-		req.Header.Set(activity.HeaderAgentID, "mcp")
-		resp, err = c.HTTPClient.Do(req)
-	} else if req.Method == http.MethodGet && req.URL.Path == "/health" {
+	if req.Method == http.MethodGet && req.URL.Path == "/health" {
 		resp, err = apiclient.DoGlobalRequest(c.HTTPClient, req)
+	} else if c.workspaceKey == nil {
+		return nil, 0, nil, fmt.Errorf("profileId and workspaceId are required for this MCP request")
 	} else {
-		key := *c.workspaceKey
-		if strings.TrimSpace(key.ProfileID) == "" || strings.TrimSpace(key.WorkspaceID) == "" {
-			return nil, 0, nil, fmt.Errorf("profileId and workspaceId are required")
-		}
-		resp, err = apiclient.DoWorkspaceRequest(c.HTTPClient, req, key)
+		resp, err = apiclient.DoWorkspaceRequest(c.HTTPClient, req, *c.workspaceKey)
 	}
 	if err != nil {
 		return nil, 0, nil, fmt.Errorf("request %s %s: %w", req.Method, req.URL.Path, err)

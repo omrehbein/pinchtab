@@ -21,7 +21,7 @@ var clipboardReadCmd = &cobra.Command{
 	Short: "Read clipboard text",
 	Run: func(cmd *cobra.Command, args []string) {
 		runCLI(func(rt cliRuntime) {
-			clipboardRead(rt.client, rt.base, rt.token)
+			clipboardRead(rt.client, rt.base)
 		})
 	},
 }
@@ -32,7 +32,7 @@ var clipboardWriteCmd = &cobra.Command{
 	Args:  cobra.MinimumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		runCLI(func(rt cliRuntime) {
-			clipboardWrite(rt.client, rt.base, rt.token, args)
+			clipboardWrite(rt.client, rt.base, args)
 		})
 	},
 }
@@ -43,7 +43,7 @@ var clipboardCopyCmd = &cobra.Command{
 	Args:  cobra.MinimumNArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		runCLI(func(rt cliRuntime) {
-			clipboardWrite(rt.client, rt.base, rt.token, args)
+			clipboardWrite(rt.client, rt.base, args)
 		})
 	},
 }
@@ -53,13 +53,13 @@ var clipboardPasteCmd = &cobra.Command{
 	Short: "Paste clipboard text (alias for read)",
 	Run: func(cmd *cobra.Command, args []string) {
 		runCLI(func(rt cliRuntime) {
-			clipboardRead(rt.client, rt.base, rt.token)
+			clipboardRead(rt.client, rt.base)
 		})
 	},
 }
 
-func clipboardRead(client *http.Client, base, token string) {
-	result := apiclient.DoGetRaw(client, base, token, "/clipboard/read", nil)
+func clipboardRead(client *http.Client, base string) {
+	result := apiclient.DoGetRaw(client, base, "", "/clipboard/read", nil)
 	if result == nil {
 		fmt.Fprintln(os.Stderr, "Failed to read clipboard")
 		os.Exit(1)
@@ -76,8 +76,8 @@ func clipboardRead(client *http.Client, base, token string) {
 	fmt.Println(resp.Text)
 }
 
-func clipboardWrite(client *http.Client, base, token string, args []string) {
-	result := apiclient.DoPost(client, base, token, "/clipboard/write", map[string]any{
+func clipboardWrite(client *http.Client, base string, args []string) {
+	result := apiclient.DoPost(client, base, "", "/clipboard/write", map[string]any{
 		"text": joinArgs(args),
 	})
 

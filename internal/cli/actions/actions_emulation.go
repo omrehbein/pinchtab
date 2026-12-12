@@ -11,7 +11,7 @@ import (
 )
 
 // SetViewport sets the browser viewport dimensions via the HTTP API.
-func SetViewport(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func SetViewport(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "ERROR: set viewport requires <width> <height> arguments")
 		os.Exit(2)
@@ -45,7 +45,7 @@ func SetViewport(client *http.Client, base, token string, cmd *cobra.Command, ar
 		path = "/tabs/" + tab + "/emulation/viewport"
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, body)
+	result := apiclient.DoPostQuiet(client, base, "", path, body)
 	if result == nil {
 		fmt.Fprintln(os.Stderr, "ERROR: set viewport failed")
 		os.Exit(2)

@@ -17,7 +17,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
-	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/readiness"
 )
@@ -46,7 +45,7 @@ func (o *Orchestrator) RouteForRequest(r *http.Request) (string, int, error) {
 	}
 
 	requestedBrowser := ExtractRequestedBrowser(r)
-	sess, sessionAuthenticated := workspace.FromRequest(r)
+	key, owned := workspace.WorkspaceKeyFromRequest(r)
 	if requestedBrowser != "" {
 		var available []string
 		if cfg := o.cfg(); cfg != nil {
@@ -55,17 +54,31 @@ func (o *Orchestrator) RouteForRequest(r *http.Request) (string, int, error) {
 		if _, err := config.ParseBrowser(requestedBrowser, available); err != nil {
 			return "", http.StatusBadRequest, fmt.Errorf("unknown browser %q: %w", requestedBrowser, err)
 		}
-		if url := o.firstRunningURL(requestRouteMatcher(r, browserMatcher(requestedBrowser))); url != "" {
+		match := requestRouteMatcher(r, browserMatcher(requestedBrowser))
+		if owned {
+			browserMatch := browserMatcher(requestedBrowser)
+			match = func(inst *InstanceInternal) bool { return inst.ProfileID == key.ProfileID && browserMatch(inst) }
+		}
+		if url := o.firstRunningURL(match); url != "" {
 			return url, 0, nil
 		}
-		if sessionAuthenticated {
-			profileName, status, err := o.sessionRouteProfileName(sess.ProfileID)
-			if err != nil {
-				return "", status, err
-			}
-			return o.launchAndWaitForRequestRoute(profileName, requestedBrowser)
+		if owned {
+			return "", http.StatusServiceUnavailable, fmt.Errorf("no running instance for workspace profile")
 		}
 		return o.launchAndWaitForRequestRoute(autoLaunchProfileName(requestedBrowser), requestedBrowser)
+	}
+
+	if owned {
+		match, status, err := o.defaultRouteMatch()
+		if err != nil {
+			return "", status, err
+		}
+		if url := o.firstRunningURL(func(inst *InstanceInternal) bool {
+			return inst.ProfileID == key.ProfileID && (match == nil || match(inst))
+		}); url != "" {
+			return url, 0, nil
+		}
+		return "", http.StatusServiceUnavailable, fmt.Errorf("no running instance for workspace profile")
 	}
 
 	target, status, err := o.FirstRunningURLForRequest(r)
@@ -76,25 +89,7 @@ func (o *Orchestrator) RouteForRequest(r *http.Request) (string, int, error) {
 		return target, 0, nil
 	}
 
-	if sessionAuthenticated {
-		profileName, status, err := o.sessionRouteProfileName(sess.ProfileID)
-		if err != nil {
-			return "", status, err
-		}
-		return o.launchAndWaitForRequestRoute(profileName, "")
-	}
 	return o.launchAndWaitForRequestRoute("default", "")
-}
-
-func (o *Orchestrator) sessionRouteProfileName(profileID string) (string, int, error) {
-	if o.profiles == nil {
-		return "", http.StatusServiceUnavailable, fmt.Errorf("profile manager not configured")
-	}
-	name, err := o.profiles.FindByID(profileID)
-	if err != nil {
-		return "", http.StatusNotFound, fmt.Errorf("session profile not found")
-	}
-	return name, 0, nil
 }
 
 func (o *Orchestrator) launchAndWaitForRequestRoute(profileName, requestedTarget string) (string, int, error) {
@@ -129,10 +124,6 @@ func (o *Orchestrator) waitForRequestRouteReady(inst *InstanceInternal, timeout 
 	result, err := readiness.WaitUntil(context.Background(), timeout, routeInstanceReadyPollInterval,
 		func() (string, bool, error) {
 			req, _ := http.NewRequest(http.MethodGet, healthURL, nil)
-			// Children inherit Server.Token and /health is auth-gated; an
-			// unauthenticated poll loops on 401 until the timeout and
-			// auto-launch can never succeed.
-			o.applyInstanceAuth(req, inst)
 			resp, err := client.Do(req)
 			if err == nil {
 				_ = resp.Body.Close()
@@ -148,8 +139,8 @@ func (o *Orchestrator) waitForRequestRouteReady(inst *InstanceInternal, timeout 
 	return result, nil
 }
 
-// healthClientWithoutRedirect never forwards an instance credential to a
-// redirected endpoint while polling an authenticated health route.
+// healthClientWithoutRedirect returns a client that refuses to follow
+// redirects during health polling.
 func (o *Orchestrator) healthClientWithoutRedirect() *http.Client {
 	client := &http.Client{Timeout: time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
@@ -182,25 +173,16 @@ func statusForRouteLaunchSelectionError(err error) int {
 	return http.StatusServiceUnavailable
 }
 
-// WrapShorthand wraps a strategy-supplied fallback handler with the routing
-// precedence defined in tab-spec.md:
-//
-//  1. Explicit tab id (path / query / JSON body): route to the owning
-//     instance. Not found + multiple instances → 404; not found + single
-//     instance → fall through to the only instance for legacy ergonomics.
-//  2. Session binding: route to the bound instance if still running.
-//  3. Agent binding: route to the bound instance if still running.
-//  4. Fallback: invoke the strategy handler.
-//
-// The wrapper does not write or move bindings — that is step 1.5's job and
-// happens in the proxy response hook after a successful response.
+// WrapShorthand handles explicit close-all requests before routing explicit
+// tab handles to their owning instance by profile/workspace pair. Requests
+// without a handle fall through to the strategy handler.
 func (o *Orchestrator) WrapShorthand(fallback http.HandlerFunc) http.HandlerFunc {
 	if o == nil {
 		return fallback
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		var tabID string
-		_, hasSession := workspace.FromRequest(r)
+		_, hasSession := workspace.WorkspaceKeyFromRequest(r)
 		_, hasPrincipal := principalForRequest(r)
 		if hasSession && !hasPrincipal {
 			writeSessionResourceNotFound(w)
@@ -229,12 +211,6 @@ func (o *Orchestrator) WrapShorthand(fallback http.HandlerFunc) http.HandlerFunc
 			return
 		}
 
-		if instanceID, decision, ok := o.resolveIdentityBinding(r); ok {
-			if o.routeToInstanceID(w, r, instanceID, decision) {
-				return
-			}
-		}
-
 		fallback(w, r)
 	}
 }
@@ -248,7 +224,7 @@ func (o *Orchestrator) routeByTabOwner(w http.ResponseWriter, r *http.Request, h
 	}
 	principal, ok := principalForRequest(r)
 	if !ok {
-		httpx.ErrorCode(w, http.StatusUnauthorized, "session_auth_required", "session authentication is required", false, nil)
+		httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
 		return true
 	}
 	binding, ok := o.bindings.ResolveOwned(principal, handle)
@@ -259,7 +235,7 @@ func (o *Orchestrator) routeByTabOwner(w http.ResponseWriter, r *http.Request, h
 	o.mu.RLock()
 	internal := o.instances[binding.InstanceID]
 	o.mu.RUnlock()
-	if internal == nil || internal.Status != "running" || !instanceIsActive(internal) {
+	if internal == nil || internal.Status != "running" || !instanceIsActive(internal) || internal.ProfileID != principal.ProfileID {
 		httpx.Error(w, http.StatusNotFound, fmt.Errorf("tab %q not found", handle))
 		return true
 	}
@@ -298,25 +274,8 @@ func writeBrowserConflict(w http.ResponseWriter, tabID string, inst *bridge.Inst
 	return true
 }
 
-// resolveIdentityBinding implements precedence rules 2 and 3. Public
-// credential-authenticated requests resolve from the authenticated credential
-// context. Trusted internal proxy hops resolve from propagated profile and agent
-// headers. Raw public X-PinchTab-* identity headers are never trusted.
-func (o *Orchestrator) resolveIdentityBinding(*http.Request) (string, RoutingDecision, bool) {
-	return "", "", false
-}
-
 func principalForRequest(r *http.Request) (workspace.WorkspaceKey, bool) {
-	if r == nil {
-		return workspace.WorkspaceKey{}, false
-	}
-	if sess, ok := workspace.FromRequest(r); ok && sess != nil {
-		return principalFor(sess.ProfileID, sess.WorkspaceID)
-	}
-	if handlers.IsTrustedInternalProxy(r) {
-		return handlers.WorkspaceOwner(r)
-	}
-	return workspace.WorkspaceKey{}, false
+	return workspace.WorkspaceKeyFromRequest(r)
 }
 
 type ownedTabHandleKey struct{}
@@ -343,41 +302,9 @@ func rewriteExplicitTabID(r *http.Request, handle, targetID string) *http.Reques
 	return clone
 }
 
-// routeToInstanceID validates the bound instance is still running, then
-// proxies. Stale bindings (instance gone) are cleared and a fall-through
-// signal is returned (false means "let fallback handle it").
-func (o *Orchestrator) routeToInstanceID(w http.ResponseWriter, r *http.Request, instanceID string, decision RoutingDecision) bool {
-	o.mu.RLock()
-	internal, ok := o.instances[instanceID]
-	o.mu.RUnlock()
-	if !ok || internal == nil || internal.Status != "running" || !instanceIsActive(internal) {
-		if o.bindings != nil {
-			o.bindings.ClearInstance(instanceID)
-		}
-		return false
-	}
-	requestedBrowser := ExtractRequestedBrowser(r)
-	if requestedBrowser != "" {
-		if internal.Browser == "" || config.NormalizeBrowser(internal.Browser) != config.NormalizeBrowser(requestedBrowser) {
-			return false
-		}
-	}
-	o.proxyToInstanceForRoute(w, r, &internal.Instance, "", decision)
-	return true
-}
-
-// allowCrossInstance decides whether a tab-owner-routed request is allowed
-// to land on ownerID when the caller's identity is currently bound to a
-// different instance. Returns false (and writes a 409) only when strict
-// cross-instance routing is enabled. The default rule rebinds silently;
-// the actual rebind happens in the proxy response hook on success.
-func (o *Orchestrator) allowCrossInstance(http.ResponseWriter, *http.Request, string) bool {
-	return true
-}
-
-// proxyToInstanceForRoute handles activity enrichment and the actual proxy
-// for a shorthand request that the routing layer resolved to a specific
-// instance. tabID may be empty when routing came from an identity binding.
+// proxyToInstanceForRoute enriches activity and proxies a request to the instance
+// that owns the tab. The caller rewrites the owned tab handle to the target tab ID
+// and passes that ID as tabID.
 func (o *Orchestrator) proxyToInstanceForRoute(w http.ResponseWriter, r *http.Request, inst *bridge.Instance, tabID string, decision RoutingDecision) {
 	if inst == nil {
 		httpx.Error(w, http.StatusInternalServerError, fmt.Errorf("nil instance for routing decision %q", decision))

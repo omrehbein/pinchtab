@@ -23,10 +23,6 @@ func GetConfigValue(fc *FileConfig, path string) (string, error) {
 
 func getServerField(s *ServerConfig, field string) (string, error) {
 	switch field {
-	case "port":
-		return s.Port, nil
-	case "bind":
-		return s.Bind, nil
 	case "stateDir":
 		return s.StateDir, nil
 	case "logLevel":
@@ -39,8 +35,6 @@ func getServerField(s *ServerConfig, field string) (string, error) {
 		return formatIntPtr(s.RetainNetworkBodyMaxBytes), nil
 	case "trustProxyHeaders":
 		return formatBoolPtr(s.TrustProxyHeaders), nil
-	case "cookieSecure":
-		return formatBoolPtr(s.CookieSecure), nil
 	default:
 		return "", fmt.Errorf("unknown field server.%s", field)
 	}
@@ -228,13 +222,6 @@ func getActivityEventField(e *ActivityEventsFileConfig, field string) (string, e
 	}
 }
 
-func getSessionsField(s *SessionsFileConfig, field string) (string, error) {
-	if strings.HasPrefix(field, "dashboard.") {
-		return getDashboardSessionField(&s.Dashboard, strings.TrimPrefix(field, "dashboard."))
-	}
-	return "", fmt.Errorf("unknown field sessions.%s", field)
-}
-
 // getAgentsField addresses the switch behind the whole agent-session flow. It was
 // unreachable here while the schema declared it and the loader honoured it, so the only
 // way to turn agent sessions on was to hand-edit JSON — and the editor answered "unknown
@@ -252,25 +239,6 @@ func getAgentsField(s *WorkspaceFileConfig, field string) (string, error) {
 		return s.Mode, nil
 	default:
 		return "", fmt.Errorf("unknown field agents.%s", field)
-	}
-}
-
-func getDashboardSessionField(s *DashboardSessionFileConfig, field string) (string, error) {
-	switch field {
-	case "persist":
-		return formatBoolPtr(s.Persist), nil
-	case "idleTimeoutSec":
-		return formatIntPtr(s.IdleTimeoutSec), nil
-	case "maxLifetimeSec":
-		return formatIntPtr(s.MaxLifetimeSec), nil
-	case "elevationWindowSec":
-		return formatIntPtr(s.ElevationWindowSec), nil
-	case "persistElevationAcrossRestart":
-		return formatBoolPtr(s.PersistElevationAcrossRestart), nil
-	case "requireElevation":
-		return formatBoolPtr(s.RequireElevation), nil
-	default:
-		return "", fmt.Errorf("unknown field sessions.dashboard.%s", field)
 	}
 }
 

@@ -17,25 +17,25 @@ import (
 )
 
 // Back navigates the current (or specified) tab back in history.
-func Back(client *http.Client, base, token string, cmd *cobra.Command) {
-	historyNav(client, base, token, "back", cmd)
+func Back(client *http.Client, base string, cmd *cobra.Command) {
+	historyNav(client, base, "back", cmd)
 }
 
 // Forward navigates the current (or specified) tab forward in history.
-func Forward(client *http.Client, base, token string, cmd *cobra.Command) {
-	historyNav(client, base, token, "forward", cmd)
+func Forward(client *http.Client, base string, cmd *cobra.Command) {
+	historyNav(client, base, "forward", cmd)
 }
 
 // Reload reloads the current (or specified) tab.
-func Reload(client *http.Client, base, token string, cmd *cobra.Command) {
-	historyNav(client, base, token, "reload", cmd)
+func Reload(client *http.Client, base string, cmd *cobra.Command) {
+	historyNav(client, base, "reload", cmd)
 }
 
 // historyNav is the one body behind back, forward and reload. The server answers
 // all three from a single handler returning {"tabId","url"}, so the CLI reports
 // the landed URL the same way for each rather than keeping three copies that
 // drift — reload used to discard the response and print a bare OK.
-func historyNav(client *http.Client, base, token, action string, cmd *cobra.Command) {
+func historyNav(client *http.Client, base, action string, cmd *cobra.Command) {
 	tabID, _ := cmd.Flags().GetString("tab")
 	path := "/" + action
 	if tabID != "" {
@@ -45,18 +45,18 @@ func historyNav(client *http.Client, base, token, action string, cmd *cobra.Comm
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, path, nil)
+		apiclient.DoPost(client, base, "", path, nil)
 		return
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, nil)
+	result := apiclient.DoPostQuiet(client, base, "", path, nil)
 	if landed := landedURL(result); landed != "" {
 		output.Value(landed)
 	} else {
 		output.Success()
 	}
 
-	printPostActionOutput(client, base, token, tabID, cmd)
+	printPostActionOutput(client, base, tabID, cmd)
 }
 
 // printPostActionOutput runs the shared --snap / --snap-diff / --text tail. The
@@ -65,14 +65,14 @@ func historyNav(client *http.Client, base, token, action string, cmd *cobra.Comm
 // implicit ref action (the common nav --snap then fill e0 flow) echoes it — the
 // resolved id is always non-empty here and keying implicit on it would never set
 // the current pointer.
-func printPostActionOutput(client *http.Client, base, token, tabID string, cmd *cobra.Command) {
+func printPostActionOutput(client *http.Client, base, tabID string, cmd *cobra.Command) {
 	snap, _ := cmd.Flags().GetBool("snap")
 	snapDiff, _ := cmd.Flags().GetBool("snap-diff")
 	if snap || snapDiff {
-		fetchAndPrintSnapshot(client, base, token, cmd, tabID, snapDiff)
+		fetchAndPrintSnapshot(client, base, cmd, tabID, snapDiff)
 	}
 	if text, _ := cmd.Flags().GetBool("text"); text {
-		fetchAndPrintText(client, base, token, tabID)
+		fetchAndPrintText(client, base, tabID)
 	}
 }
 
@@ -85,7 +85,7 @@ func landedURL(result map[string]any) string {
 	return landed
 }
 
-func Navigate(client *http.Client, base, token string, url string, cmd *cobra.Command) string {
+func Navigate(client *http.Client, base string, url string, cmd *cobra.Command) string {
 	req := buildNavigateRequest(url, cmd)
 
 	if timeoutSeconds, ok := req.body["timeout"].(float64); ok {
@@ -94,14 +94,14 @@ func Navigate(client *http.Client, base, token string, url string, cmd *cobra.Co
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		result, usedFallback := postNavigate(client, base, token, req, true)
+		result, usedFallback := postNavigate(client, base, req, true)
 		resultTabID := tabIDFromNavigateResult(result)
 		reportFallbackNewTab(cmd, usedFallback, req.tabID, resultTabID)
 		apiclient.SuggestNextAction("navigate", result)
 		return resultTabID
 	}
 
-	result, usedFallback := postNavigate(client, base, token, req, false)
+	result, usedFallback := postNavigate(client, base, req, false)
 	resultTabID := tabIDFromNavigateResult(result)
 	reportFallbackNewTab(cmd, usedFallback, req.tabID, resultTabID)
 	stdout := navigateStdoutFor(cmd)
@@ -122,7 +122,7 @@ func Navigate(client *http.Client, base, token string, url string, cmd *cobra.Co
 		output.Advisory(cli.NoWorkspaceHint)
 	}
 
-	printPostActionOutput(client, base, token, resultTabID, cmd)
+	printPostActionOutput(client, base, resultTabID, cmd)
 
 	return resultTabID
 }
@@ -226,12 +226,12 @@ func navigationHTTPClient(client *http.Client, timeoutSeconds float64) *http.Cli
 
 // postNavigate returns the decoded response and whether the tab-scoped request
 // 404'd and was retried unscoped, which is the case the caller has to report.
-func postNavigate(client *http.Client, base, token string, req navigateRequest, printResponse bool) (map[string]any, bool) {
-	statusCode, respBody, result := apiclient.DoPostQuietWithStatus(client, base, token, req.path, req.body)
+func postNavigate(client *http.Client, base string, req navigateRequest, printResponse bool) (map[string]any, bool) {
+	statusCode, respBody, result := apiclient.DoPostQuietWithStatus(client, base, "", req.path, req.body)
 	usedFallback := false
 	if statusCode == http.StatusNotFound && req.fallbackOnNotFound {
 		usedFallback = true
-		statusCode, respBody, result = apiclient.DoPostQuietWithStatus(client, base, token, "/navigate", req.body)
+		statusCode, respBody, result = apiclient.DoPostQuietWithStatus(client, base, "", "/navigate", req.body)
 	}
 	if statusCode >= 400 {
 		apiclient.ExitWithAPIError(statusCode, respBody)
@@ -267,17 +267,10 @@ func reportFallbackNewTab(cmd *cobra.Command, usedFallback bool, staleTabID, new
 	output.Hint(fmt.Sprintf("tab %s no longer exists — opened a new tab %s for this navigation", staleTabID, newTabID))
 }
 
-// isIdentifiedCaller reports a workspace credential or legacy activity attribution.
-// A conflicting credential also prevents anonymous local fallback.
-//
-// The agent id has TWO provenances and this must agree with the CLI's own resolution, which
-// prefers the --agent-id persistent flag over the environment. Reading only the environment
-// calls a flag-identified caller anonymous, and the retry then names an ADOPTED tab as newly
-// opened — the inverse of the defect the notice exists to report.
+// isIdentifiedCaller reports AgentID activity attribution for presentation.
+// AgentID can come from the environment or the --agent-id flag.
 func isIdentifiedCaller(cmd *cobra.Command) bool {
-	token, err := cli.WorkspaceTokenFromEnv()
-	return token != "" || err != nil ||
-		strings.TrimSpace(os.Getenv("PINCHTAB_AGENT_ID")) != "" ||
+	return strings.TrimSpace(os.Getenv("PINCHTAB_AGENT_ID")) != "" ||
 		agentIDFlag(cmd) != ""
 }
 

@@ -3,6 +3,7 @@ package orchestrator
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -11,7 +12,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
-	"github.com/pinchtab/pinchtab/internal/handlers"
+	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	iproxy "github.com/pinchtab/pinchtab/internal/proxy"
 )
@@ -27,7 +28,7 @@ func (o *Orchestrator) proxyTabRequest(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 400, fmt.Errorf("tab id required"))
 		return
 	}
-	if sess, authenticated := workspace.FromRequest(r); authenticated {
+	if sess, authenticated := workspace.WorkspaceKeyFromRequest(r); authenticated {
 		if _, err := extractOwnedTabID(r); err != nil {
 			httpx.Error(w, httpx.StatusForJSONDecodeError(err), err)
 			return
@@ -54,16 +55,7 @@ func (o *Orchestrator) proxyTabRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Enrich activity with action/navigate details from the request body
-	// before proxying, so the dashboard stream shows meaningful labels.
-	activity.EnrichRouteActivity(r)
-
-	inst, err := o.resolveInstanceForTab(tabID)
-	if err != nil {
-		httpx.Error(w, 404, err)
-		return
-	}
-	o.proxyResolvedTab(w, r, inst, tabID)
+	writeSessionResourceNotFound(w)
 }
 
 // resolveInstanceForTab decides which running instance owns tabID — the routing
@@ -161,8 +153,8 @@ func (o *Orchestrator) proxyToURL(w http.ResponseWriter, r *http.Request, target
 }
 
 func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Request, targetURL *url.URL, instanceID string) {
-	// Copy the selected registration under the same lock used by reattach, so a
-	// concurrent URL/token update cannot send the new credential to the old URL.
+	// Snapshot the selected registration under the lock to check that the target
+	// URL has the same origin as the registered instance URL.
 	var targetInst *InstanceInternal
 	if instanceID != "" {
 		o.mu.RLock()
@@ -190,44 +182,32 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 	if !o.authorizeSessionInstance(w, r, targetInst) {
 		return
 	}
+	if key, owned := workspace.WorkspaceKeyFromRequest(r); owned {
+		if handle, resolved := r.Context().Value(ownedTabHandleKey{}).(string); resolved {
+			if o.bindings == nil {
+				writeSessionResourceNotFound(w)
+				return
+			}
+			binding, ok := o.bindings.ResolveOwned(key, handle)
+			if !ok || binding.InstanceID != targetInst.ID || binding.TargetID != r.PathValue("id") || targetInst.Status != "running" || !instanceIsActive(targetInst) {
+				writeSessionResourceNotFound(w)
+				return
+			}
+		}
+	}
 	if r.Method == http.MethodGet && targetURL.Path == "/tabs" {
 		if tabs, authenticated := o.sessionOwnedTabs(r, targetInst.ID, r.URL.Query().Get("fresh") == "1"); authenticated {
 			httpx.JSON(w, http.StatusOK, map[string]any{"tabs": tabs})
 			return
 		}
 	}
-	headers := make(http.Header)
-	trusted := r.Clone(r.Context())
-	trusted.Header = headers
-	activity.PropagateHeaders(r.Context(), trusted)
-	principal, hasPrincipal := principalForRequest(r)
-	if hasPrincipal {
-		headers.Set(activity.HeaderPTProfileID, principal.ProfileID)
-		headers.Set(activity.HeaderWorkspaceID, principal.WorkspaceID)
-		if credential, ok := workspace.FromRequest(r); ok {
-			headers.Set(activity.HeaderCredentialID, credential.ID)
-		} else if handlers.IsTrustedInternalProxy(r) {
-			headers.Set(activity.HeaderCredentialID, r.Header.Get(activity.HeaderCredentialID))
-		}
-	}
-	if targetInst != nil {
-		headers.Set(activity.HeaderPTInstance, targetInst.ID)
-		if !hasPrincipal && targetInst.ProfileID != "" {
-			headers.Set(activity.HeaderPTProfileID, targetInst.ProfileID)
-		}
-		if targetInst.ProfileName != "" {
-			headers.Set(activity.HeaderPTProfile, targetInst.ProfileName)
-		}
-		o.applyInstanceAuth(trusted, targetInst)
-	}
-	iproxy.ForwardToInstance(w, r, targetURL, iproxy.InstanceForwardOptions{
-		Transport:      o.client.Transport,
-		RequestHeaders: headers,
+	options := iproxy.InstanceForwardOptions{
+		Transport: o.client.Transport,
 		AllowedURL: func(u *url.URL) bool {
 			o.mu.RLock()
 			defer o.mu.RUnlock()
 			current := o.instances[targetInst.ID]
-			if current == nil || current.authToken != targetInst.authToken {
+			if current == nil {
 				return false
 			}
 			baseURL, err := o.parseHTTPInstanceURL(current.URL, current.Port)
@@ -241,11 +221,16 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 			o.handleProxyResponseHeaders(origReq, resp, targetInstanceID)
 		},
 		OnResponseBody: o.enrichAndRewriteProxyResponse,
-	})
+	}
+	if _, owned := workspace.WorkspaceKeyFromRequest(r); owned {
+		iproxy.ForwardWorkspaceToInstance(w, r, targetURL, options)
+		return
+	}
+	iproxy.ForwardToInstance(w, r, targetURL, options)
 }
 
 func (o *Orchestrator) authorizeSessionInstance(w http.ResponseWriter, r *http.Request, inst *InstanceInternal) bool {
-	sess, authenticated := workspace.FromRequest(r)
+	sess, authenticated := workspace.WorkspaceKeyFromRequest(r)
 	if !authenticated {
 		return true
 	}
@@ -262,7 +247,7 @@ func writeSessionResourceNotFound(w http.ResponseWriter) {
 
 func sessionAdminOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if _, authenticated := workspace.FromRequest(r); authenticated {
+		if _, authenticated := workspace.WorkspaceKeyFromRequest(r); authenticated {
 			writeSessionResourceNotFound(w)
 			return
 		}
@@ -271,7 +256,7 @@ func sessionAdminOnly(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (o *Orchestrator) sessionOwnedTabs(r *http.Request, instanceID string, fresh bool) ([]bridge.InstanceTab, bool) {
-	sess, authenticated := workspace.FromRequest(r)
+	sess, authenticated := workspace.WorkspaceKeyFromRequest(r)
 	if !authenticated {
 		return nil, false
 	}
@@ -280,6 +265,7 @@ func (o *Orchestrator) sessionOwnedTabs(r *http.Request, instanceID string, fres
 		return []bridge.InstanceTab{}, true
 	}
 	bindings := o.bindings.OwnedTabs(principal)
+	inventory := make(map[string][]bridge.InstanceTab)
 	result := make([]bridge.InstanceTab, 0, len(bindings))
 	for _, binding := range bindings {
 		if instanceID != "" && binding.InstanceID != instanceID {
@@ -291,9 +277,10 @@ func (o *Orchestrator) sessionOwnedTabs(r *http.Request, instanceID string, fres
 		if inst == nil || inst.ProfileID != sess.ProfileID || inst.Status != "running" || !instanceIsActive(inst) {
 			continue
 		}
-		tabs, err := o.instanceTabsCached(inst, fresh)
-		if err != nil {
-			continue
+		tabs, cached := inventory[inst.ID]
+		if !cached {
+			tabs = o.workspaceInstanceTabs(r, inst, sess, fresh)
+			inventory[inst.ID] = tabs
 		}
 		for _, tab := range tabs {
 			if tab.ID == binding.TargetID {
@@ -306,9 +293,52 @@ func (o *Orchestrator) sessionOwnedTabs(r *http.Request, instanceID string, fres
 	return result, true
 }
 
-// ProxyToTarget proxies a shorthand dashboard request to a managed instance URL,
-// preserving orchestrator-side auth injection for the child bridge.
+// workspaceInstanceTabs queries only the selected bridge with the validated pair.
+func (o *Orchestrator) workspaceInstanceTabs(r *http.Request, inst *InstanceInternal, key workspace.WorkspaceKey, fresh bool) []bridge.InstanceTab {
+	query := ""
+	if fresh {
+		query = "fresh=1"
+	}
+	target, err := o.instancePathURL(inst, "/tabs", query)
+	if err != nil {
+		return nil
+	}
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil
+	}
+	resp, err := apiclient.DoWorkspaceRequest(o.client, req, key)
+	if err != nil {
+		return nil
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil
+	}
+	var result struct{ Tabs []bridge.InstanceTab }
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 8<<20)).Decode(&result); err != nil {
+		return nil
+	}
+	for i := range result.Tabs {
+		result.Tabs[i].InstanceID = inst.ID
+	}
+	return result.Tabs
+}
+
+// ProxyToTarget proxies a shorthand dashboard request to a registered instance URL.
+// It rejects workspace requests that specify an owned tab handle on this route.
 func (o *Orchestrator) ProxyToTarget(w http.ResponseWriter, r *http.Request, target string) {
+	if _, owned := workspace.WorkspaceKeyFromRequest(r); owned {
+		handle, err := extractOwnedTabID(r)
+		if err != nil {
+			httpx.Error(w, httpx.StatusForJSONDecodeError(err), err)
+			return
+		}
+		if handle != "" {
+			writeSessionResourceNotFound(w)
+			return
+		}
+	}
 	targetURL, err := url.Parse(target)
 	if err != nil {
 		httpx.Error(w, 502, fmt.Errorf("proxy error: %w", err))
@@ -453,62 +483,41 @@ func sameOrigin(a, b *url.URL) bool {
 	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
 }
 
-func (o *Orchestrator) applyInstanceAuth(req *http.Request, inst *InstanceInternal) {
-	if req == nil || inst == nil {
-		return
-	}
-	// Never preserve a caller-provided WebSocket proxy credential.
-	req.Header.Del("X-Pinchtab-Proxy-Authorization")
-	// The forwarder strips inbound credentials before applying this trusted token.
-	token := inst.authToken
-	if token == "" && !inst.Attached {
-		token = o.cfgToken()
-	}
-	if token != "" {
-		bearer := "Bearer " + token
-		req.Header.Set("Authorization", bearer)
-	}
-	// Mark spawned-child hops as trusted-internal-proxy so the instance
-	// honors X-PinchTab-* identity headers we propagate. Attached external
-	// bridges have their own auth domain and won't recognize the token,
-	// which is the desired behavior.
-	if o.hopIsTrusted(inst) {
-		req.Header.Set(handlers.InternalTokenHeader, o.internalToken)
+func (o *Orchestrator) applyInstanceAuth(req *http.Request, _ *InstanceInternal) {
+	if req != nil {
+		req.Header.Del("X-Pinchtab-Proxy-Authorization")
+		req.Header.Del("Authorization")
 	}
 }
 
-func (o *Orchestrator) hopIsTrusted(inst *InstanceInternal) bool {
-	return !inst.Attached && inst.authToken == "" && o.internalToken != ""
-}
-
-// ResolveTabInstance returns the localhost port of the instance that owns tabID, so the
-// scheduler can use the orchestrator as its InstanceResolver and get port resolution and hop
-// auth from one owner.
-func (o *Orchestrator) ResolveTabInstance(tabID string) (string, error) {
-	inst, err := o.instanceMgr.FindInstanceByTabID(tabID)
-	if err != nil {
-		return "", fmt.Errorf("tab %q not found: %w", tabID, err)
+// ResolveTabInstance resolves an active workspace-owned tab handle for scheduler dispatch.
+func (o *Orchestrator) ResolveTabInstance(key workspace.WorkspaceKey, handle string) (*url.URL, string, error) {
+	if strings.TrimSpace(key.ProfileID) == "" || strings.TrimSpace(key.WorkspaceID) == "" {
+		return nil, "", fmt.Errorf("profileId and workspaceId are required")
 	}
-	return inst.Port, nil
-}
-
-// AuthorizeTabRequest applies the same per-instance hop auth the proxy uses (bearer token,
-// plus the internal token on trusted child hops) to a request the scheduler sends directly to
-// the instance that owns tabID. It is the one owner of that decision; callers must not
-// re-derive it or read the token from the environment.
-func (o *Orchestrator) AuthorizeTabRequest(tabID string, req *http.Request) error {
-	inst, err := o.instanceMgr.FindInstanceByTabID(tabID)
-	if err != nil {
-		return fmt.Errorf("tab %q not found: %w", tabID, err)
+	binding, ok := o.bindings.ResolveOwned(key, handle)
+	if !ok {
+		return nil, "", fmt.Errorf("tab %q not found", handle)
 	}
 	o.mu.RLock()
-	internal := o.instances[inst.ID]
-	o.mu.RUnlock()
-	if internal == nil {
-		return fmt.Errorf("instance %q for tab %q is no longer tracked", inst.ID, tabID)
+	var inst InstanceInternal
+	if current := o.instances[binding.InstanceID]; current != nil {
+		inst = *current
 	}
-	o.applyInstanceAuth(req, internal)
-	return nil
+	o.mu.RUnlock()
+	if inst.ProfileID != key.ProfileID || inst.Status != "running" || !instanceIsActive(&inst) {
+		return nil, "", fmt.Errorf("tab %q not found", handle)
+	}
+	base, err := o.parseHTTPInstanceURL(inst.URL, "")
+	if _, portErr := parsePortNumber(inst.Port); portErr != nil || err != nil ||
+		base.Scheme != "http" || !isAllowedProbeHost(base.Hostname()) || base.Port() != inst.Port {
+		return nil, "", fmt.Errorf("tab %q has no valid local bridge endpoint", handle)
+	}
+	current, ok := o.bindings.ResolveOwned(key, handle)
+	if !ok || current != binding {
+		return nil, "", fmt.Errorf("tab %q not found", handle)
+	}
+	return base, binding.TargetID, nil
 }
 
 func classifyLaunchError(err error) int {

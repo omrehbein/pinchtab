@@ -11,7 +11,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/safelog"
 )
 
-// SetConfigValue sets a dotted path in FileConfig (e.g., "server.port", "instanceDefaults.mode").
+// SetConfigValue sets a dotted path in FileConfig (e.g., "server.stateDir", "instanceDefaults.mode").
 // The section vocabulary lives once, in configSections.
 func SetConfigValue(fc *FileConfig, path string, value string) error {
 	section, field, err := lookupConfigSection(path)
@@ -23,10 +23,6 @@ func SetConfigValue(fc *FileConfig, path string, value string) error {
 
 func setServerField(s *ServerConfig, field, value string) error {
 	switch field {
-	case "port":
-		s.Port = value
-	case "bind":
-		s.Bind = value
 	case "stateDir":
 		s.StateDir = value
 	case "logLevel":
@@ -58,18 +54,6 @@ func setServerField(s *ServerConfig, field, value string) error {
 			return fmt.Errorf("server.trustProxyHeaders must be true or false: %w", err)
 		}
 		s.TrustProxyHeaders = &b
-	case "cookieSecure":
-		v := strings.ToLower(strings.TrimSpace(value))
-		if v == "" || v == "auto" || v == "null" {
-			// Unset to enable auto-detect behavior (tri-state: nil = auto-detect).
-			s.CookieSecure = nil
-			return nil
-		}
-		b, err := parseBool(value)
-		if err != nil {
-			return fmt.Errorf("server.cookieSecure must be true or false (or empty/auto/null to unset): %w", err)
-		}
-		s.CookieSecure = &b
 	default:
 		return fmt.Errorf("unknown field server.%s", field)
 	}
@@ -309,13 +293,6 @@ func setActivityEventField(e *ActivityEventsFileConfig, field, value string) err
 	return nil
 }
 
-func setSessionsField(s *SessionsFileConfig, field, value string) error {
-	if strings.HasPrefix(field, "dashboard.") {
-		return setDashboardSessionField(&s.Dashboard, strings.TrimPrefix(field, "dashboard."), value)
-	}
-	return fmt.Errorf("unknown field sessions.%s", field)
-}
-
 // setAgentsField is the write half of getAgentsField. mode is stored as given
 // and left to ValidateFileConfig, which is where every other enumerated string in this
 // editor is checked — a second vocabulary here would be a copy of the validator's.
@@ -331,50 +308,6 @@ func setAgentsField(s *WorkspaceFileConfig, field, value string) error {
 		s.Mode = value
 	default:
 		return fmt.Errorf("unknown field agents.%s", field)
-	}
-	return nil
-}
-
-func setDashboardSessionField(s *DashboardSessionFileConfig, field, value string) error {
-	switch field {
-	case "persist":
-		b, err := parseBool(value)
-		if err != nil {
-			return fmt.Errorf("sessions.dashboard.persist: %w", err)
-		}
-		s.Persist = &b
-	case "idleTimeoutSec":
-		n, err := strconv.Atoi(value)
-		if err != nil {
-			return fmt.Errorf("sessions.dashboard.idleTimeoutSec must be a number: %w", err)
-		}
-		s.IdleTimeoutSec = &n
-	case "maxLifetimeSec":
-		n, err := strconv.Atoi(value)
-		if err != nil {
-			return fmt.Errorf("sessions.dashboard.maxLifetimeSec must be a number: %w", err)
-		}
-		s.MaxLifetimeSec = &n
-	case "elevationWindowSec":
-		n, err := strconv.Atoi(value)
-		if err != nil {
-			return fmt.Errorf("sessions.dashboard.elevationWindowSec must be a number: %w", err)
-		}
-		s.ElevationWindowSec = &n
-	case "persistElevationAcrossRestart":
-		b, err := parseBool(value)
-		if err != nil {
-			return fmt.Errorf("sessions.dashboard.persistElevationAcrossRestart: %w", err)
-		}
-		s.PersistElevationAcrossRestart = &b
-	case "requireElevation":
-		b, err := parseBool(value)
-		if err != nil {
-			return fmt.Errorf("sessions.dashboard.requireElevation: %w", err)
-		}
-		s.RequireElevation = &b
-	default:
-		return fmt.Errorf("unknown field sessions.dashboard.%s", field)
 	}
 	return nil
 }

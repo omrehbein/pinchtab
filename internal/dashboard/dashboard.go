@@ -3,7 +3,6 @@ package dashboard
 import (
 	"context"
 	"embed"
-	"os"
 	"sort"
 	"sync"
 	"time"
@@ -11,13 +10,6 @@ import (
 	apiTypes "github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 )
-
-func envWithFallback(newKey, oldKey string) string {
-	if v := os.Getenv(newKey); v != "" {
-		return v
-	}
-	return os.Getenv(oldKey)
-}
 
 type DashboardConfig struct {
 	IdleTimeout       time.Duration
@@ -41,14 +33,13 @@ type InstanceLister interface {
 }
 
 type Dashboard struct {
-	cfg            DashboardConfig
-	activityConns  map[chan apiTypes.ActivityEvent]struct{}
-	sysConns       map[chan SystemEvent]struct{}
-	cancel         context.CancelFunc
-	instances      InstanceLister
-	monitoring     MonitoringSource
-	serverMetrics  ServerMetricsProvider
-	childAuthToken string
+	cfg           DashboardConfig
+	activityConns map[chan apiTypes.ActivityEvent]struct{}
+	sysConns      map[chan SystemEvent]struct{}
+	cancel        context.CancelFunc
+	instances     InstanceLister
+	monitoring    MonitoringSource
+	serverMetrics ServerMetricsProvider
 
 	agents         map[string]*apiTypes.Agent
 	recentEvents   *ringBuffer[apiTypes.ActivityEvent]
@@ -90,7 +81,6 @@ func NewDashboard(cfg *DashboardConfig) *Dashboard {
 		activityConns:  make(map[chan apiTypes.ActivityEvent]struct{}),
 		sysConns:       make(map[chan SystemEvent]struct{}),
 		cancel:         cancel,
-		childAuthToken: envWithFallback("PINCHTAB_TOKEN", "BRIDGE_TOKEN"),
 		agents:         make(map[string]*apiTypes.Agent),
 		recentEvents:   newRingBuffer[apiTypes.ActivityEvent](200),
 		seenEventIDs:   make(map[string]struct{}),

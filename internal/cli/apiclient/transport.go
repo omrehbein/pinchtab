@@ -7,12 +7,12 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/api/types"
+	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/workspace"
 	"golang.org/x/net/http/httpguts"
 )
@@ -26,6 +26,7 @@ type request struct {
 	query   url.Values
 	body    map[string]any
 	headers map[string]string
+	owner   *workspace.WorkspaceKey
 	base    string
 	quiet   bool
 	vocab   *vocabCapture
@@ -59,6 +60,11 @@ func WithHeaders(headers map[string]string) RequestOption {
 	return func(r *request) { r.headers = headers }
 }
 
+// WithWorkspaceKey supplies the validated ownership pair for a scoped CLI request.
+func WithWorkspaceKey(key workspace.WorkspaceKey) RequestOption {
+	return func(r *request) { r.owner = &key }
+}
+
 func Quiet() RequestOption {
 	return func(r *request) { r.quiet = true }
 }
@@ -83,16 +89,23 @@ func buildURL(base, path string, params url.Values) string {
 // doRequest builds and executes the request and reads the body. It does NOT
 // interpret the status code or print anything — callers apply their own
 // error/render policy.
-func doRequest(client *http.Client, token string, r request) (int, []byte, error) {
+func doRequest(client *http.Client, r request) (int, []byte, error) {
 	req, err := r.httpRequest()
 	if err != nil {
 		return 0, nil, err
 	}
-	if err := setClientHeaders(req, token); err != nil {
-		return 0, nil, err
-	}
 	r.applyHeaders(req)
-	return r.readResponse(client.Do(req))
+	if r.owner != nil {
+		return r.readResponse(DoWorkspaceRequest(client, req, *r.owner))
+	}
+	if !globalCLIRequest(req) {
+		return 0, nil, fmt.Errorf("profileId and workspaceId are required for %s %s", req.Method, req.URL.EscapedPath())
+	}
+	return r.readResponse(DoGlobalRequest(client, req))
+}
+
+func globalCLIRequest(req *http.Request) bool {
+	return handlers.IsGlobalWorkspaceRoute(req.Method, req.URL.Path)
 }
 
 func (r request) httpRequest() (*http.Request, error) {
@@ -193,7 +206,7 @@ func doClientRequest(client *http.Client, req *http.Request, key *workspace.Work
 func stripReservedClientHeaders(headers http.Header) {
 	for name := range headers {
 		switch http.CanonicalHeaderKey(name) {
-		case "Authorization", "Proxy-Authorization", "Cookie", activity.HeaderWorkspaceID, activity.HeaderCredentialID:
+		case "Authorization", "Proxy-Authorization", "Cookie", activity.HeaderWorkspaceID, "X-Pinchtab-Credential-Id":
 			delete(headers, name)
 		default:
 			if strings.HasPrefix(http.CanonicalHeaderKey(name), types.HeaderPrefix) {
@@ -203,38 +216,5 @@ func stripReservedClientHeaders(headers http.Header) {
 	}
 }
 
-// ResolveWorkspaceToken preserves exact credential bytes and rejects conflicting aliases.
-func ResolveWorkspaceToken(values ...string) (string, error) {
-	var selected string
-	for _, value := range values {
-		if value == "" {
-			continue
-		}
-		if selected != "" && selected != value {
-			return "", fmt.Errorf("conflicting workspace credentials")
-		}
-		selected = value
-	}
-	return selected, nil
-}
-
-// WorkspaceTokenFromEnv resolves the primary token and legacy input aliases once.
-func WorkspaceTokenFromEnv() (string, error) {
-	return ResolveWorkspaceToken(os.Getenv("BROWSER_WORKSPACE_TOKEN"), os.Getenv("PINCHTAB_AGENT_TOKEN"), os.Getenv("PINCHTAB_SESSION"))
-}
-func setClientHeaders(req *http.Request, token string) error {
-	workspaceToken, err := WorkspaceTokenFromEnv()
-	if err != nil {
-		return err
-	}
-	req.Header.Set(types.HeaderSource, "client")
-	if token == "" {
-		return nil
-	}
-	if token == workspaceToken || strings.HasPrefix(token, "ses_") {
-		req.Header.Set("Authorization", "Workspace "+token)
-	} else {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	return nil
-}
+// WorkspaceTokenFromEnv remains callable until legacy consumers are removed; it reads no credential input.
+func WorkspaceTokenFromEnv() (string, error) { return "", nil }

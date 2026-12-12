@@ -12,15 +12,15 @@ import (
 )
 
 // TabList lists all open tabs.
-func TabList(client *http.Client, base, token string, cmd *cobra.Command) {
+func TabList(client *http.Client, base string, cmd *cobra.Command) {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/tabs", nil)
+		apiclient.DoGet(client, base, "", "/tabs", nil)
 		return
 	}
 
 	// Terse: one line per tab: [*]<id>\t<url>\t<title>
-	body := apiclient.DoGetRaw(client, base, token, "/tabs", nil)
+	body := apiclient.DoGetRaw(client, base, "", "/tabs", nil)
 	var tabs []map[string]any
 	if err := json.Unmarshal(body, &tabs); err != nil {
 		fmt.Println(string(body))
@@ -40,26 +40,26 @@ func TabList(client *http.Client, base, token string, cmd *cobra.Command) {
 }
 
 // TabClose closes a tab by ID.
-func TabClose(client *http.Client, base, token string, tabID string, cmd *cobra.Command) {
+func TabClose(client *http.Client, base string, tabID string, cmd *cobra.Command) {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, "/close", map[string]any{"tabId": tabID})
+		apiclient.DoPost(client, base, "", "/close", map[string]any{"tabId": tabID})
 		return
 	}
 
-	apiclient.DoPostQuiet(client, base, token, "/close", map[string]any{"tabId": tabID})
+	apiclient.DoPostQuiet(client, base, "", "/close", map[string]any{"tabId": tabID})
 	output.Success()
 }
 
 // TabCloseAll closes all browser tabs.
-func TabCloseAll(client *http.Client, base, token string, cmd *cobra.Command) {
+func TabCloseAll(client *http.Client, base string, cmd *cobra.Command) {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, "/close", map[string]any{"all": true})
+		apiclient.DoPost(client, base, "", "/close", map[string]any{"all": true})
 		return
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, "/close", map[string]any{"all": true})
+	result := apiclient.DoPostQuiet(client, base, "", "/close", map[string]any{"all": true})
 	closed, _ := result["closed"].(float64)
 	failed, _ := result["failed"].(float64)
 	output.Value(fmt.Sprintf("closed %.0f, failed %.0f", closed, failed))
@@ -67,15 +67,15 @@ func TabCloseAll(client *http.Client, base, token string, cmd *cobra.Command) {
 
 // TabFocus switches to a tab by ID, making it the active tab
 // for subsequent commands.
-func TabFocus(client *http.Client, base, token string, tabID string, cmd *cobra.Command) string {
-	resolvedTabID, err := resolveTabReference(client, base, token, tabID)
+func TabFocus(client *http.Client, base string, tabID string, cmd *cobra.Command) string {
+	resolvedTabID, err := resolveTabReference(client, base, tabID)
 	if err != nil {
 		cli.Fatal("%v", err)
 	}
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		result := apiclient.DoPost(client, base, token, "/tab", map[string]any{
+		result := apiclient.DoPost(client, base, "", "/tab", map[string]any{
 			"action": "focus",
 			"tabId":  resolvedTabID,
 		})
@@ -85,7 +85,7 @@ func TabFocus(client *http.Client, base, token string, tabID string, cmd *cobra.
 		return resolvedTabID
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, "/tab", map[string]any{
+	result := apiclient.DoPostQuiet(client, base, "", "/tab", map[string]any{
 		"action": "focus",
 		"tabId":  resolvedTabID,
 	})
@@ -98,7 +98,7 @@ func TabFocus(client *http.Client, base, token string, tabID string, cmd *cobra.
 }
 
 // TabHandoff pauses automation on a tab for manual operator intervention.
-func TabHandoff(client *http.Client, base, token, tabID, reason string, timeoutMS int, cmd *cobra.Command) {
+func TabHandoff(client *http.Client, base, tabID, reason string, timeoutMS int, cmd *cobra.Command) {
 	body := map[string]any{}
 	if reason != "" {
 		body["reason"] = reason
@@ -108,10 +108,10 @@ func TabHandoff(client *http.Client, base, token, tabID, reason string, timeoutM
 	}
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, fmt.Sprintf("/tabs/%s/handoff", tabID), body)
+		apiclient.DoPost(client, base, "", fmt.Sprintf("/tabs/%s/handoff", tabID), body)
 		return
 	}
-	apiclient.DoPostQuiet(client, base, token, fmt.Sprintf("/tabs/%s/handoff", tabID), body)
+	apiclient.DoPostQuiet(client, base, "", fmt.Sprintf("/tabs/%s/handoff", tabID), body)
 	output.Value("paused")
 	if reason != "" {
 		output.Hint(fmt.Sprintf("reason: %s", reason))
@@ -119,28 +119,28 @@ func TabHandoff(client *http.Client, base, token, tabID, reason string, timeoutM
 }
 
 // TabResume resumes automation on a tab after manual intervention.
-func TabResume(client *http.Client, base, token, tabID, status string, cmd *cobra.Command) {
+func TabResume(client *http.Client, base, tabID, status string, cmd *cobra.Command) {
 	body := map[string]any{}
 	if status != "" {
 		body["status"] = status
 	}
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, fmt.Sprintf("/tabs/%s/resume", tabID), body)
+		apiclient.DoPost(client, base, "", fmt.Sprintf("/tabs/%s/resume", tabID), body)
 		return
 	}
-	apiclient.DoPostQuiet(client, base, token, fmt.Sprintf("/tabs/%s/resume", tabID), body)
+	apiclient.DoPostQuiet(client, base, "", fmt.Sprintf("/tabs/%s/resume", tabID), body)
 	output.Value("resumed")
 }
 
 // TabHandoffStatus shows whether a tab is in paused_handoff or active state.
-func TabHandoffStatus(client *http.Client, base, token, tabID string, cmd *cobra.Command) {
+func TabHandoffStatus(client *http.Client, base, tabID string, cmd *cobra.Command) {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, fmt.Sprintf("/tabs/%s/handoff", tabID), nil)
+		apiclient.DoGet(client, base, "", fmt.Sprintf("/tabs/%s/handoff", tabID), nil)
 		return
 	}
-	body := apiclient.DoGetRaw(client, base, token, fmt.Sprintf("/tabs/%s/handoff", tabID), nil)
+	body := apiclient.DoGetRaw(client, base, "", fmt.Sprintf("/tabs/%s/handoff", tabID), nil)
 	var result map[string]any
 	if err := json.Unmarshal(body, &result); err != nil {
 		fmt.Println(string(body))

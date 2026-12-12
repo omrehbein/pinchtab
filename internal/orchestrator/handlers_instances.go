@@ -428,7 +428,6 @@ func (o *Orchestrator) handleAttachBridge(w http.ResponseWriter, r *http.Request
 	var req struct {
 		BaseURL string `json:"baseUrl"`
 		Name    string `json:"name,omitempty"`
-		Token   string `json:"token,omitempty"`
 		Browser string `json:"browser,omitempty"`
 	}
 
@@ -445,14 +444,14 @@ func (o *Orchestrator) handleAttachBridge(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	if err := o.probeAttachBridge(req.BaseURL, req.Token); err != nil {
+	if err := o.probeAttachBridge(req.BaseURL); err != nil {
 		httpx.Error(w, 502, err)
 		return
 	}
 
 	name := defaultAttachName(req.Name, "bridge")
 
-	inst, created, err := o.AttachBridgeWithOptions(name, req.BaseURL, req.Token, attachOpts)
+	inst, created, err := o.AttachBridgeWithOptions(name, req.BaseURL, attachOpts)
 	if err != nil {
 		writeLaunchError(w, err)
 		return
@@ -495,7 +494,7 @@ func auditAndRespondAttach(w http.ResponseWriter, r *http.Request, inst *bridge.
 }
 
 // The baseURL MUST have been validated by validateAttachURL before calling this.
-func (o *Orchestrator) probeAttachBridge(baseURL, token string) error {
+func (o *Orchestrator) probeAttachBridge(baseURL string) error {
 	targetBaseURL, err := o.validatedHealthProbeBaseURL(strings.TrimRight(baseURL, "/"), "", healthProbePolicyAttachAllowlist)
 	if err != nil {
 		return fmt.Errorf("invalid bridge baseUrl: %w", err)
@@ -504,9 +503,6 @@ func (o *Orchestrator) probeAttachBridge(baseURL, token string) error {
 	req, err := http.NewRequest(http.MethodGet, healthProbeURL(targetBaseURL), nil)
 	if err != nil {
 		return fmt.Errorf("build bridge health request: %w", err)
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := o.healthClientWithoutRedirect().Do(req)
 	if err != nil {

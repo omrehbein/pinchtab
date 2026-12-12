@@ -18,20 +18,10 @@ import (
 // Each method targets a specific bridge endpoint.
 type BridgeClient struct {
 	client *http.Client
-
-	// Only the legacy global discovery path uses this callback.
-	authorizeDiscovery func(*http.Request)
 }
 
 func NewBridgeClient() *BridgeClient {
 	return &BridgeClient{client: &http.Client{Timeout: httpx.MaxNavigationHTTPDuration}}
-}
-
-// NewBridgeClientWithAuth retains legacy global discovery until its caller migrates.
-func NewBridgeClientWithAuth(authorize func(*http.Request)) *BridgeClient {
-	bc := NewBridgeClient()
-	bc.authorizeDiscovery = authorize
-	return bc
 }
 
 // doOwned requires the request context from workspace ingress, never a default pair.
@@ -67,9 +57,6 @@ func (bc *BridgeClient) FetchTabs(instanceURL string) ([]bridge.InstanceTab, err
 	req, err := http.NewRequest(http.MethodGet, instanceURL+"/tabs", nil)
 	if err != nil {
 		return nil, fmt.Errorf("fetch tabs request: %w", err)
-	}
-	if bc.authorizeDiscovery != nil {
-		bc.authorizeDiscovery(req)
 	}
 	resp, err := bc.client.Do(req)
 	if err != nil {

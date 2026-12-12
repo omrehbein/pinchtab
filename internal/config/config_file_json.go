@@ -13,23 +13,18 @@ type fileConfigJSON struct {
 	Timeouts         timeoutsConfigJSON          `json:"timeouts"`
 	Scheduler        schedulerFileConfigJSON     `json:"scheduler"`
 	Observability    observabilityFileConfigJSON `json:"observability"`
-	Sessions         sessionsFileConfigJSON      `json:"sessions"`
 	Workspaces       agentConfigJSON             `json:"workspaces"`
 	Agents           agentConfigJSON             `json:"agents"`
 	AutoSolver       autoSolverFileConfigJSON    `json:"autoSolver,omitempty"`
 }
 
 type serverConfigJSON struct {
-	Port                      string `json:"port"`
-	Bind                      string `json:"bind"`
-	Token                     string `json:"token"`
 	StateDir                  string `json:"stateDir"`
 	LogLevel                  string `json:"logLevel,omitempty"`
 	NetworkBufferSize         *int   `json:"networkBufferSize,omitempty"`
 	RetainNetworkBodies       *bool  `json:"retainNetworkBodies,omitempty"`
 	RetainNetworkBodyMaxBytes *int   `json:"retainNetworkBodyMaxBytes,omitempty"`
 	TrustProxyHeaders         *bool  `json:"trustProxyHeaders,omitempty"`
-	CookieSecure              *bool  `json:"cookieSecure,omitempty"`
 }
 
 type browserConfigJSON struct {
@@ -187,11 +182,6 @@ type activityEventsConfigJSON struct {
 	Other        *bool `json:"other,omitempty"`
 }
 
-type sessionsFileConfigJSON struct {
-	Agent     agentConfigJSON            `json:"agent"`
-	Dashboard dashboardSessionConfigJSON `json:"dashboard"`
-}
-
 // agentConfigJSON mirrors WorkspaceFileConfig. Its absence is why
 // `config patch {"agents":{"enabled":true}}` answered success and wrote
 // nothing: the update path patches the existing file object with the marshalled map, so
@@ -200,15 +190,6 @@ type sessionsFileConfigJSON struct {
 type agentConfigJSON struct {
 	Enabled *bool  `json:"enabled,omitempty"`
 	Mode    string `json:"mode,omitempty"`
-}
-
-type dashboardSessionConfigJSON struct {
-	Persist                       *bool `json:"persist,omitempty"`
-	IdleTimeoutSec                *int  `json:"idleTimeoutSec,omitempty"`
-	MaxLifetimeSec                *int  `json:"maxLifetimeSec,omitempty"`
-	ElevationWindowSec            *int  `json:"elevationWindowSec,omitempty"`
-	PersistElevationAcrossRestart *bool `json:"persistElevationAcrossRestart,omitempty"`
-	RequireElevation              *bool `json:"requireElevation,omitempty"`
 }
 
 type autoSolverFileConfigJSON struct {

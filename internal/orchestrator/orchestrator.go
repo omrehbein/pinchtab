@@ -2,8 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"log/slog"
 	"net/http"
 	"sync"
@@ -36,8 +34,10 @@ type Orchestrator struct {
 	runner            HostRunner
 	mu                sync.RWMutex
 	client            *http.Client
-	internalToken     string
 	bindings          *Bindings
+
+	// workspaceStateDir is fixed to the dashboard pair registry at startup.
+	workspaceStateDir string
 	// detachedStops tracks async failed-attempt teardowns so tests (and
 	// shutdown paths) can wait for them instead of leaking goroutines that
 	// race with stubbed package vars.
@@ -117,7 +117,6 @@ type InstanceInternal struct {
 	URL   string
 	Error string
 
-	authToken     string
 	cdpPort       int
 	cmd           Cmd
 	pendingAttach bool
@@ -153,37 +152,23 @@ var waitForChildBridgeHealthyFunc = func(o *Orchestrator, inst *InstanceInternal
 	return o.waitForChildBridgeHealthy(inst, timeout)
 }
 
-// generateInternalToken returns a random hex string used as the shared
-// secret between the orchestrator and its spawned instances. The token
-// authorizes orchestrator → instance proxy hops as trusted-internal,
-// allowing X-PinchTab-* identity headers to flow through.
-func generateInternalToken() string {
-	b := make([]byte, 32)
-	if _, err := rand.Read(b); err != nil {
-		// Best effort: an empty token disables trusted-internal-proxy and
-		// falls back to header stripping on the instance side.
-		return ""
-	}
-	return hex.EncodeToString(b)
+func NewOrchestrator(baseDir, workspaceStateDir string) *Orchestrator {
+	return NewOrchestratorWithRunner(baseDir, workspaceStateDir, &LocalRunner{})
 }
 
-func NewOrchestrator(baseDir string) *Orchestrator {
-	return NewOrchestratorWithRunner(baseDir, &LocalRunner{})
-}
-
-func NewOrchestratorWithRunner(baseDir string, runner HostRunner) *Orchestrator {
+func NewOrchestratorWithRunner(baseDir, workspaceStateDir string, runner HostRunner) *Orchestrator {
 	orch := &Orchestrator{
-		instances:     make(map[string]*InstanceInternal),
-		baseDir:       baseDir,
-		binary:        resolveStableBinary(baseDir),
-		runner:        runner,
-		client:        &http.Client{Timeout: httpx.MaxNavigationHTTPDuration},
-		internalToken: generateInternalToken(),
-		bindings:      NewBindings(nil),
-		tabsCache:     NewTabsCache(0, nil),
-		portAllocator: NewPortAllocator(9868, 9968),
-		idMgr:         ids.NewManager(),
-		shutdownCh:    make(chan struct{}),
+		instances:         make(map[string]*InstanceInternal),
+		baseDir:           baseDir,
+		workspaceStateDir: workspaceStateDir,
+		binary:            resolveStableBinary(baseDir),
+		runner:            runner,
+		client:            &http.Client{Timeout: httpx.MaxNavigationHTTPDuration},
+		bindings:          NewBindings(nil),
+		tabsCache:         NewTabsCache(0, nil),
+		portAllocator:     NewPortAllocator(9868, 9968),
+		idMgr:             ids.NewManager(),
+		shutdownCh:        make(chan struct{}),
 	}
 
 	orch.registerInstanceCleanupHook()
@@ -208,27 +193,11 @@ func (o *Orchestrator) registerInstanceCleanupHook() {
 }
 
 func (o *Orchestrator) initInstanceManager() {
-	bridgeClient := instance.NewBridgeClientWithAuth(o.authorizeInstanceRequest)
+	bridgeClient := instance.NewBridgeClient()
 	o.instanceMgr = instance.NewManager(
 		&orchestratorLauncher{orch: o},
 		bridgeClient,
 	)
-}
-
-// authorizeInstanceRequest stamps the target instance's own credential on a
-// request the instance manager built for it. A spawned instance runs the same
-// auth middleware as this process, so a bare call to its /tabs is answered 401 —
-// which the locator's discovery swallowed at debug level, leaving the tab→instance
-// cache to be filled only by lookups that had already succeeded some other way.
-//
-// Resolved per request rather than closed over one token because an attached
-// external bridge authenticates with its own, which applyInstanceAuth knows and a
-// captured server token would not.
-func (o *Orchestrator) authorizeInstanceRequest(req *http.Request) {
-	if o == nil || req == nil {
-		return
-	}
-	o.applyInstanceAuth(req, o.proxyTargetInstance(req.URL))
 }
 
 func (o *Orchestrator) RunMaintenance(ctx context.Context) {
@@ -363,17 +332,6 @@ func (o *Orchestrator) ports() *PortAllocator {
 	o.mu.RLock()
 	defer o.mu.RUnlock()
 	return o.portAllocator
-}
-
-// cfgToken is the child auth token: derived from the published config on every
-// read rather than copied into a field, so a reader cannot observe a token that
-// disagrees with the config in effect.
-func (o *Orchestrator) cfgToken() string {
-	cfg := o.cfg()
-	if cfg == nil {
-		return ""
-	}
-	return cfg.Token
 }
 
 func (o *Orchestrator) AllowsEvaluate() bool {

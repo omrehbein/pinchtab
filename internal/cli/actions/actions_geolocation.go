@@ -12,7 +12,7 @@ import (
 )
 
 // SetGeolocation sets the browser geolocation via the HTTP API.
-func SetGeolocation(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func SetGeolocation(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "ERROR: set geo requires <latitude> <longitude> arguments")
 		os.Exit(2)
@@ -45,7 +45,7 @@ func SetGeolocation(client *http.Client, base, token string, cmd *cobra.Command,
 		path = "/tabs/" + tab + "/emulation/geolocation"
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, body)
+	result := apiclient.DoPostQuiet(client, base, "", path, body)
 	if result == nil {
 		fmt.Fprintln(os.Stderr, "ERROR: set geo failed")
 		os.Exit(2)

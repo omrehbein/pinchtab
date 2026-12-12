@@ -1,6 +1,7 @@
 import type { ActivityLogEvent, ActivityLogResponse } from "../generated/types";
 
 export type DashboardActivityEvent = ActivityLogEvent & {
+  sessionId?: string;
   channel?: string;
   message?: string;
   progress?: number;

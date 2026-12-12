@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func PDF(client *http.Client, base, token string, cmd *cobra.Command) {
+func PDF(client *http.Client, base string, cmd *cobra.Command) {
 	params := url.Values{}
 	params.Set("raw", "true")
 
@@ -78,9 +78,9 @@ func PDF(client *http.Client, base, token string, cmd *cobra.Command) {
 
 	var data []byte
 	if tabID != "" {
-		data = apiclient.DoGetRaw(client, base, token, fmt.Sprintf("/tabs/%s/pdf", tabID), params)
+		data = apiclient.DoGetRaw(client, base, "", fmt.Sprintf("/tabs/%s/pdf", tabID), params)
 	} else {
-		data = apiclient.DoGetRaw(client, base, token, "/pdf", params)
+		data = apiclient.DoGetRaw(client, base, "", "/pdf", params)
 	}
 	if data == nil {
 		return

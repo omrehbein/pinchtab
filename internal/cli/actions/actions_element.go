@@ -19,7 +19,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func Action(client *http.Client, base, token, kind, selectorArg string, cmd *cobra.Command) {
+func Action(client *http.Client, base, kind, selectorArg string, cmd *cobra.Command) {
 	body := map[string]any{"kind": kind}
 
 	css, _ := cmd.Flags().GetString("css")
@@ -93,7 +93,7 @@ func Action(client *http.Client, base, token, kind, selectorArg string, cmd *cob
 		body["humanize"] = v
 	}
 
-	postAction(client, base, token, cmd, body)
+	postAction(client, base, cmd, body)
 }
 
 // setSelectorBody parses a unified selector string and sets the appropriate
@@ -114,11 +114,11 @@ func setSelectorBody(body map[string]any, s string) {
 	}
 }
 
-func postAction(client *http.Client, base, token string, cmd *cobra.Command, body map[string]any) {
-	postActionWithHeaders(client, base, token, cmd, body, nil)
+func postAction(client *http.Client, base string, cmd *cobra.Command, body map[string]any) {
+	postActionWithHeaders(client, base, cmd, body, nil)
 }
 
-func postActionWithHeaders(client *http.Client, base, token string, cmd *cobra.Command, body map[string]any, headers map[string]string) {
+func postActionWithHeaders(client *http.Client, base string, cmd *cobra.Command, body map[string]any, headers map[string]string) {
 	tabID, _ := cmd.Flags().GetString("tab")
 	path := "/action"
 	if tabID != "" {
@@ -135,23 +135,23 @@ func postActionWithHeaders(client *http.Client, base, token string, cmd *cobra.C
 	opts := []apiclient.RequestOption{apiclient.WithHeaders(headers), apiclient.CaptureVocab(namedNoTab(cmd))}
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, path, body, opts...)
+		apiclient.DoPost(client, base, "", path, body, opts...)
 		return
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, body, opts...)
+	result := apiclient.DoPostQuiet(client, base, "", path, body, opts...)
 	kind, _ := body["kind"].(string)
 	printActionResult(kind, result)
 
 	snap, _ := cmd.Flags().GetBool("snap")
 	snapDiff, _ := cmd.Flags().GetBool("snap-diff")
 	if snap || snapDiff {
-		fetchAndPrintSnapshot(client, base, token, cmd, tabID, snapDiff)
+		fetchAndPrintSnapshot(client, base, cmd, tabID, snapDiff)
 	}
 
 	text, _ := cmd.Flags().GetBool("text")
 	if text {
-		fetchAndPrintText(client, base, token, tabID)
+		fetchAndPrintText(client, base, tabID)
 	}
 }
 
@@ -164,7 +164,7 @@ func namedNoTab(cmd *cobra.Command) bool {
 // a transport or HTTP failure warns on stderr and returns, never exits: this tail
 // runs after an action that already succeeded, so a cosmetic snapshot failure
 // must not turn a successful action into a non-zero exit.
-func fetchAndPrintSnapshot(client *http.Client, base, token string, cmd *cobra.Command, tabID string, diff bool) {
+func fetchAndPrintSnapshot(client *http.Client, base string, cmd *cobra.Command, tabID string, diff bool) {
 	params := url.Values{"filter": {"interactive"}, "format": {"compact"}}
 	if diff {
 		params.Set("diff", "true")
@@ -172,7 +172,7 @@ func fetchAndPrintSnapshot(client *http.Client, base, token string, cmd *cobra.C
 	if tabID != "" {
 		params.Set("tabId", tabID)
 	}
-	body, err := apiclient.DoRawE(client, base, token, http.MethodGet, "/snapshot", apiclient.WithQuery(params), apiclient.CaptureVocab(namedNoTab(cmd)))
+	body, err := apiclient.DoRawE(client, base, "", http.MethodGet, "/snapshot", apiclient.WithQuery(params), apiclient.CaptureVocab(namedNoTab(cmd)))
 	var statusErr *apiclient.StatusError
 	switch {
 	case errors.As(err, &statusErr):
@@ -184,12 +184,12 @@ func fetchAndPrintSnapshot(client *http.Client, base, token string, cmd *cobra.C
 	}
 }
 
-func fetchAndPrintText(client *http.Client, base, token, tabID string) {
+func fetchAndPrintText(client *http.Client, base, tabID string) {
 	path := "/text"
 	if tabID != "" {
 		path = "/tabs/" + tabID + "/text"
 	}
-	body := apiclient.DoGetRaw(client, base, token, path, nil)
+	body := apiclient.DoGetRaw(client, base, "", path, nil)
 	var result struct {
 		Text string `json:"text"`
 	}
@@ -348,7 +348,7 @@ func applyMouseTarget(body map[string]any, selectorArg string, cmd *cobra.Comman
 	return false
 }
 
-func MouseAction(client *http.Client, base, token, kind string, args []string, cmd *cobra.Command) {
+func MouseAction(client *http.Client, base, kind string, args []string, cmd *cobra.Command) {
 	body := map[string]any{"kind": kind}
 
 	if button, _ := cmd.Flags().GetString("button"); button != "" {
@@ -415,7 +415,7 @@ func MouseAction(client *http.Client, base, token, kind string, args []string, c
 		body["humanize"] = v
 	}
 
-	postAction(client, base, token, cmd, body)
+	postAction(client, base, cmd, body)
 }
 
 type dragTarget struct {
@@ -454,7 +454,7 @@ func actionBodyForTarget(kind string, target dragTarget) map[string]any {
 	return body
 }
 
-func Drag(client *http.Client, base, token string, args []string, cmd *cobra.Command) {
+func Drag(client *http.Client, base string, args []string, cmd *cobra.Command) {
 	hasDragX := cmd.Flags().Changed("drag-x")
 	hasDragY := cmd.Flags().Changed("drag-y")
 
@@ -471,7 +471,7 @@ func Drag(client *http.Client, base, token string, args []string, cmd *cobra.Com
 		if button, _ := cmd.Flags().GetString("button"); button != "" {
 			body["button"] = button
 		}
-		postAction(client, base, token, cmd, body)
+		postAction(client, base, cmd, body)
 		return
 	}
 
@@ -484,7 +484,7 @@ func Drag(client *http.Client, base, token string, args []string, cmd *cobra.Com
 	if button, _ := cmd.Flags().GetString("button"); button != "" {
 		body["button"] = button
 	}
-	postAction(client, base, token, cmd, body)
+	postAction(client, base, cmd, body)
 }
 
 func setDragDestinationBody(body map[string]any, target dragTarget) {
@@ -496,7 +496,7 @@ func setDragDestinationBody(body map[string]any, target dragTarget) {
 	body["toSelector"] = target.selector
 }
 
-func ActionSimple(client *http.Client, base, token, kind string, args []string, cmd *cobra.Command) {
+func ActionSimple(client *http.Client, base, kind string, args []string, cmd *cobra.Command) {
 	body := map[string]any{"kind": kind}
 
 	switch kind {
@@ -536,5 +536,5 @@ func ActionSimple(client *http.Client, base, token, kind string, args []string, 
 		body["humanize"] = v
 	}
 
-	postAction(client, base, token, cmd, body)
+	postAction(client, base, cmd, body)
 }

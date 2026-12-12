@@ -7,8 +7,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
-const defaultPort = "9867"
-
 // RuntimeConfig holds all runtime settings used throughout the application.
 // This is the single source of truth for configuration at runtime.
 type RuntimeConfig struct {
@@ -16,10 +14,9 @@ type RuntimeConfig struct {
 	Port              string
 	InstancePortStart int // Starting port for instances (default 9868)
 	InstancePortEnd   int // Ending port for instances (default 9968)
-	Token             string
 	StateDir          string
 	TrustProxyHeaders bool   // Only trust X-Forwarded-*/Forwarded headers when behind a trusted reverse proxy
-	CookieSecure      *bool  // Nil = auto-detect based on request scheme/host for backward compatibility
+	CookieSecure      *bool  // Retained for snapshot compatibility; not loaded from configuration.
 	VerboseBanner     bool   // Show the full startup banner and security warnings
 	LogLevel          string // Minimum log level: debug, info (default), warn or error
 	BackgroundMarker  string
@@ -145,28 +142,14 @@ type RuntimeConfig struct {
 
 	Observability ObservabilityConfig
 
-	Sessions   SessionsRuntimeConfig
 	Workspaces WorkspaceRuntimeConfig
 
 	AutoSolver AutoSolverConfig
 }
 
-type SessionsRuntimeConfig struct {
-	Dashboard DashboardSessionRuntimeConfig `json:"dashboard,omitempty"`
-}
-
 type WorkspaceRuntimeConfig struct {
 	Enabled bool   `json:"enabled"`
 	Mode    string `json:"mode"`
-}
-
-type DashboardSessionRuntimeConfig struct {
-	Persist                       bool          `json:"persist,omitempty"`
-	IdleTimeout                   time.Duration `json:"idleTimeout,omitempty"`
-	MaxLifetime                   time.Duration `json:"maxLifetime,omitempty"`
-	ElevationWindow               time.Duration `json:"elevationWindow,omitempty"`
-	PersistElevationAcrossRestart bool          `json:"persistElevationAcrossRestart,omitempty"`
-	RequireElevation              bool          `json:"requireElevation,omitempty"`
 }
 
 type IDPIConfig struct {
@@ -274,16 +257,12 @@ type FileConfig struct {
 	Timeouts         TimeoutsConfig          `json:"timeouts,omitempty"`
 	Scheduler        SchedulerFileConfig     `json:"scheduler,omitempty"`
 	Observability    ObservabilityFileConfig `json:"observability,omitempty"`
-	Sessions         SessionsFileConfig      `json:"sessions,omitempty"`
 	Workspaces       WorkspaceFileConfig     `json:"workspaces,omitempty"`
 	AutoSolver       AutoSolverFileConfig    `json:"autoSolver,omitempty"`
 	Browsers         BrowsersConfig          `json:"browsers,omitempty"`
 }
 
 type ServerConfig struct {
-	Port     string `json:"port,omitempty"`
-	Bind     string `json:"bind,omitempty"`
-	Token    string `json:"token,omitempty"`
 	StateDir string `json:"stateDir,omitempty"`
 	LogLevel string `json:"logLevel,omitempty"`
 	// Engine is no longer supported. Kept for JSON parsing so old configs get a
@@ -293,11 +272,6 @@ type ServerConfig struct {
 	RetainNetworkBodies       *bool  `json:"retainNetworkBodies,omitempty"`
 	RetainNetworkBodyMaxBytes *int   `json:"retainNetworkBodyMaxBytes,omitempty"`
 	TrustProxyHeaders         *bool  `json:"trustProxyHeaders,omitempty"`
-	CookieSecure              *bool  `json:"cookieSecure,omitempty"`
-}
-
-type SessionsFileConfig struct {
-	Dashboard DashboardSessionFileConfig `json:"dashboard,omitempty"`
 }
 
 // DefaultAgentSessionsEnabled is the effective value of agents.enabled
@@ -323,15 +297,6 @@ func (s WorkspaceFileConfig) WorkspaceEnabled() bool {
 type WorkspaceFileConfig struct {
 	Enabled *bool  `json:"enabled,omitempty"`
 	Mode    string `json:"mode,omitempty"`
-}
-
-type DashboardSessionFileConfig struct {
-	Persist                       *bool `json:"persist,omitempty"`
-	IdleTimeoutSec                *int  `json:"idleTimeoutSec,omitempty"`
-	MaxLifetimeSec                *int  `json:"maxLifetimeSec,omitempty"`
-	ElevationWindowSec            *int  `json:"elevationWindowSec,omitempty"`
-	PersistElevationAcrossRestart *bool `json:"persistElevationAcrossRestart,omitempty"`
-	RequireElevation              *bool `json:"requireElevation,omitempty"`
 }
 
 type BrowserConfig struct {

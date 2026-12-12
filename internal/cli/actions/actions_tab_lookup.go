@@ -9,7 +9,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 )
 
-func resolveTabReference(client *http.Client, base, token, ref string) (string, error) {
+func resolveTabReference(client *http.Client, base, ref string) (string, error) {
 	index, err := strconv.Atoi(ref)
 	if err != nil {
 		return ref, nil
@@ -18,7 +18,7 @@ func resolveTabReference(client *http.Client, base, token, ref string) (string, 
 		return "", fmt.Errorf("tab index %d out of range", index)
 	}
 
-	tabIDs, err := listTabIDs(client, base, token)
+	tabIDs, err := listTabIDs(client, base)
 	if err != nil {
 		return "", err
 	}
@@ -28,8 +28,8 @@ func resolveTabReference(client *http.Client, base, token, ref string) (string, 
 	return tabIDs[index-1], nil
 }
 
-func listTabIDs(client *http.Client, base, token string) ([]string, error) {
-	body := apiclient.DoGetRaw(client, base, token, "/tabs", nil)
+func listTabIDs(client *http.Client, base string) ([]string, error) {
+	body := apiclient.DoGetRaw(client, base, "", "/tabs", nil)
 	var resp struct {
 		Tabs []struct {
 			ID string `json:"id"`

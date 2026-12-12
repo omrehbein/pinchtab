@@ -11,7 +11,7 @@ import (
 )
 
 // SetCredentials sets HTTP auth credentials via the HTTP API.
-func SetCredentials(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func SetCredentials(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "ERROR: set credentials requires <username> <password> arguments")
 		os.Exit(2)
@@ -28,7 +28,7 @@ func SetCredentials(client *http.Client, base, token string, cmd *cobra.Command,
 		path = "/tabs/" + tab + "/emulation/credentials"
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, body)
+	result := apiclient.DoPostQuiet(client, base, "", path, body)
 	if result == nil {
 		fmt.Fprintln(os.Stderr, "ERROR: set credentials failed")
 		os.Exit(2)

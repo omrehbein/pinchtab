@@ -2,12 +2,13 @@ package bridge
 
 import (
 	"sort"
+	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (tm *TabManager) RecordTabScope(tabID string, scope workspace.WorkspaceKey, created bool) {
-	if tm == nil || tabID == "" {
+	if tm == nil || tabID == "" || strings.TrimSpace(scope.ProfileID) == "" || strings.TrimSpace(scope.WorkspaceID) == "" {
 		return
 	}
 	tm.mu.Lock()
@@ -26,7 +27,7 @@ func (tm *TabManager) RecordTabScope(tabID string, scope workspace.WorkspaceKey,
 }
 
 func (tm *TabManager) TabsOnlyUsedByCreator(scope workspace.WorkspaceKey) []string {
-	if tm == nil {
+	if tm == nil || strings.TrimSpace(scope.ProfileID) == "" || strings.TrimSpace(scope.WorkspaceID) == "" {
 		return nil
 	}
 	tm.mu.RLock()

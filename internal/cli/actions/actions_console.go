@@ -13,40 +13,40 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func Console(client *http.Client, base, token string, cmd *cobra.Command) {
+func Console(client *http.Client, base string, cmd *cobra.Command) {
 	if v, _ := cmd.Flags().GetBool("clear"); v {
-		ConsoleClear(client, base, token, cmd)
+		ConsoleClear(client, base, cmd)
 		return
 	}
-	readLog(client, base, token, cmd, "/console", "Failed to get console logs", printConsoleLogs)
+	readLog(client, base, cmd, "/console", "Failed to get console logs", printConsoleLogs)
 }
 
-func ConsoleClear(client *http.Client, base, token string, cmd *cobra.Command) {
-	clearLog(client, base, token, cmd, "/console/clear", "Console logs cleared")
+func ConsoleClear(client *http.Client, base string, cmd *cobra.Command) {
+	clearLog(client, base, cmd, "/console/clear", "Console logs cleared")
 }
 
-func Errors(client *http.Client, base, token string, cmd *cobra.Command) {
+func Errors(client *http.Client, base string, cmd *cobra.Command) {
 	if v, _ := cmd.Flags().GetBool("clear"); v {
-		ErrorsClear(client, base, token, cmd)
+		ErrorsClear(client, base, cmd)
 		return
 	}
-	readLog(client, base, token, cmd, "/errors", "Failed to get error logs", printErrorLogs)
+	readLog(client, base, cmd, "/errors", "Failed to get error logs", printErrorLogs)
 }
 
-func ErrorsClear(client *http.Client, base, token string, cmd *cobra.Command) {
-	clearLog(client, base, token, cmd, "/errors/clear", "Error logs cleared")
+func ErrorsClear(client *http.Client, base string, cmd *cobra.Command) {
+	clearLog(client, base, cmd, "/errors/clear", "Error logs cleared")
 }
 
-func readLog(client *http.Client, base, token string, cmd *cobra.Command, path, failMsg string, print func([]byte)) {
+func readLog(client *http.Client, base string, cmd *cobra.Command, path, failMsg string, print func([]byte)) {
 	params := tabParams(cmd)
 	if v, _ := cmd.Flags().GetString("limit"); v != "" {
 		params.Set("limit", v)
 	}
 	if v, _ := cmd.Flags().GetBool("json"); v {
-		apiclient.DoGet(client, base, token, path, params)
+		apiclient.DoGet(client, base, "", path, params)
 		return
 	}
-	result := apiclient.DoGetRaw(client, base, token, path, params)
+	result := apiclient.DoGetRaw(client, base, "", path, params)
 	if result == nil {
 		fmt.Fprintln(os.Stderr, failMsg)
 		os.Exit(1)
@@ -54,8 +54,8 @@ func readLog(client *http.Client, base, token string, cmd *cobra.Command, path, 
 	print(result)
 }
 
-func clearLog(client *http.Client, base, token string, cmd *cobra.Command, path, doneMsg string) {
-	if apiclient.DoPost(client, base, token, path+"?"+tabParams(cmd).Encode(), nil) != nil {
+func clearLog(client *http.Client, base string, cmd *cobra.Command, path, doneMsg string) {
+	if apiclient.DoPost(client, base, "", path+"?"+tabParams(cmd).Encode(), nil) != nil {
 		fmt.Println(doneMsg)
 	}
 }

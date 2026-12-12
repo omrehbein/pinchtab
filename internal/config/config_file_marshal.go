@@ -172,16 +172,12 @@ func (fc FileConfig) MarshalJSON() ([]byte, error) {
 		ConfigVersion: fc.ConfigVersion,
 		Browsers:      browsersConfigJSONFromFile(fc.Browsers),
 		Server: serverConfigJSON{
-			Port:                      fc.Server.Port,
-			Bind:                      fc.Server.Bind,
-			Token:                     fc.Server.Token,
 			StateDir:                  fc.Server.StateDir,
 			LogLevel:                  fc.Server.LogLevel,
 			NetworkBufferSize:         fc.Server.NetworkBufferSize,
 			RetainNetworkBodies:       fc.Server.RetainNetworkBodies,
 			RetainNetworkBodyMaxBytes: fc.Server.RetainNetworkBodyMaxBytes,
 			TrustProxyHeaders:         fc.Server.TrustProxyHeaders,
-			CookieSecure:              fc.Server.CookieSecure,
 		},
 		Browser: browserConfigJSON{
 			Provider:           fc.Browser.Provider, // removed; kept for round-trip fidelity, omitted when empty via omitempty
@@ -270,17 +266,6 @@ func (fc FileConfig) MarshalJSON() ([]byte, error) {
 		},
 		Workspaces: agentConfigJSON{Enabled: fc.Workspaces.Enabled, Mode: fc.Workspaces.Mode},
 		Agents:     agentConfigJSON{Enabled: fc.Workspaces.Enabled, Mode: fc.Workspaces.Mode},
-		Sessions: sessionsFileConfigJSON{
-			Agent: agentConfigJSON{Enabled: fc.Workspaces.Enabled, Mode: fc.Workspaces.Mode},
-			Dashboard: dashboardSessionConfigJSON{
-				Persist:                       fc.Sessions.Dashboard.Persist,
-				IdleTimeoutSec:                fc.Sessions.Dashboard.IdleTimeoutSec,
-				MaxLifetimeSec:                fc.Sessions.Dashboard.MaxLifetimeSec,
-				ElevationWindowSec:            fc.Sessions.Dashboard.ElevationWindowSec,
-				PersistElevationAcrossRestart: fc.Sessions.Dashboard.PersistElevationAcrossRestart,
-				RequireElevation:              fc.Sessions.Dashboard.RequireElevation,
-			},
-		},
 		AutoSolver: autoSolverFileConfigJSON{
 			Enabled:           fc.AutoSolver.Enabled,
 			AutoTrigger:       fc.AutoSolver.AutoTrigger,
@@ -397,7 +382,6 @@ func FileConfigFromRuntime(cfg *RuntimeConfig) FileConfig {
 		MultiInstance:    multiInstanceConfigFromRuntime(cfg),
 		Timeouts:         timeoutsConfigFromRuntime(cfg),
 		Observability:    observabilityConfigFromRuntime(cfg),
-		Sessions:         sessionsConfigFromRuntime(cfg),
 		Workspaces:       WorkspaceFileConfig{Enabled: ptr(cfg.Workspaces.Enabled), Mode: cfg.Workspaces.Mode},
 		AutoSolver:       autoSolverConfigFromRuntime(cfg),
 		Browsers:         BrowsersConfig{Default: browsersDefault, Available: cloneStringSlice(cfg.BrowsersAvailable)},
@@ -408,16 +392,12 @@ func FileConfigFromRuntime(cfg *RuntimeConfig) FileConfig {
 
 func serverConfigFromRuntime(cfg *RuntimeConfig) ServerConfig {
 	return ServerConfig{
-		Port:                      cfg.Port,
-		Bind:                      cfg.Bind,
-		Token:                     cfg.Token,
 		StateDir:                  cfg.StateDir,
 		LogLevel:                  cfg.LogLevel,
 		NetworkBufferSize:         intPtrIfPositive(cfg.NetworkBufferSize),
 		RetainNetworkBodies:       ptr(cfg.RetainNetworkBodies),
 		RetainNetworkBodyMaxBytes: ptr(cfg.RetainNetworkBodyMaxBytes),
 		TrustProxyHeaders:         ptr(cfg.TrustProxyHeaders),
-		CookieSecure:              cloneBoolPtr(cfg.CookieSecure),
 	}
 }
 
@@ -548,20 +528,6 @@ func observabilityConfigFromRuntime(cfg *RuntimeConfig) ObservabilityFileConfig 
 				MCP:          ptr(activity.Events.MCP),
 				Other:        ptr(activity.Events.Other),
 			},
-		},
-	}
-}
-
-func sessionsConfigFromRuntime(cfg *RuntimeConfig) SessionsFileConfig {
-	dashboard := cfg.Sessions.Dashboard
-	return SessionsFileConfig{
-		Dashboard: DashboardSessionFileConfig{
-			Persist:                       ptr(dashboard.Persist),
-			IdleTimeoutSec:                secondsPtr(dashboard.IdleTimeout),
-			MaxLifetimeSec:                secondsPtr(dashboard.MaxLifetime),
-			ElevationWindowSec:            secondsPtr(dashboard.ElevationWindow),
-			PersistElevationAcrossRestart: ptr(dashboard.PersistElevationAcrossRestart),
-			RequireElevation:              ptr(dashboard.RequireElevation),
 		},
 	}
 }

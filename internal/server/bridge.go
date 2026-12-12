@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"sync"
 	"syscall"
@@ -20,6 +21,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/handlers"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
@@ -90,16 +92,31 @@ func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
 	// life of the process by construction, not by accident. The middlewares still
 	// resolve per request, which is what keeps one contract for both processes.
 	live := config.NewLive(cfg)
+	registryDir := os.Getenv("PINCHTAB_WORKSPACE_STATE_DIR")
+	if registryDir == "" {
+		registryDir = cfg.StateDir
+	}
+	ownedRoutes := handlers.WorkspaceRouteMiddleware(func(key workspace.WorkspaceKey) bool {
+		if key.ProfileID != filepath.Base(filepath.Clean(cfg.ProfileDir)) {
+			return false
+		}
+		store, err := workspace.NewPairStore(registryDir)
+		if err != nil {
+			return false
+		}
+		_, ok := store.GetWorkspace(key.ProfileID, key.WorkspaceID)
+		return ok
+	}, notFoundEnvelope(mux))
 
 	server = &http.Server{
 		Addr: listenAddr,
-		Handler: handlers.TrustedInternalProxyStripMiddleware(os.Getenv("PINCHTAB_INTERNAL_TOKEN"))(
+		Handler: handlers.WorkspacePairIngressMiddleware(
 			handlers.RequestIDMiddleware(
 				handlers.ClientIPMiddleware(live, activity.Middleware(
 					actStore,
 					"bridge",
 					handlers.SecurityHeadersMiddleware(live,
-						handlers.LoggingMiddleware(handlers.RateLimitMiddleware(handlers.AuthMiddleware(live, notFoundEnvelope(mux)))),
+						handlers.LoggingMiddleware(handlers.RateLimitMiddleware(handlers.BrowserOriginMiddleware(live, handlers.RequireValidWorkspacePairMiddleware(ownedRoutes)))),
 					),
 				)),
 			),

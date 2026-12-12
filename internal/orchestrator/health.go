@@ -211,7 +211,6 @@ func (o *Orchestrator) probeChildInstanceReady(inst *InstanceInternal, baseURL *
 		return false, reqErr.Error()
 	}
 	tagOrchestratorMonitoringRequest(req)
-	o.applyInstanceAuth(req, inst)
 	resp, err := o.client.Do(req)
 	if err != nil {
 		return false, err.Error()
@@ -221,7 +220,7 @@ func (o *Orchestrator) probeChildInstanceReady(inst *InstanceInternal, baseURL *
 		return false, fmt.Sprintf("health HTTP %d", resp.StatusCode)
 	}
 
-	tabID, err := o.warmInstanceTabLifecycle(inst, baseURL)
+	tabID, err := o.warmInstanceTabLifecycle(baseURL)
 	if err != nil {
 		if tabID != "" {
 			slog.Debug("instance startup warmup left tab open", "id", inst.ID, "tabId", tabID, "err", err)
@@ -231,7 +230,7 @@ func (o *Orchestrator) probeChildInstanceReady(inst *InstanceInternal, baseURL *
 	return true, "ready"
 }
 
-func (o *Orchestrator) warmInstanceTabLifecycle(inst *InstanceInternal, baseURL *url.URL) (string, error) {
+func (o *Orchestrator) warmInstanceTabLifecycle(baseURL *url.URL) (string, error) {
 	payload := []byte(`{"action":"new","url":"about:blank"}`)
 	tabURL := *baseURL
 	tabURL.Path = "/tab"
@@ -241,7 +240,6 @@ func (o *Orchestrator) warmInstanceTabLifecycle(inst *InstanceInternal, baseURL 
 	}
 	createReq.Header.Set("Content-Type", "application/json")
 	tagOrchestratorMonitoringRequest(createReq)
-	o.applyInstanceAuth(createReq, inst)
 
 	createResp, err := o.client.Do(createReq)
 	if err != nil {
@@ -279,7 +277,6 @@ func (o *Orchestrator) warmInstanceTabLifecycle(inst *InstanceInternal, baseURL 
 	}
 	closeReq.Header.Set("Content-Type", "application/json")
 	tagOrchestratorMonitoringRequest(closeReq)
-	o.applyInstanceAuth(closeReq, inst)
 
 	closeResp, err := o.client.Do(closeReq)
 	if err != nil {

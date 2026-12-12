@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sync"
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/config"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // ActivitySink records one activity event per dispatched task into the process
@@ -20,23 +22,12 @@ type ActivitySink interface {
 	Record(activity.Event) error
 }
 
-// InstanceResolver finds the localhost port for a given tab ID.
+// InstanceResolver maps a workspace-owned tab handle to a local bridge endpoint and target.
 type InstanceResolver interface {
-	ResolveTabInstance(tabID string) (port string, err error)
+	ResolveTabInstance(key workspace.WorkspaceKey, handle string) (base *url.URL, targetID string, err error)
 }
 
-// RequestAuthorizer applies per-instance hop auth (bearer token, plus the internal token on
-// trusted child hops) to a request bound for the instance that owns tabID, so the instance
-// honors the X-PinchTab-* identity headers instead of stripping them at ingress. The
-// orchestrator implements it; the scheduler must not read the token itself. A resolver that
-// does not implement it leaves the request unauthorized and the action records as "client".
-type RequestAuthorizer interface {
-	AuthorizeTabRequest(tabID string, req *http.Request) error
-}
-
-// NewActionExecutor builds the executor that dispatches a task to an instance's action
-// endpoint, using resolver for port resolution and, when it also implements RequestAuthorizer,
-// for hop auth. Exposed so a test can drive a scheduler-executed action with a real resolver.
+// NewActionExecutor builds the executor that dispatches a task to an instance action endpoint.
 func NewActionExecutor(resolver InstanceResolver) TaskExecutor {
 	return &actionEndpointExecutor{resolver: resolver, client: &http.Client{Timeout: 60 * time.Second}}
 }
@@ -225,6 +216,7 @@ func (s *Scheduler) Submit(req SubmitRequest) (*Task, error) {
 	}
 
 	t := &Task{
+		Owner:       req.Owner,
 		ID:          generateTaskID(),
 		AgentID:     req.AgentID,
 		Action:      req.Action,
@@ -265,24 +257,24 @@ func (s *Scheduler) Submit(req SubmitRequest) (*Task, error) {
 }
 
 // GetTask retrieves a task by ID from live or completed results.
-func (s *Scheduler) GetTask(taskID string) *Task {
+func (s *Scheduler) GetTask(owner workspace.WorkspaceKey, taskID string) *Task {
 	s.liveMu.RLock()
-	if t, ok := s.live[taskID]; ok {
+	if t, ok := s.live[taskID]; ok && t.Owner == owner {
 		s.liveMu.RUnlock()
 		return t
 	}
 	s.liveMu.RUnlock()
-	return s.results.Get(taskID)
+	return s.results.Get(owner, taskID)
 }
 
 // Cancel attempts to cancel a task.
-func (s *Scheduler) Cancel(taskID string) error {
+func (s *Scheduler) Cancel(owner workspace.WorkspaceKey, taskID string) error {
 	s.liveMu.RLock()
 	t, ok := s.live[taskID]
 	s.liveMu.RUnlock()
 
-	if !ok {
-		stored := s.results.Get(taskID)
+	if !ok || t.Owner != owner {
+		stored := s.results.Get(owner, taskID)
 		if stored == nil {
 			return fmt.Errorf("task %q not found", taskID)
 		}
@@ -319,8 +311,8 @@ func (s *Scheduler) Cancel(taskID string) error {
 }
 
 // ListTasks returns tasks matching the given filters.
-func (s *Scheduler) ListTasks(agentID string, states []TaskState) []*Task {
-	return s.results.List(agentID, states)
+func (s *Scheduler) ListTasks(owner workspace.WorkspaceKey, agentID string, states []TaskState) []*Task {
+	return s.results.List(owner, agentID, states)
 }
 
 // QueueStats returns current queue metrics.
@@ -439,17 +431,19 @@ func (s *Scheduler) recordActivity(t *Task, execErr error, latency time.Duration
 		}
 	}
 	if err := s.activity.Record(activity.Event{
-		Timestamp:  timeNow().UTC(),
-		Source:     activity.SourceScheduler,
-		AgentID:    t.AgentID,
-		Method:     http.MethodPost,
-		Path:       fmt.Sprintf("/tabs/%s/action", t.TabID),
-		Status:     status,
-		DurationMs: latency.Milliseconds(),
-		TabID:      t.TabID,
-		Action:     t.Action,
-		Ref:        t.Ref,
-		Error:      errMsg,
+		Timestamp:   timeNow().UTC(),
+		Source:      activity.SourceScheduler,
+		AgentID:     t.AgentID,
+		ProfileID:   t.Owner.ProfileID,
+		WorkspaceID: t.Owner.WorkspaceID,
+		Method:      http.MethodPost,
+		Path:        fmt.Sprintf("/tabs/%s/action", t.TabID),
+		Status:      status,
+		DurationMs:  latency.Milliseconds(),
+		TabID:       t.TabID,
+		Action:      t.Action,
+		Ref:         t.Ref,
+		Error:       errMsg,
 	}); err != nil {
 		slog.Warn("scheduler activity recording failed", "task", t.ID, "err", err)
 	}

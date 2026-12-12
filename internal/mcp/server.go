@@ -11,8 +11,8 @@ import (
 var Version = "dev"
 
 // NewServer creates a fully configured MCP server with all PinchTab tools registered.
-func NewServer(baseURL, token string) *server.MCPServer {
-	return newServer(NewClient(baseURL, token))
+func NewServer(baseURL string) *server.MCPServer {
+	return newServer(NewClient(baseURL))
 }
 
 // NewServerForWorkspace registers all MCP tools for the caller's workspace pair.
@@ -43,8 +43,8 @@ func newServer(c *Client) *server.MCPServer {
 }
 
 // Serve starts the MCP server on stdio.
-func Serve(baseURL, token string) error {
-	s := NewServer(baseURL, token)
+func Serve(baseURL string) error {
+	s := NewServer(baseURL)
 	return server.ServeStdio(s)
 }
 

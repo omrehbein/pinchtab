@@ -9,7 +9,7 @@ import (
 )
 
 // CheckServerAndGuide checks if pinchtab server is running and provides guidance
-func CheckServerAndGuide(client *http.Client, base, token string) bool {
+func CheckServerAndGuide(client *http.Client, base, _ string) bool {
 	req, _ := http.NewRequest("GET", base+"/health", nil)
 
 	resp, err := client.Do(req)
@@ -17,9 +17,7 @@ func CheckServerAndGuide(client *http.Client, base, token string) bool {
 		if strings.Contains(err.Error(), "connection refused") || strings.Contains(err.Error(), "dial tcp") {
 			fmt.Fprintf(os.Stderr, "Pinchtab server is not running on %s\n", base)
 			fmt.Fprintln(os.Stderr)
-			fmt.Fprintln(os.Stderr, "To start the server")
-			fmt.Fprintln(os.Stderr, "  pinchtab # Run in foreground (recommended for beginners)")
-			fmt.Fprintln(os.Stderr, "  pinchtab & # Run in background")
+			fmt.Fprintln(os.Stderr, "To start the server, specify an explicit numeric port with pinchtab server --port.")
 			fmt.Fprintln(os.Stderr)
 			fmt.Fprintln(os.Stderr, "Then try your command again")
 			fmt.Fprintf(os.Stderr, "  %s\n", strings.Join(os.Args, " "))

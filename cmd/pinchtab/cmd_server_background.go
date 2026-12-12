@@ -98,7 +98,7 @@ func requireDetachedServerOwnership(action string) error {
 		return fmt.Errorf("cannot determine background-service ownership; refusing %s: %w", action, err)
 	}
 	if installed {
-		return fmt.Errorf("background service is installed; use `pinchtab daemon start` so one service manager owns the server")
+		return fmt.Errorf("background service is installed; use `PINCHTAB_PORT=<port> pinchtab daemon start` so one service manager owns the server")
 	}
 	return nil
 }
@@ -109,7 +109,7 @@ func runServerRestart(cfg *config.RuntimeConfig, opts serverBackgroundOptions) e
 		return fmt.Errorf("cannot determine background-service ownership; refusing restart: %w", err)
 	}
 	if installed {
-		return fmt.Errorf("background service is installed; use `pinchtab daemon restart` so one service manager owns the server")
+		return fmt.Errorf("background service is installed; use `PINCHTAB_PORT=<port> pinchtab daemon restart` so one service manager owns the server")
 	}
 	baseURL := "http://127.0.0.1:" + opts.Port
 	if info, ok := readServerPID(stateDirForConfig(cfg)); ok && processAlive(info.PID) {

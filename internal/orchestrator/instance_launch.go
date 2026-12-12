@@ -193,11 +193,9 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 	}
 
 	envOverrides := map[string]string{
-		"PINCHTAB_PORT":   port,
-		"PINCHTAB_CONFIG": childConfigPath,
-	}
-	if o.internalToken != "" {
-		envOverrides["PINCHTAB_INTERNAL_TOKEN"] = o.internalToken
+		"PINCHTAB_PORT":                port,
+		"PINCHTAB_CONFIG":              childConfigPath,
+		"PINCHTAB_WORKSPACE_STATE_DIR": o.workspaceStateDir,
 	}
 	env := mergeEnvWithOverrides(filterEnvWithPrefixes(os.Environ(), "PINCHTAB_"), envOverrides)
 

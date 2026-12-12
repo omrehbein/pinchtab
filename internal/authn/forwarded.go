@@ -8,10 +8,6 @@ import (
 // RequestScheme reports the scheme the client used to reach the server. When
 // trustProxy is set, forwarded proxy headers take precedence over the local
 // connection state so terminated-TLS deployments are detected correctly.
-//
-// This is the single source of truth for "should this cookie be Secure?" and
-// "is this cookie-backed request same-origin?" so trusted-proxy behavior cannot
-// drift between the two decisions.
 func RequestScheme(r *http.Request, trustProxy bool) string {
 	if r == nil {
 		return "http"

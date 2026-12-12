@@ -12,7 +12,7 @@ import (
 )
 
 // Box retrieves the bounding box of an element identified by ref.
-func Box(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func Box(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) == 0 {
 		output.Error("box", "ref argument is required", 1)
 		return
@@ -27,11 +27,11 @@ func Box(client *http.Client, base, token string, cmd *cobra.Command, args []str
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/box", params)
+		apiclient.DoGet(client, base, "", "/box", params)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/box", params)
+	body := apiclient.DoGetRaw(client, base, "", "/box", params)
 	var result struct {
 		Box struct {
 			X      float64 `json:"x"`

@@ -28,6 +28,10 @@ type InstanceForwardOptions struct {
 
 // ForwardToInstance keeps legacy headers until both ends of the hop switch together.
 func ForwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *url.URL, options InstanceForwardOptions) {
+	if _, owned := workspace.WorkspaceKeyFromRequest(request); owned {
+		httpx.Error(w, http.StatusBadRequest, fmt.Errorf("workspace request requires workspace forwarding"))
+		return
+	}
 	forwardToInstance(w, request, targetURL, options, nil)
 }
 
@@ -112,7 +116,7 @@ func forwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 					key == "forwarded" || key == "x-forwarded-for" || key == "x-forwarded-host" ||
 					key == "x-forwarded-proto" || key == "x-real-ip" || key == "x-request-id" ||
 					strings.HasPrefix(key, strings.ToLower(types.HeaderPrefix)) ||
-					strings.EqualFold(name, activity.HeaderWorkspaceID) || strings.EqualFold(name, activity.HeaderCredentialID) ||
+					strings.EqualFold(name, activity.HeaderWorkspaceID) || strings.EqualFold(name, "X-PinchTab-Credential-Id") ||
 					websocket && key != "origin" && key != "user-agent" &&
 						key != "sec-websocket-key" && key != "sec-websocket-version" &&
 						key != "sec-websocket-protocol" && key != "sec-websocket-extensions" {
@@ -167,7 +171,7 @@ func forwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 				if httpx.OuterChainOwnsResponseHeader(name) || strings.EqualFold(name, "X-PinchTab-Internal-Token") ||
 					response.StatusCode != http.StatusSwitchingProtocols && httpx.IsHopByHopHeader(name) ||
 					pair != nil && (strings.EqualFold(name, activity.HeaderPTProfileID) ||
-						strings.EqualFold(name, activity.HeaderWorkspaceID) || strings.EqualFold(name, activity.HeaderCredentialID) ||
+						strings.EqualFold(name, activity.HeaderWorkspaceID) || strings.EqualFold(name, "X-PinchTab-Credential-Id") ||
 						strings.EqualFold(name, activity.HeaderPTTabCreated)) {
 					delete(response.Header, name)
 				}

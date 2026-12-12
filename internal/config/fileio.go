@@ -196,12 +196,6 @@ func loadLegacyFileConfig(data []byte) (*FileConfig, error) {
 	defaults := DefaultFileConfig()
 	fc := &defaults
 	legacy := convertLegacyConfig(&lc)
-	if legacy.Server.Port != "" {
-		fc.Server.Port = legacy.Server.Port
-	}
-	if legacy.Server.Token != "" {
-		fc.Server.Token = legacy.Server.Token
-	}
 	if legacy.Server.StateDir != "" {
 		fc.Server.StateDir = legacy.Server.StateDir
 	}

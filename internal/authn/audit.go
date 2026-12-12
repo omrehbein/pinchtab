@@ -30,9 +30,6 @@ func auditAttrs(r *http.Request, event string) []any {
 		"path", r.URL.Path,
 		"clientIP", ClientIP(r),
 	)
-	if creds := CredentialsFromRequest(r); creds.Method != MethodNone {
-		attrs = append(attrs, "authMethod", string(creds.Method))
-	}
 	if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" {
 		attrs = append(attrs, "origin", origin)
 	}

@@ -11,7 +11,7 @@ import (
 )
 
 // SetMedia emulates a CSS media feature via the HTTP API.
-func SetMedia(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func SetMedia(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "ERROR: set media requires <feature> <value> arguments")
 		os.Exit(2)
@@ -28,7 +28,7 @@ func SetMedia(client *http.Client, base, token string, cmd *cobra.Command, args 
 		path = "/tabs/" + tab + "/emulation/media"
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, body)
+	result := apiclient.DoPostQuiet(client, base, "", path, body)
 	if result == nil {
 		fmt.Fprintln(os.Stderr, "ERROR: set media failed")
 		os.Exit(2)

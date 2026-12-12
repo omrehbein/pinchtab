@@ -11,7 +11,7 @@ import (
 )
 
 // Checked checks whether an element identified by ref is checked.
-func Checked(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func Checked(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) == 0 {
 		output.Error("checked", "ref argument is required", 1)
 		return
@@ -26,11 +26,11 @@ func Checked(client *http.Client, base, token string, cmd *cobra.Command, args [
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/checked", params)
+		apiclient.DoGet(client, base, "", "/checked", params)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/checked", params)
+	body := apiclient.DoGetRaw(client, base, "", "/checked", params)
 	var result struct {
 		Checked bool `json:"checked"`
 	}

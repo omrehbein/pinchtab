@@ -2,7 +2,6 @@ package orchestrator
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -22,7 +21,7 @@ import (
 
 // attachExternalInstance registers an external instance or updates an existing
 // bridge in place (upsert). Non-bridge duplicates still return an error.
-func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance, authToken string) (*bridge.Instance, bool, error) {
+func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance) (*bridge.Instance, bool, error) {
 	profileID, err := o.attachProfileID(name)
 	if err != nil {
 		return nil, false, err
@@ -39,13 +38,12 @@ func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance,
 					o.mu.Unlock()
 					return nil, false, fmt.Errorf("bridge %q belongs to a different profile identity", name)
 				}
-				if existing.authToken != "" && subtle.ConstantTimeCompare([]byte(existing.authToken), []byte(authToken)) != 1 {
+				if existing.URL != inst.URL {
 					o.mu.Unlock()
-					return nil, false, fmt.Errorf("bridge %q already attached: token mismatch", name)
+					return nil, false, fmt.Errorf("bridge %q is already attached at a different endpoint", name)
 				}
 				existing.URL = inst.URL
 				existing.Instance.URL = inst.URL
-				existing.authToken = authToken
 				existing.Status = "running"
 				existing.Error = ""
 				existing.StartTime = time.Now()
@@ -71,9 +69,8 @@ func (o *Orchestrator) attachExternalInstance(name string, inst bridge.Instance,
 	inst.Status = "running"
 	inst.StartTime = time.Now()
 	internal := &InstanceInternal{
-		Instance:  inst,
-		URL:       inst.URL,
-		authToken: authToken,
+		Instance: inst,
+		URL:      inst.URL,
 	}
 
 	o.mu.Lock()
@@ -193,11 +190,9 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 	}
 
 	envOverrides := map[string]string{
-		"PINCHTAB_PORT":   portStr,
-		"PINCHTAB_CONFIG": childConfigPath,
-	}
-	if o.internalToken != "" {
-		envOverrides["PINCHTAB_INTERNAL_TOKEN"] = o.internalToken
+		"PINCHTAB_PORT":                portStr,
+		"PINCHTAB_CONFIG":              childConfigPath,
+		"PINCHTAB_WORKSPACE_STATE_DIR": o.workspaceStateDir,
 	}
 	env := mergeEnvWithOverrides(filterEnvWithPrefixes(os.Environ(), "PINCHTAB_"), envOverrides)
 
@@ -296,7 +291,6 @@ func (o *Orchestrator) waitForChildBridgeHealthy(inst *InstanceInternal, timeout
 	healthURL := strings.TrimRight(inst.URL, "/") + "/health"
 	for time.Now().Before(deadline) {
 		req, _ := http.NewRequest(http.MethodGet, healthURL, nil)
-		o.applyInstanceAuth(req, inst)
 		resp, err := o.client.Do(req)
 		if err == nil {
 			_ = resp.Body.Close()
@@ -320,12 +314,12 @@ func (o *Orchestrator) waitForChildBridgeHealthy(inst *InstanceInternal, timeout
 
 // AttachBridge registers an already-running bridge server as an attached instance.
 // If a bridge with the same name is already attached, it is updated in place (upsert)
-// provided the caller presents the current bridge token.
-func (o *Orchestrator) AttachBridge(name, baseURL, token string) (*bridge.Instance, bool, error) {
-	return o.AttachBridgeWithOptions(name, baseURL, token, AttachOptions{})
+// for the same profile and registered endpoint.
+func (o *Orchestrator) AttachBridge(name, baseURL string) (*bridge.Instance, bool, error) {
+	return o.AttachBridgeWithOptions(name, baseURL, AttachOptions{})
 }
 
-func (o *Orchestrator) AttachBridgeWithOptions(name, baseURL, token string, opts AttachOptions) (*bridge.Instance, bool, error) {
+func (o *Orchestrator) AttachBridgeWithOptions(name, baseURL string, opts AttachOptions) (*bridge.Instance, bool, error) {
 	if err := o.validateAttachURL(baseURL); err != nil {
 		return nil, false, err
 	}
@@ -350,7 +344,7 @@ func (o *Orchestrator) AttachBridgeWithOptions(name, baseURL, token string, opts
 		URL:        normalizedBaseURL,
 		Mode:       bridge.ModeFromHeadless(false),
 		Browser:    resolved.Browser,
-	}, token)
+	})
 	if err != nil {
 		return nil, false, err
 	}

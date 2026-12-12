@@ -18,7 +18,7 @@ func printConfigOverview(cfg *config.RuntimeConfig) {
 
 	dashPort := cfg.Port
 	dashboardURL := fmt.Sprintf("http://localhost:%s", dashPort)
-	running := server.CheckPinchTabRunning(dashPort, cfg.Token)
+	running := server.CheckPinchTabRunning(dashPort)
 
 	out := os.Stdout
 	_, _ = fmt.Fprintln(out, cli.StyleStdout(cli.HeadingStyle, "Config"))

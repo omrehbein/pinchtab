@@ -12,7 +12,7 @@ import (
 )
 
 // SetOffline enables or disables network offline emulation via the HTTP API.
-func SetOffline(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func SetOffline(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) < 1 {
 		fmt.Fprintln(os.Stderr, "ERROR: set offline requires <true|false> argument")
 		os.Exit(2)
@@ -34,7 +34,7 @@ func SetOffline(client *http.Client, base, token string, cmd *cobra.Command, arg
 		path = "/tabs/" + tab + "/emulation/offline"
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, body)
+	result := apiclient.DoPostQuiet(client, base, "", path, body)
 	if result == nil {
 		fmt.Fprintln(os.Stderr, "ERROR: set offline failed")
 		os.Exit(2)

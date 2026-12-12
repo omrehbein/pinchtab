@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/api/types"
-	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 	"github.com/pinchtab/pinchtab/internal/cli/clistate"
 	"github.com/spf13/cobra"
@@ -27,14 +26,10 @@ type tabStateStore struct{}
 // the thin package-level helpers below.
 var defaultTabState = tabStateStore{}
 
-// useLocal reports whether anonymous local tab-state should be used. Identified
-// callers (workspace credentials, --agent-id, or PINCHTAB_AGENT_ID) defer to the
-// server-side scoped current-tab store instead.
+// useLocal reports whether to use the local tab cache: the CLI endpoint must
+// resolve to a non-empty base URL and the resolved AgentID must be empty.
 func (tabStateStore) useLocal() bool {
-	if token, err := cli.WorkspaceTokenFromEnv(); token != "" || err != nil {
-		return false
-	}
-	if base, _ := resolveTabStateEndpoint(); base == "" {
+	if base := resolveTabStateEndpoint(); base == "" {
 		return false
 	}
 	return resolveCLIAgentID() == ""
@@ -55,7 +50,7 @@ func (tabStateStore) dir() string { return clistate.Dir() }
 // readable (127.0.0.1-9930) so an operator can tell which server a state file
 // belongs to without decoding a hash.
 func (tabStateStore) serverSlug() string {
-	base, _ := resolveTabStateEndpoint()
+	base := resolveTabStateEndpoint()
 	slug := strings.TrimPrefix(strings.TrimPrefix(base, "http://"), "https://")
 	slug = strings.Map(func(r rune) rune {
 		switch {
@@ -154,7 +149,7 @@ const (
 
 // probe asks the server the cached tab belongs to whether it still exists.
 func (tabStateStore) probe(tabID string) tabProbeResult {
-	base, token := resolveTabStateEndpoint()
+	base := resolveTabStateEndpoint()
 
 	// Fast path: if the port isn't listening, skip the HTTP probe entirely. This
 	// avoids a 2s timeout on every CLI command when the server is down — and it is
@@ -169,13 +164,6 @@ func (tabStateStore) probe(tabID string) tabProbeResult {
 		return tabProbeInconclusive
 	}
 	req.Header.Set(types.HeaderSource, "client")
-	if token != "" {
-		if strings.HasPrefix(token, "ses_") {
-			req.Header.Set("Authorization", "Agent "+token)
-		} else {
-			req.Header.Set("Authorization", "Bearer "+token)
-		}
-	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return tabProbeInconclusive
@@ -203,7 +191,7 @@ func (s tabStateStore) announceCachedTab(tabID string) {
 	if tabID == "" {
 		return
 	}
-	base, _ := resolveTabStateEndpoint()
+	base := resolveTabStateEndpoint()
 	apiclient.UseCachedTab(apiclient.CachedTab{TabID: tabID, Base: base, StateFile: s.path()})
 }
 

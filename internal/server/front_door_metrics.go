@@ -3,22 +3,20 @@ package server
 import (
 	"net/http"
 
-	"github.com/pinchtab/pinchtab/internal/workspace"
-
 	"github.com/pinchtab/pinchtab/internal/activity"
-	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/handlers"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // FrontDoorHandler is the orchestrator front door's whole middleware chain. It
 // takes the publication point rather than a config: the chain is built once and
 // serves for the life of the process, so a captured *RuntimeConfig would freeze
 // every setting it reads at its boot value while the dashboard reported saves as
-// applied. It is the orchestrator's Live, shared with ConfigAPI and AuthAPI, so a
-// save is visible to all four holders at once.
+// applied. ConfigAPI publishes successful saves to the shared config.Live, so
+// subsequent reads by the front door and other consumers see the new config.
 //
 // It is a named function rather than an expression inside RunDashboard because
 // the counters live in the middleware and the rejections that were invisible happen
@@ -27,17 +25,20 @@ import (
 func FrontDoorHandler(
 	live *config.Live,
 	recorder activity.Recorder,
-	sessions *browsersession.Manager,
-	sessionStore *workspace.Store,
+	store *workspace.Store,
 	mux http.Handler,
 ) http.Handler {
-	return handlers.StripInternalHeadersMiddleware(
+	ownedRoutes := handlers.WorkspaceRouteMiddleware(func(key workspace.WorkspaceKey) bool {
+		_, ok := store.GetWorkspace(key.ProfileID, key.WorkspaceID)
+		return ok
+	}, mux)
+	return handlers.WorkspacePairIngressMiddleware(
 		handlers.RequestIDMiddleware(
 			handlers.ClientIPMiddleware(live, activity.Middleware(
 				recorder,
 				"server",
 				handlers.SecurityHeadersMiddleware(live,
-					handlers.LoggingMiddleware(handlers.RateLimitMiddleware(handlers.CorsMiddleware(live, handlers.AuthMiddlewareWithSessions(live, sessions, sessionStore, mux)))),
+					handlers.LoggingMiddleware(handlers.RateLimitMiddleware(handlers.CorsMiddleware(live, handlers.BrowserOriginMiddleware(live, handlers.RequireValidWorkspacePairMiddleware(ownedRoutes))))),
 				),
 			)),
 		),

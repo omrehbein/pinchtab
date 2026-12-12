@@ -9,8 +9,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/pinchtab/pinchtab/internal/activity"
+	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type closeAllRequest struct {
@@ -59,13 +60,13 @@ func (o *Orchestrator) handleCloseAll(w http.ResponseWriter, r *http.Request) {
 	}
 	principal, ok := principalForRequest(r)
 	if !ok {
-		httpx.ErrorCode(w, http.StatusUnauthorized, "session_auth_required", "session authentication is required", false, nil)
+		httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
 		return
 	}
 
 	result := closeAllResponse{ClosedTabIDs: []string{}, Failures: []closeAllFailure{}}
 	for _, binding := range o.bindings.OwnedTabs(principal) {
-		if err := o.closeOwnedTab(r, binding); err != nil {
+		if err := o.closeOwnedTab(r, principal, binding); err != nil {
 			result.Failures = append(result.Failures, closeAllFailure{TabID: binding.Handle, Error: err.Error()})
 			continue
 		}
@@ -76,11 +77,15 @@ func (o *Orchestrator) handleCloseAll(w http.ResponseWriter, r *http.Request) {
 	httpx.JSON(w, http.StatusOK, result)
 }
 
-func (o *Orchestrator) closeOwnedTab(parent *http.Request, binding TabBinding) error {
+func (o *Orchestrator) closeOwnedTab(parent *http.Request, key workspace.WorkspaceKey, binding TabBinding) error {
+	current, ok := o.bindings.ResolveOwned(key, binding.Handle)
+	if !ok || current.InstanceID != binding.InstanceID || current.TargetID != binding.TargetID || current.Generation != binding.Generation {
+		return fmt.Errorf("tab could not be closed")
+	}
 	o.mu.RLock()
 	inst := o.instances[binding.InstanceID]
 	o.mu.RUnlock()
-	if inst == nil || inst.Status != "running" || !instanceIsActive(inst) {
+	if inst == nil || inst.ProfileID != key.ProfileID || inst.Status != "running" || !instanceIsActive(inst) {
 		return fmt.Errorf("tab could not be closed")
 	}
 	target, err := o.instancePathURL(inst, "/tabs/"+url.PathEscape(binding.TargetID)+"/close", "")
@@ -91,10 +96,7 @@ func (o *Orchestrator) closeOwnedTab(parent *http.Request, binding TabBinding) e
 	if err != nil {
 		return fmt.Errorf("create close request")
 	}
-	req.Header.Set(activity.HeaderPTProfileID, binding.ProfileID)
-	req.Header.Set(activity.HeaderWorkspaceID, binding.WorkspaceID)
-	o.applyInstanceAuth(req, inst)
-	resp, err := o.client.Do(req)
+	resp, err := apiclient.DoWorkspaceRequest(o.client, req, key)
 	if err != nil {
 		return fmt.Errorf("close request failed")
 	}

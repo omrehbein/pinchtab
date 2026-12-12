@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func Wait(client *http.Client, base, token string, args []string, cmd *cobra.Command) {
+func Wait(client *http.Client, base string, args []string, cmd *cobra.Command) {
 	body := map[string]any{}
 
 	textFlag, _ := cmd.Flags().GetString("text")
@@ -64,7 +64,7 @@ func Wait(client *http.Client, base, token string, args []string, cmd *cobra.Com
 		path = "/tabs/" + tabID + "/wait"
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, path, body)
+	result := apiclient.DoPostQuiet(client, base, "", path, body)
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {

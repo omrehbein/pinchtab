@@ -86,11 +86,6 @@ var configSections = []configSection{
 		get:  func(fc *FileConfig, f string) (string, error) { return getAgentsField(&fc.Workspaces, f) },
 	},
 	{
-		name: "sessions",
-		set:  func(fc *FileConfig, f, v string) error { return setSessionsField(&fc.Sessions, f, v) },
-		get:  func(fc *FileConfig, f string) (string, error) { return getSessionsField(&fc.Sessions, f) },
-	},
-	{
 		name: "autoSolver",
 		set:  func(fc *FileConfig, f, v string) error { return setAutoSolverField(&fc.AutoSolver, f, v) },
 		get:  func(fc *FileConfig, f string) (string, error) { return getAutoSolverField(&fc.AutoSolver, f) },
@@ -101,7 +96,7 @@ var configSections = []configSection{
 func lookupConfigSection(path string) (configSection, string, error) {
 	parts := strings.SplitN(path, ".", 2)
 	if len(parts) != 2 {
-		return configSection{}, "", fmt.Errorf("invalid path %q (expected section.field, e.g., server.port)", path)
+		return configSection{}, "", fmt.Errorf("invalid path %q (expected section.field, e.g., server.stateDir)", path)
 	}
 	name, field := parts[0], parts[1]
 	if name == "workspaces" {

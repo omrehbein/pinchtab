@@ -12,7 +12,7 @@ import (
 )
 
 // CookiesGet reads the cookies visible to a tab's current URL.
-func CookiesGet(client *http.Client, base, token string, cmd *cobra.Command) {
+func CookiesGet(client *http.Client, base string, cmd *cobra.Command) {
 	params := url.Values{}
 	if tab, _ := cmd.Flags().GetString("tab"); tab != "" {
 		params.Set("tabId", tab)
@@ -24,14 +24,14 @@ func CookiesGet(client *http.Client, base, token string, cmd *cobra.Command) {
 		params.Set("url", target)
 	}
 
-	result := requireBytes(apiclient.DoGetRaw(client, base, token, "/cookies", params), 1, "Failed to get cookies")
+	result := requireBytes(apiclient.DoGetRaw(client, base, "", "/cookies", params), 1, "Failed to get cookies")
 	printIndented(decodeMap(result, 1, "Failed to parse response"))
 }
 
 // CookiesSet sets one cookie on the tab's current URL. The URL is left to the
 // server to default from the tab, so injecting a session cookie is one command
 // and never needs the caller to look the page up first.
-func CookiesSet(client *http.Client, base, token string, cmd *cobra.Command, name, value string) {
+func CookiesSet(client *http.Client, base string, cmd *cobra.Command, name, value string) {
 	cookie := map[string]any{"name": name, "value": value}
 	for flag, key := range map[string]string{
 		"domain":    "domain",
@@ -57,7 +57,7 @@ func CookiesSet(client *http.Client, base, token string, cmd *cobra.Command, nam
 		body["url"] = target
 	}
 
-	result := requireMap(apiclient.DoPostQuiet(client, base, token, "/cookies", body), 1, "Failed to set cookie")
+	result := requireMap(apiclient.DoPostQuiet(client, base, "", "/cookies", body), 1, "Failed to set cookie")
 	if !cookieWriteConfirmed(result) {
 		fmt.Fprintf(os.Stderr, "ERROR: cookies: %q was not set (%v)\n", name, jsonLine(result))
 		os.Exit(2)
@@ -66,8 +66,8 @@ func CookiesSet(client *http.Client, base, token string, cmd *cobra.Command, nam
 }
 
 // CookiesClear clears all browser cookies.
-func CookiesClear(client *http.Client, base, token string, cmd *cobra.Command) {
-	result := apiclient.DoDelete(client, base, token, "/cookies", nil, apiclient.Quiet())
+func CookiesClear(client *http.Client, base string, cmd *cobra.Command) {
+	result := apiclient.DoDelete(client, base, "", "/cookies", nil, apiclient.Quiet())
 	if result == nil {
 		fmt.Fprintln(os.Stderr, "ERROR: cookies: clear failed")
 		os.Exit(2)

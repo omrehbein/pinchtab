@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 var (
@@ -39,6 +40,11 @@ type BatchResponseItem struct {
 }
 
 func (s *Scheduler) handleBatch(w http.ResponseWriter, r *http.Request) {
+	owner, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, 400, "invalid_workspace", "profileId and workspaceId are required", false, nil)
+		return
+	}
 	var req BatchRequest
 	if err := httpx.DecodeJSONBody(w, r, 0, &req); err != nil {
 		httpx.Error(w, httpx.StatusForJSONDecodeError(err), err)
@@ -67,6 +73,7 @@ func (s *Scheduler) handleBatch(w http.ResponseWriter, r *http.Request) {
 	results := make([]BatchResponseItem, 0, len(req.Tasks))
 	for _, td := range req.Tasks {
 		sr := SubmitRequest{
+			Owner:       owner,
 			AgentID:     req.AgentID,
 			Action:      td.Action,
 			TabID:       td.TabID,

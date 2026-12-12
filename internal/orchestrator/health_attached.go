@@ -79,7 +79,6 @@ func (o *Orchestrator) probeInstanceHealth(inst *InstanceInternal) (bool, string
 			continue
 		}
 		tagOrchestratorMonitoringRequest(req)
-		o.applyInstanceAuth(req, inst)
 		resp, err := o.healthClientWithoutRedirect().Do(req)
 		if err != nil {
 			lastProbe = fmt.Sprintf("%s -> %s", baseURL, err.Error())

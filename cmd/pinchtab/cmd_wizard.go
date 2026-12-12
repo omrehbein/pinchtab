@@ -142,9 +142,6 @@ func applyPosture(cfg *config.FileConfig, p securityPosture) {
 	idpi.WrapContent = p.idpiOn
 	cfg.Security.IDPI = &idpi
 	cfg.Security.AllowedDomains = append([]string(nil), p.allowedDomains...)
-	if p.bind != "" {
-		cfg.Server.Bind = p.bind
-	}
 }
 
 func printPosture(p securityPosture) {

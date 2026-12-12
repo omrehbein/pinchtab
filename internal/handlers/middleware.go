@@ -1,14 +1,10 @@
 package handlers
 
 import (
-	"bufio"
 	"context"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/hex"
-	"fmt"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -18,7 +14,6 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/authn"
-	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 )
@@ -34,80 +29,7 @@ var (
 const (
 	defaultCSP              = "default-src 'self'; base-uri 'self'; frame-ancestors 'none'; object-src 'none'; form-action 'self'; img-src 'self' data: blob:; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws: wss:"
 	strictTransportSecurity = "max-age=31536000"
-	backgroundHealthPath    = "/health/background"
-	backgroundHealthHeader  = "PinchTab-Background-Marker"
 )
-
-// streamRevalidateInterval bounds how long a long-lived response outlives the
-// cookie or agent session that authorised it, since auth runs once at connect.
-var streamRevalidateInterval = 15 * time.Second
-
-// streamAuthWriter starts the credential poller the moment the handler commits a
-// long-lived response — a text/event-stream content type or a hijack — rather
-// than trusting a request header the SSE handlers never require. A short request
-// that commits neither never triggers onStream, so it starts no poller.
-type streamAuthWriter struct {
-	http.ResponseWriter
-	onStream func()
-	started  bool
-}
-
-func (w *streamAuthWriter) startOnce() {
-	if !w.started {
-		w.started = true
-		w.onStream()
-	}
-}
-
-func (w *streamAuthWriter) maybeStart() {
-	if !w.started && strings.Contains(w.Header().Get("Content-Type"), "text/event-stream") {
-		w.startOnce()
-	}
-}
-
-func (w *streamAuthWriter) WriteHeader(code int) {
-	w.maybeStart()
-	w.ResponseWriter.WriteHeader(code)
-}
-
-func (w *streamAuthWriter) Write(b []byte) (int, error) {
-	w.maybeStart()
-	return w.ResponseWriter.Write(b)
-}
-
-func (w *streamAuthWriter) Flush() {
-	if f, ok := w.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-func (w *streamAuthWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	w.startOnce()
-	if hj, ok := w.ResponseWriter.(http.Hijacker); ok {
-		return hj.Hijack()
-	}
-	return nil, nil, fmt.Errorf("underlying ResponseWriter is not a Hijacker")
-}
-
-func (w *streamAuthWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
-}
-
-func pollStreamCredential(ctx context.Context, cancel context.CancelFunc, stillValid func() bool) {
-	t := time.NewTicker(streamRevalidateInterval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			if !stillValid() {
-				cancel()
-				return
-			}
-		}
-	}
-}
 
 // requestLogLevel maps the answered status onto a severity an operator can route on. Every
 // request used to log at Info, so a server returning 500s looked exactly like a healthy one
@@ -196,14 +118,6 @@ func SecurityHeadersMiddleware(live *config.Live, next http.Handler) http.Handle
 	})
 }
 
-// adminAuthKey is set only after the existing administrative credential checks succeed.
-type adminAuthKey struct{}
-
-func authenticatedAdmin(r *http.Request) bool {
-	verified, _ := r.Context().Value(adminAuthKey{}).(bool)
-	return verified
-}
-
 // WorkspacePairMiddleware accepts explicit ownership at local ingress, not client authentication.
 // Pair-less requests carry no owner; owned routes must require a workspace key.
 func WorkspacePairMiddleware(next http.Handler) http.Handler {
@@ -252,129 +166,69 @@ func RequireValidWorkspacePairMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func AuthMiddleware(live *config.Live, next http.Handler) http.Handler {
-	return AuthMiddlewareWithSessions(live, nil, nil, next)
-}
-
-func AuthMiddlewareWithSessions(live *config.Live, sessions *browsersession.Manager, agentSessions *workspace.Store, next http.Handler) http.Handler {
+// WorkspaceRouteMiddleware runs after pair validation and before dispatch.
+// Dashboard routes validate registration; bridge routes validate the bound profile.
+func WorkspaceRouteMiddleware(owns func(workspace.WorkspaceKey) bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		cfg := live.Get()
-		if isPublicDashboardPath(r.URL.Path) || isPublicAuthPath(r.URL.Path) {
+		key, owned := workspace.WorkspaceKeyFromRequest(r)
+		if IsGlobalWorkspaceRoute(r.Method, r.URL.Path) {
+			if owned {
+				httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_unexpected", "global route does not accept a workspace pair", false, nil)
+				return
+			}
 			next.ServeHTTP(w, r)
 			return
 		}
-		if backgroundHealthProbeAllowed(cfg, r) {
-			next.ServeHTTP(w, r)
+		if !owned {
+			httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
 			return
 		}
-		if cfg == nil {
-			httpx.ErrorCode(w, http.StatusServiceUnavailable, "token_required", "server token is not configured", false, nil)
+		if owns == nil || !owns(key) {
+			httpx.ErrorCode(w, http.StatusNotFound, "workspace_not_found", "workspace not found", false, nil)
 			return
 		}
-		token := strings.TrimSpace(cfg.Token)
-		if token == "" {
-			httpx.ErrorCode(w, http.StatusServiceUnavailable, "token_required", "server token is not configured", false, nil)
-			return
-		}
-
-		creds := authn.CredentialsFromRequest(r)
-		if creds.Value == "" {
-			authn.ClearSessionCookie(w, r, cfg != nil && cfg.TrustProxyHeaders, cookieSecureSetting(cfg))
-			httpx.Unauthorized(w, httpx.CodeMissingToken, "")
-			return
-		}
-
-		var revalidate func() bool
-
-		switch creds.Method {
-		case authn.MethodWorkspace:
-			if agentSessions == nil || !agentSessions.Enabled() {
-				httpx.ErrorCode(w, 401, "agent_auth_unavailable", "agent authentication is not enabled", false, nil)
-				return
-			}
-			sess, ok := agentSessions.AuthenticateWithoutTouch(creds.Value)
-			if !ok || sess == nil {
-				w.Header().Set("WWW-Authenticate", `Agent realm="pinchtab", error="invalid_agent_credential"`)
-				httpx.ErrorCode(w, 401, "invalid_agent_credential", "invalid or revoked agent credential", false, nil)
-				return
-			}
-			r.Header.Set(activity.HeaderWorkspaceID, sess.WorkspaceID)
-			r.Header.Set(activity.HeaderCredentialID, sess.ID)
-			r.Header.Del(activity.HeaderPTAgentID)
-			r.Header.Set(activity.HeaderPTProfileID, sess.ProfileID)
-			activity.EnrichRequest(r, activity.Update{ProfileID: sess.ProfileID, WorkspaceID: sess.WorkspaceID, CredentialID: sess.ID})
-			r = workspace.WithCredential(r, sess)
-			sessValue := creds.Value
-			revalidate = func() bool {
-				_, ok := agentSessions.AuthenticateWithoutTouch(sessValue)
-				return ok
-			}
-		case authn.MethodHeader:
-			if subtle.ConstantTimeCompare([]byte(creds.Value), []byte(token)) != 1 {
-				authn.ClearSessionCookie(w, r, cfg != nil && cfg.TrustProxyHeaders, cookieSecureSetting(cfg))
-				httpx.Unauthorized(w, httpx.CodeBadToken, creds.Value)
-				return
-			}
-		case authn.MethodCookie:
-			if !cookieOriginAllowed(r, cfg.TrustProxyHeaders) {
-				httpx.ErrorCode(w, http.StatusForbidden, "origin_forbidden", "same-origin browser request required for session authentication", false, map[string]any{
-					"sameOriginRequired": true,
-				})
-				return
-			}
-			if sessions == nil || !sessions.Validate(creds.Value, token) {
-				authn.ClearSessionCookie(w, r, cfg != nil && cfg.TrustProxyHeaders, cookieSecureSetting(cfg))
-				httpx.Unauthorized(w, httpx.CodeBadToken, "")
-				return
-			}
-			if !cookieAuthAllowed(r) {
-				httpx.ErrorCode(w, 403, "header_auth_required", "authorization header required for this endpoint", false, nil)
-				return
-			}
-			if cookieElevationRequired(r, cfg) && !sessions.IsElevated(creds.Value, token) {
-				authn.AuditWarn(r, "auth.elevation_required", "elevationWindowSec", int(sessions.ElevationWindow().Seconds()))
-				httpx.ErrorCode(w, 403, "elevation_required", "re-enter API token to continue", false, map[string]any{
-					"elevationWindowSec": int(sessions.ElevationWindow().Seconds()),
-				})
-				return
-			}
-			cookieValue := creds.Value
-			revalidate = func() bool {
-				return sessions.Valid(cookieValue, token)
-			}
-		default:
-			authn.ClearSessionCookie(w, r, cfg != nil && cfg.TrustProxyHeaders, cookieSecureSetting(cfg))
-			httpx.Unauthorized(w, httpx.CodeBadToken, creds.Value)
-			return
-		}
-
-		if creds.Method == authn.MethodHeader || creds.Method == authn.MethodCookie {
-			r = r.WithContext(context.WithValue(r.Context(), adminAuthKey{}, true))
-		}
-
-		if revalidate != nil {
-			ctx, cancel := context.WithCancel(r.Context())
-			defer cancel()
-			r = r.WithContext(ctx)
-			w = &streamAuthWriter{ResponseWriter: w, onStream: func() {
-				go pollStreamCredential(ctx, cancel, revalidate)
-			}}
-		}
-
 		next.ServeHTTP(w, r)
 	})
 }
 
-func backgroundHealthProbeAllowed(cfg *config.RuntimeConfig, r *http.Request) bool {
-	if cfg == nil || r.Method != http.MethodGet || r.URL.Path != backgroundHealthPath {
+func IsGlobalWorkspaceRoute(method, path string) bool {
+	switch method {
+	case http.MethodGet, http.MethodHead:
+		switch path {
+		case "/", "/dashboard", "/dashboard/monitoring", "/dashboard/activity", "/dashboard/profiles", "/dashboard/agents", "/dashboard/settings", "/dashboard/favicon.png", "/health", "/health/background", "/help", "/openapi.json", "/metrics", "/api/metrics", "/api/config", "/profiles":
+			return true
+		}
+		if strings.HasPrefix(path, "/dashboard/assets/") {
+			return true
+		}
+	case http.MethodPost:
+		switch path {
+		case "/profiles", "/shutdown":
+			return true
+		}
+	case http.MethodPut:
+		if path == "/api/config" {
+			return true
+		}
+	}
+	parts := strings.Split(path, "/")
+	if len(parts) < 4 || parts[1] != "profiles" || parts[2] == "" || parts[3] != "workspaces" {
 		return false
 	}
-	marker := strings.TrimSpace(cfg.BackgroundMarker)
-	got := strings.TrimSpace(r.Header.Get(backgroundHealthHeader))
-	if marker == "" || got == "" {
-		return false
-	}
-	return subtle.ConstantTimeCompare([]byte(got), []byte(marker)) == 1
+	return (len(parts) == 4 && (method == http.MethodGet || method == http.MethodPost)) ||
+		(len(parts) == 5 && parts[4] != "" && method == http.MethodGet)
+}
+
+func BrowserOriginMiddleware(live *config.Live, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfg := live.Get()
+		if (isWebSocketUpgrade(r) || r.Header.Get("Origin") != "" || r.Header.Get("Referer") != "" || r.Header.Get("Sec-Fetch-Site") != "") &&
+			!cookieOriginAllowed(r, cfg != nil && cfg.TrustProxyHeaders) {
+			httpx.ErrorCode(w, http.StatusForbidden, "origin_forbidden", "same-origin browser request required", false, map[string]any{"sameOriginRequired": true})
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // StripInternalHeadersMiddleware removes any X-PinchTab-* headers that arrived

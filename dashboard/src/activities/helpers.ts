@@ -106,7 +106,6 @@ export function buildActivityQuery(filters: ActivityFilters): ActivityQuery {
   }
   if (filters.sessionId) {
     const group = parseActivityGroupKey(filters.sessionId);
-    query.sessionId = group.sessionId;
     if (!filters.profileId && group.profileId) query.profileId = group.profileId;
     if (!filters.workspaceId && group.workspaceId) query.workspaceId = group.workspaceId;
     if (group.agentId) query.agentId = group.agentId;

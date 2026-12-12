@@ -35,14 +35,14 @@ func mustBool(cmd *cobra.Command, name string) bool {
 // applyRunAuth resolves --profile routing and injects --cookie /
 // --cookies-file cookies before the run. Cookie-authenticated runs receive a
 // disposable instance so they never alter a persistent browser profile.
-func applyRunAuth(client *http.Client, base, token string, cmd *cobra.Command, scopeURLs ...string) (string, func() error, error) {
+func applyRunAuth(client *http.Client, base string, cmd *cobra.Command, scopeURLs ...string) (string, func() error, error) {
 	cookies, err := loadRunCookies(cmd)
 	if err != nil {
 		return "", nil, err
 	}
 	if len(cookies) == 0 {
 		if profile := mustString(cmd, "profile"); profile != "" {
-			base, err = resolveProfileBase(client, base, token, profile)
+			base, err = resolveProfileBase(client, base, profile)
 			if err != nil {
 				return "", nil, err
 			}
@@ -57,12 +57,12 @@ func applyRunAuth(client *http.Client, base, token string, cmd *cobra.Command, s
 		return "", nil, fmt.Errorf("cookie injection requires a URL target")
 	}
 
-	instanceBase, cleanup, err := startIsolatedInstance(client, base, token)
+	instanceBase, cleanup, err := startIsolatedInstance(client, base)
 	if err != nil {
 		return "", nil, err
 	}
 	for _, scope := range scopes {
-		if err := setRunCookies(client, instanceBase, token, scope, cookies); err != nil {
+		if err := setRunCookies(client, instanceBase, scope, cookies); err != nil {
 			if cleanupErr := cleanup(); cleanupErr != nil {
 				return "", nil, fmt.Errorf("set run cookies: %w (also failed to stop isolated instance: %v)", err, cleanupErr)
 			}
@@ -108,8 +108,8 @@ func loadRunCookies(cmd *cobra.Command) ([]audit.Cookie, error) {
 
 // setRunCookies injects cookies through POST /cookies, using a throwaway
 // blank tab for the required tab context so it works on a fresh browser.
-func setRunCookies(client *http.Client, base, token, url string, cookies []audit.Cookie) error {
-	raw, err := apiclient.DoRawE(client, base, token, http.MethodPost, "/tab", apiclient.WithBody(map[string]any{"action": "new"}))
+func setRunCookies(client *http.Client, base, url string, cookies []audit.Cookie) error {
+	raw, err := apiclient.DoRawE(client, base, "", http.MethodPost, "/tab", apiclient.WithBody(map[string]any{"action": "new"}))
 	if err != nil {
 		return err
 	}
@@ -121,14 +121,14 @@ func setRunCookies(client *http.Client, base, token, url string, cookies []audit
 	}
 	if tab.TabID != "" {
 		defer func() {
-			_, _ = apiclient.DoRawE(client, base, token, http.MethodPost, "/close", apiclient.WithBody(map[string]any{"tabId": tab.TabID}))
+			_, _ = apiclient.DoRawE(client, base, "", http.MethodPost, "/close", apiclient.WithBody(map[string]any{"tabId": tab.TabID}))
 		}()
 	}
 	body := map[string]any{"url": url, "cookies": cookies}
 	if tab.TabID != "" {
 		body["tabId"] = tab.TabID
 	}
-	raw, err = apiclient.DoRawE(client, base, token, http.MethodPost, "/cookies", apiclient.WithBody(body))
+	raw, err = apiclient.DoRawE(client, base, "", http.MethodPost, "/cookies", apiclient.WithBody(body))
 	if err != nil {
 		return err
 	}
@@ -148,8 +148,8 @@ func setRunCookies(client *http.Client, base, token, url string, cookies []audit
 
 // startIsolatedInstance creates an unnamed instance. The orchestrator assigns
 // these an instance-* profile and removes its profile directory on stop.
-func startIsolatedInstance(client *http.Client, base, token string) (string, func() error, error) {
-	raw, err := apiclient.DoRawE(client, base, token, http.MethodPost, "/instances/start", apiclient.WithBody(map[string]any{}))
+func startIsolatedInstance(client *http.Client, base string) (string, func() error, error) {
+	raw, err := apiclient.DoRawE(client, base, "", http.MethodPost, "/instances/start", apiclient.WithBody(map[string]any{}))
 	if err != nil {
 		return "", nil, fmt.Errorf("start isolated instance: %w", err)
 	}
@@ -164,13 +164,13 @@ func startIsolatedInstance(client *http.Client, base, token string) (string, fun
 		return "", nil, fmt.Errorf("start isolated instance: response omitted id or url")
 	}
 	cleanup := func() error {
-		_, err := apiclient.DoRawE(client, base, token, http.MethodPost, "/instances/"+url.PathEscape(instance.ID)+"/stop")
+		_, err := apiclient.DoRawE(client, base, "", http.MethodPost, "/instances/"+url.PathEscape(instance.ID)+"/stop")
 		if err != nil {
 			return fmt.Errorf("stop isolated instance: %w", err)
 		}
 		return nil
 	}
-	if err := waitForIsolatedInstance(client, base, token, instance.ID); err != nil {
+	if err := waitForIsolatedInstance(client, base, instance.ID); err != nil {
 		if cleanupErr := cleanup(); cleanupErr != nil {
 			return "", nil, fmt.Errorf("wait for isolated instance: %w (also failed to stop isolated instance: %v)", err, cleanupErr)
 		}
@@ -182,13 +182,13 @@ func startIsolatedInstance(client *http.Client, base, token string) (string, fun
 	return strings.TrimSuffix(base, "/") + "/instances/" + url.PathEscape(instance.ID), cleanup, nil
 }
 
-func waitForIsolatedInstance(client *http.Client, base, token, instanceID string) error {
+func waitForIsolatedInstance(client *http.Client, base, instanceID string) error {
 	const timeout = 30 * time.Second
 	deadline := time.Now().Add(timeout)
 	path := "/instances/" + url.PathEscape(instanceID)
 
 	for {
-		raw, err := apiclient.DoRawE(client, base, token, http.MethodGet, path)
+		raw, err := apiclient.DoRawE(client, base, "", http.MethodGet, path)
 		if err == nil {
 			var instance struct {
 				Status string `json:"status"`
@@ -216,8 +216,8 @@ func waitForIsolatedInstance(client *http.Client, base, token, instanceID string
 // resolveProfileBase routes the run at the instance owning the named profile
 // through the orchestrator proxy. Child URLs normally bind to localhost and
 // are therefore not reachable by remote CLI clients.
-func resolveProfileBase(client *http.Client, base, token, profile string) (string, error) {
-	raw, err := apiclient.DoRawE(client, base, token, http.MethodGet, "/instances")
+func resolveProfileBase(client *http.Client, base, profile string) (string, error) {
+	raw, err := apiclient.DoRawE(client, base, "", http.MethodGet, "/instances")
 	if err != nil {
 		return "", err
 	}
@@ -255,7 +255,7 @@ func validateAuditFlags(cmd *cobra.Command) error {
 }
 
 // Audit runs a multi-page site audit via POST /audit and writes artifacts.
-func Audit(client *http.Client, base, token string, cmd *cobra.Command, target string) (err error) {
+func Audit(client *http.Client, base string, cmd *cobra.Command, target string) (err error) {
 	if err := validateAuditFlags(cmd); err != nil {
 		return err
 	}
@@ -288,7 +288,7 @@ func Audit(client *http.Client, base, token string, cmd *cobra.Command, target s
 		body["urls"] = []string{target}
 	}
 
-	base, cleanup, err := applyRunAuth(client, base, token, cmd, authScopes...)
+	base, cleanup, err := applyRunAuth(client, base, cmd, authScopes...)
 	if err != nil {
 		return err
 	}
@@ -313,7 +313,7 @@ func Audit(client *http.Client, base, token string, cmd *cobra.Command, target s
 	}
 
 	longClient := &http.Client{Transport: client.Transport, Timeout: auditTimeout}
-	raw, err := apiclient.DoRawE(longClient, base, token, http.MethodPost, "/audit", apiclient.WithBody(body))
+	raw, err := apiclient.DoRawE(longClient, base, "", http.MethodPost, "/audit", apiclient.WithBody(body))
 	if err != nil {
 		return err
 	}
@@ -336,7 +336,7 @@ func Audit(client *http.Client, base, token string, cmd *cobra.Command, target s
 		}
 		switch {
 		case format == auditreport.FormatPDF:
-			if err := exportAuditPDF(client, base, token, dir, typedForPDF); err != nil {
+			if err := exportAuditPDF(client, base, dir, typedForPDF); err != nil {
 				return err
 			}
 		case format != auditreport.FormatJSON:
@@ -385,8 +385,8 @@ func typedAuditReport(report map[string]any) audit.AuditReport {
 // Graceful-degradation contract: report.json is already on disk by the time
 // this runs; a print failure surfaces as a warning and a non-zero exit
 // (pdf being the sole requested format).
-func exportAuditPDF(client *http.Client, base, token, dir string, report audit.AuditReport) error {
-	pdf, err := auditreport.ExportPDF(report, serverPDFPrinter(client, base, token))
+func exportAuditPDF(client *http.Client, base, dir string, report audit.AuditReport) error {
+	pdf, err := auditreport.ExportPDF(report, serverPDFPrinter(client, base))
 	if err != nil {
 		return fmt.Errorf("PDF export failed: %w (report.json was still written)", err)
 	}
@@ -400,36 +400,33 @@ func exportAuditPDF(client *http.Client, base, token, dir string, report audit.A
 // serverPDFPrinter prints self-contained HTML through the running server:
 // a fresh tab, content injected via the evaluate capability, exported with
 // GET /pdf.
-func serverPDFPrinter(client *http.Client, base, token string) auditreport.PDFPrinter {
+func serverPDFPrinter(client *http.Client, base string) auditreport.PDFPrinter {
 	return func(html []byte) ([]byte, error) {
-		status, _, tab := apiclient.DoPostQuietWithStatus(client, base, token, "/tab", map[string]any{"action": "new"})
+		status, _, tab := apiclient.DoPostQuietWithStatus(client, base, "", "/tab", map[string]any{"action": "new"})
 		tabID, _ := tab["tabId"].(string)
 		if status >= 400 || tabID == "" {
 			return nil, fmt.Errorf("create print tab: HTTP %d", status)
 		}
 		defer func() {
-			_, _, _ = apiclient.DoPostQuietWithStatus(client, base, token, "/close", map[string]any{"tabId": tabID})
+			_, _, _ = apiclient.DoPostQuietWithStatus(client, base, "", "/close", map[string]any{"tabId": tabID})
 		}()
 
 		doc, _ := json.Marshal(string(html))
-		status, body, _ := apiclient.DoPostQuietWithStatus(client, base, token, "/evaluate", map[string]any{
+		status, body, _ := apiclient.DoPostQuietWithStatus(client, base, "", "/evaluate", map[string]any{
 			"tabId":      tabID,
 			"expression": fmt.Sprintf("document.open(); document.write(%s); document.close(); true", doc),
 		})
 		if status >= 400 {
 			return nil, fmt.Errorf("inject report HTML (requires the evaluate capability): HTTP %d: %s", status, strings.TrimSpace(string(body)))
 		}
-		return fetchRawPDF(client, base, token, tabID)
+		return fetchRawPDF(client, base, tabID)
 	}
 }
 
-func fetchRawPDF(client *http.Client, base, token, tabID string) ([]byte, error) {
+func fetchRawPDF(client *http.Client, base, tabID string) ([]byte, error) {
 	req, err := http.NewRequest(http.MethodGet, base+"/pdf?raw=true&tabId="+url.QueryEscape(tabID), nil)
 	if err != nil {
 		return nil, err
-	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := client.Do(req)
 	if err != nil {

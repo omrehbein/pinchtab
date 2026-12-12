@@ -5,32 +5,11 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/workspace"
 
-	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/config"
 )
 
-const dashboardSessionStateFile = "dashboard-auth-sessions.json"
-
-// Keep the established path so existing credentials are imported without moving data.
-const agentSessionStateFile = "sessions.json"
-
-func BrowserSessionConfig(runtime *config.RuntimeConfig) browsersession.Config {
-	if runtime == nil {
-		return browsersession.Config{}
-	}
-	return browserSessionConfig(runtime, filepath.Join(runtime.StateDir, dashboardSessionStateFile))
-}
-
-func browserSessionConfig(runtime *config.RuntimeConfig, persistPath string) browsersession.Config {
-	return browsersession.Config{
-		IdleTimeout:                   runtime.Sessions.Dashboard.IdleTimeout,
-		MaxLifetime:                   runtime.Sessions.Dashboard.MaxLifetime,
-		ElevationWindow:               runtime.Sessions.Dashboard.ElevationWindow,
-		Persist:                       runtime.Sessions.Dashboard.Persist,
-		PersistPath:                   persistPath,
-		PersistElevationAcrossRestart: runtime.Sessions.Dashboard.PersistElevationAcrossRestart,
-	}
-}
+// Workspace pairs are stored separately from legacy credential files.
+const agentSessionStateFile = "workspace-pairs.json"
 
 // WorkspaceConfig maps the runtime config onto the agent session store's
 // settings. persistPath is passed in rather than rebuilt from StateDir: the

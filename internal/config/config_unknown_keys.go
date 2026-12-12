@@ -162,6 +162,10 @@ func acceptedUndeclaredFileConfigPaths() map[string]bool {
 	// Retired in PIN-315. Existing config files must continue to load, but the
 	// key is deliberately absent from FileConfig, the editor, and the schema.
 	exempt["security.enableActionGuards"] = true
+	// Retired server authentication and public binding fields are ignored.
+	for _, path := range []string{"token", "port", "server.token", "server.port", "server.bind", "server.cookieSecure", "sessions.dashboard"} {
+		exempt[path] = true
+	}
 	return exempt
 }
 

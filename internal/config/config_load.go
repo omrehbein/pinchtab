@@ -153,7 +153,7 @@ func EmitLoadDiagnostics(diags []LoadDiagnostic) {
 
 // LoadConfig builds the RuntimeConfig (env > file > defaults) with no logging and
 // no os.Exit. It returns the config, ordered diagnostics for the caller to log,
-// and a fatal error (e.g. missing port) for the caller to act on.
+// and a fatal error for the caller to act on.
 // defaultAutoSolverConfig is the single owner of the autoSolver section's defaults.
 // LoadConfig assigns it directly and DefaultFileConfig pointer-wraps its fields —
 // the plain/pointer split stays, because pointer-wrapping is how "absent from file"
@@ -180,12 +180,9 @@ func defaultAutoSolverConfig() AutoSolverConfig {
 func LoadConfig() (*RuntimeConfig, []LoadDiagnostic, error) {
 	cfg := &RuntimeConfig{
 		Bind:              "127.0.0.1",
-		Port:              defaultPort,
 		InstancePortStart: 9868,
 		InstancePortEnd:   9968,
-		Token:             os.Getenv("PINCHTAB_TOKEN"),
 		StateDir:          userConfigDir(),
-		CookieSecure:      nil,
 
 		AllowEvaluate:             false,
 		AllowMacro:                false,
@@ -264,16 +261,6 @@ func LoadConfig() (*RuntimeConfig, []LoadDiagnostic, error) {
 		},
 
 		Workspaces: WorkspaceRuntimeConfig{Enabled: DefaultAgentSessionsEnabled, Mode: "preferred"},
-		Sessions: SessionsRuntimeConfig{
-			Dashboard: DashboardSessionRuntimeConfig{
-				Persist:                       true,
-				IdleTimeout:                   7 * 24 * time.Hour,
-				MaxLifetime:                   7 * 24 * time.Hour,
-				ElevationWindow:               15 * time.Minute,
-				PersistElevationAcrossRestart: false,
-				RequireElevation:              false,
-			},
-		},
 
 		AutoSolver: defaultAutoSolverConfig(),
 	}
@@ -325,10 +312,6 @@ func LoadConfig() (*RuntimeConfig, []LoadDiagnostic, error) {
 	}
 
 	diags = append(diags, applyFileConfig(cfg, res.FC)...)
-
-	if cfg.Port == "" {
-		return cfg, diags, fmt.Errorf("server port is not configured — set server.port in config.json")
-	}
 
 	return cfg, diags, nil
 }
@@ -416,7 +399,6 @@ func applyFileConfig(cfg *RuntimeConfig, fc *FileConfig) []LoadDiagnostic {
 	applyServerConfig(cfg, fc.Server)
 	applySecurityConfig(cfg, fc.Security)
 	applyObservabilityConfig(cfg, fc.Observability)
-	applySessionsConfig(cfg, fc.Sessions)
 	applyAgentsConfig(cfg, fc.Workspaces)
 	diags := applyBrowserConfig(cfg, &fc.Browser, fc.Browsers)
 	applyInstanceDefaultsConfig(cfg, &fc.InstanceDefaults)
@@ -436,15 +418,6 @@ func resolveConfiguredPath(base, path string) string {
 }
 
 func applyServerConfig(cfg *RuntimeConfig, s ServerConfig) {
-	if s.Port != "" {
-		cfg.Port = s.Port
-	}
-	if s.Bind != "" {
-		cfg.Bind = s.Bind
-	}
-	if os.Getenv("PINCHTAB_TOKEN") == "" {
-		cfg.Token = s.Token
-	}
 	if s.StateDir != "" {
 		cfg.StateDir = s.StateDir
 	}
@@ -463,7 +436,6 @@ func applyServerConfig(cfg *RuntimeConfig, s ServerConfig) {
 	if s.TrustProxyHeaders != nil {
 		cfg.TrustProxyHeaders = *s.TrustProxyHeaders
 	}
-	cfg.CookieSecure = s.CookieSecure
 }
 
 func applySecurityConfig(cfg *RuntimeConfig, s SecurityConfig) {
@@ -578,27 +550,6 @@ func applyObservabilityConfig(cfg *RuntimeConfig, o ObservabilityFileConfig) {
 	}
 	if o.Activity.Events.Other != nil {
 		cfg.Observability.Activity.Events.Other = *o.Activity.Events.Other
-	}
-}
-
-func applySessionsConfig(cfg *RuntimeConfig, s SessionsFileConfig) {
-	if s.Dashboard.Persist != nil {
-		cfg.Sessions.Dashboard.Persist = *s.Dashboard.Persist
-	}
-	if s.Dashboard.IdleTimeoutSec != nil && *s.Dashboard.IdleTimeoutSec > 0 {
-		cfg.Sessions.Dashboard.IdleTimeout = time.Duration(*s.Dashboard.IdleTimeoutSec) * time.Second
-	}
-	if s.Dashboard.MaxLifetimeSec != nil && *s.Dashboard.MaxLifetimeSec > 0 {
-		cfg.Sessions.Dashboard.MaxLifetime = time.Duration(*s.Dashboard.MaxLifetimeSec) * time.Second
-	}
-	if s.Dashboard.ElevationWindowSec != nil && *s.Dashboard.ElevationWindowSec > 0 {
-		cfg.Sessions.Dashboard.ElevationWindow = time.Duration(*s.Dashboard.ElevationWindowSec) * time.Second
-	}
-	if s.Dashboard.PersistElevationAcrossRestart != nil {
-		cfg.Sessions.Dashboard.PersistElevationAcrossRestart = *s.Dashboard.PersistElevationAcrossRestart
-	}
-	if s.Dashboard.RequireElevation != nil {
-		cfg.Sessions.Dashboard.RequireElevation = *s.Dashboard.RequireElevation
 	}
 }
 

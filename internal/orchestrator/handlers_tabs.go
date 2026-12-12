@@ -61,7 +61,7 @@ func (o *Orchestrator) handleInstanceTabOpen(w http.ResponseWriter, r *http.Requ
 		httpx.Error(w, 502, err)
 		return
 	}
-	resp, body, err := o.doInstanceRequest(r.Context(), proxyReq.Method, proxyReq.Header, payload, targetURL, inst)
+	resp, body, err := o.doInstanceRequest(r.Context(), proxyReq.Method, proxyReq.Header, payload, targetURL)
 	if err != nil {
 		httpx.Error(w, 502, err)
 		return
@@ -70,7 +70,7 @@ func (o *Orchestrator) handleInstanceTabOpen(w http.ResponseWriter, r *http.Requ
 		ensureURL, ensureErr := o.instancePathURL(inst, "/ensure-browser", "")
 		if ensureErr == nil {
 			if err := o.ensureInstanceChrome(inst, ensureURL); err == nil {
-				if retryResp, retryBody, retryErr := o.doInstanceRequest(r.Context(), proxyReq.Method, proxyReq.Header, payload, targetURL, inst); retryErr == nil {
+				if retryResp, retryBody, retryErr := o.doInstanceRequest(r.Context(), proxyReq.Method, proxyReq.Header, payload, targetURL); retryErr == nil {
 					resp = retryResp
 					body = retryBody
 				}
@@ -91,7 +91,6 @@ func (o *Orchestrator) ensureInstanceChrome(inst *InstanceInternal, targetURL *u
 		return err
 	}
 	tagOrchestratorMonitoringRequest(req)
-	o.applyInstanceAuth(req, inst)
 	resp, err := o.client.Do(req)
 	if err != nil {
 		return err
@@ -104,7 +103,7 @@ func (o *Orchestrator) ensureInstanceChrome(inst *InstanceInternal, targetURL *u
 	return nil
 }
 
-func (o *Orchestrator) doInstanceRequest(ctx context.Context, method string, header http.Header, body []byte, targetURL *url.URL, inst *InstanceInternal) (*http.Response, []byte, error) {
+func (o *Orchestrator) doInstanceRequest(ctx context.Context, method string, header http.Header, body []byte, targetURL *url.URL) (*http.Response, []byte, error) {
 	proxyReq, err := http.NewRequestWithContext(ctx, method, targetURL.String(), bytes.NewReader(body))
 	if err != nil {
 		return nil, nil, err
@@ -112,7 +111,8 @@ func (o *Orchestrator) doInstanceRequest(ctx context.Context, method string, hea
 	proxyReq.ContentLength = int64(len(body))
 	proxyReq.Header = header.Clone()
 	tagOrchestratorMonitoringRequest(proxyReq)
-	o.applyInstanceAuth(proxyReq, inst)
+	proxyReq.Header.Del("X-Pinchtab-Proxy-Authorization")
+	proxyReq.Header.Del("Authorization")
 
 	resp, err := o.client.Do(proxyReq)
 	if err != nil {

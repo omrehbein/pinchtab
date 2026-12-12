@@ -45,7 +45,7 @@ func runDashboardCommand(cfgPort, cfgBind string, noOpen bool, portOverride stri
 		fmt.Println(cli.StyleStdout(cli.WarningStyle, "  Dashboard doesn't appear to be running."))
 		fmt.Printf("  Start with %s or %s\n\n",
 			cli.StyleStdout(cli.CommandStyle, "pinchtab server --port <port>"),
-			cli.StyleStdout(cli.CommandStyle, "pinchtab daemon start"))
+			cli.StyleStdout(cli.CommandStyle, "PINCHTAB_PORT=<port> pinchtab daemon start"))
 	}
 
 	fmt.Printf("%s %s\n", cli.StyleStdout(cli.HeadingStyle, "Dashboard:"), cli.StyleStdout(cli.ValueStyle, url))

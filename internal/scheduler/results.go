@@ -3,6 +3,8 @@ package scheduler
 import (
 	"sync"
 	"time"
+
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // ResultStore holds completed task results in memory with TTL-based expiry.
@@ -66,17 +68,17 @@ func (rs *ResultStore) Store(t *Task) {
 // Get returns a snapshot copy of the task by ID, or nil if not found. A copy
 // (not the stored pointer) is returned so callers can't mutate stored state —
 // matching List's behavior.
-func (rs *ResultStore) Get(taskID string) *Task {
+func (rs *ResultStore) Get(owner workspace.WorkspaceKey, taskID string) *Task {
 	rs.mu.RLock()
 	defer rs.mu.RUnlock()
-	if t := rs.tasks[taskID]; t != nil {
+	if t := rs.tasks[taskID]; t != nil && t.Owner == owner {
 		return t.Snapshot()
 	}
 	return nil
 }
 
 // List returns all stored tasks, optionally filtered.
-func (rs *ResultStore) List(agentID string, states []TaskState) []*Task {
+func (rs *ResultStore) List(owner workspace.WorkspaceKey, agentID string, states []TaskState) []*Task {
 	rs.mu.RLock()
 	defer rs.mu.RUnlock()
 
@@ -87,6 +89,9 @@ func (rs *ResultStore) List(agentID string, states []TaskState) []*Task {
 
 	var out []*Task
 	for _, t := range rs.tasks {
+		if t.Owner != owner {
+			continue
+		}
 		if agentID != "" && t.AgentID != agentID {
 			continue
 		}

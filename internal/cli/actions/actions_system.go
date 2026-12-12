@@ -3,8 +3,6 @@ package actions
 import (
 	"encoding/json"
 	"fmt"
-	"io"
-	"log"
 	"net/http"
 	"os"
 	"strings"
@@ -15,14 +13,14 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func Health(client *http.Client, base, token string, cmd *cobra.Command) {
+func Health(client *http.Client, base string, cmd *cobra.Command) {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/health", nil)
+		apiclient.DoGlobalGet(client, base, "/health", nil)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/health", nil)
+	body := apiclient.DoGlobalGetRaw(client, base, "/health", nil)
 	var result map[string]any
 	if err := json.Unmarshal(body, &result); err != nil {
 		output.Value("ok")
@@ -57,14 +55,14 @@ func printHealthHints(ok bool) {
 	}, 44, false)
 }
 
-func Instances(client *http.Client, base, token string, cmd *cobra.Command) {
+func Instances(client *http.Client, base string, cmd *cobra.Command) {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/instances", nil)
+		apiclient.DoGet(client, base, "", "/instances", nil)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/instances", nil)
+	body := apiclient.DoGetRaw(client, base, "", "/instances", nil)
 
 	instances, err := decodeInstancesResponse(body)
 	if err != nil {
@@ -93,14 +91,14 @@ func Instances(client *http.Client, base, token string, cmd *cobra.Command) {
 	}
 }
 
-func Profiles(client *http.Client, base, token string, cmd *cobra.Command) {
+func Profiles(client *http.Client, base string, cmd *cobra.Command) {
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/profiles", nil)
+		apiclient.DoGlobalGet(client, base, "/profiles", nil)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/profiles", nil)
+	body := apiclient.DoGlobalGetRaw(client, base, "/profiles", nil)
 
 	profiles, err := decodeProfilesResponse(body)
 	if err != nil {
@@ -111,8 +109,8 @@ func Profiles(client *http.Client, base, token string, cmd *cobra.Command) {
 	fmt.Print(formatProfileList(profiles))
 }
 
-func ProfilesCreate(client *http.Client, base, token, name string) {
-	raw := apiclient.DoPostRaw(client, base, token, "/profiles", map[string]any{"name": name})
+func ProfilesCreate(client *http.Client, base, name string) {
+	raw := apiclient.DoGlobalPostRaw(client, base, "/profiles", map[string]any{"name": name})
 	var created struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
@@ -126,7 +124,7 @@ func ProfilesCreate(client *http.Client, base, token, name string) {
 
 // ProfilesPrune reclaims quarantine backlog. Without --confirm it reports what would go
 // and frees nothing, so the bare invocation is safe for an agent to run.
-func ProfilesPrune(client *http.Client, base, token string, cmd *cobra.Command) {
+func ProfilesPrune(client *http.Client, base string, cmd *cobra.Command) {
 	confirm, _ := cmd.Flags().GetBool("confirm")
 	profile, _ := cmd.Flags().GetString("profile")
 	body := map[string]any{"confirm": confirm}
@@ -135,11 +133,11 @@ func ProfilesPrune(client *http.Client, base, token string, cmd *cobra.Command) 
 	}
 
 	if jsonOutput, _ := cmd.Flags().GetBool("json"); jsonOutput {
-		apiclient.DoPost(client, base, token, "/profiles/prune", body)
+		apiclient.DoPost(client, base, "", "/profiles/prune", body)
 		return
 	}
 
-	raw := apiclient.DoPostRaw(client, base, token, "/profiles/prune", body)
+	raw := apiclient.DoPostRaw(client, base, "", "/profiles/prune", body)
 	var resp struct {
 		Removed    bool  `json:"removed"`
 		Count      int   `json:"count"`
@@ -218,35 +216,6 @@ func decodeProfilesResponse(body []byte) ([]map[string]any, error) {
 		return profiles, nil
 	}
 	return nil, fmt.Errorf("expected /profiles to return a JSON array")
-}
-
-func getInstances(client *http.Client, base, token string) []map[string]any {
-	resp, err := http.NewRequest("GET", base+"/instances", nil)
-	if err != nil {
-		return nil
-	}
-	if token != "" {
-		resp.Header.Set("Authorization", "Bearer "+token)
-	}
-
-	result, err := client.Do(resp)
-	if err != nil || result.StatusCode >= 400 {
-		return nil
-	}
-	defer func() { _ = result.Body.Close() }()
-
-	body, err := io.ReadAll(result.Body)
-	if err != nil {
-		log.Printf("warning: error reading instances response: %v", err)
-		return nil
-	}
-
-	instances, err := decodeInstancesResponse(body)
-	if err != nil {
-		log.Printf("warning: error decoding instances response: %v", err)
-		return nil
-	}
-	return instances
 }
 
 func decodeInstancesResponse(body []byte) ([]map[string]any, error) {

@@ -86,9 +86,9 @@ func AuthorizationHeaderValue(token string) string {
 	return "Bearer " + token
 }
 
-func CheckPinchTabRunning(port, token string) bool {
-	probe := ProbeHealthWithToken(fmt.Sprintf("http://localhost:%s/health", port), 500*time.Millisecond, token)
-	return probe.Reachable && probe.StatusCode == 200
+func CheckPinchTabRunning(port string, _ ...string) bool {
+	probe := ProbeLocalPinchTabListener(context.Background(), "127.0.0.1:"+port, 500*time.Millisecond)
+	return probe.State == LocalListenerReady
 }
 
 // LocalListenerState classifies the exact loopback dashboard endpoint.

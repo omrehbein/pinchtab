@@ -33,7 +33,7 @@ func refLabelDigits(ref string) string {
 	return string(out)
 }
 
-func Screenshot(client *http.Client, base, token string, cmd *cobra.Command) {
+func Screenshot(client *http.Client, base string, cmd *cobra.Command) {
 	params := url.Values{}
 
 	outFile, _ := cmd.Flags().GetString("output")
@@ -72,7 +72,7 @@ func Screenshot(client *http.Client, base, token string, cmd *cobra.Command) {
 
 	if annotate {
 		params.Set("annotate", "true")
-		raw := apiclient.DoGetRaw(client, base, token, "/screenshot", params, apiclient.CaptureVocab(params.Get("tabId") == ""))
+		raw := apiclient.DoGetRaw(client, base, "", "/screenshot", params, apiclient.CaptureVocab(params.Get("tabId") == ""))
 		if raw == nil {
 			return
 		}
@@ -126,7 +126,7 @@ func Screenshot(client *http.Client, base, token string, cmd *cobra.Command) {
 	if autoNamed {
 		outFile = fmt.Sprintf("screenshot-%s%s", time.Now().Format("20060102-150405"), ext)
 	}
-	data := apiclient.DoGetRaw(client, base, token, "/screenshot", params)
+	data := apiclient.DoGetRaw(client, base, "", "/screenshot", params)
 	if data == nil {
 		return
 	}

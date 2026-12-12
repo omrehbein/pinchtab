@@ -11,7 +11,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 )
 
-func Upload(client *http.Client, base, token string, args []string, selector, tabID string) {
+func Upload(client *http.Client, base string, args []string, selector, tabID string) {
 	if len(args) < 1 {
 		cli.Fatal("Usage: pinchtab upload <file-path> [--selector <css>] [--tab <id>]")
 	}
@@ -39,5 +39,5 @@ func Upload(client *http.Client, base, token string, args []string, selector, ta
 		path = "/tabs/" + url.PathEscape(tabID) + "/upload"
 	}
 
-	apiclient.DoPost(client, base, token, path, body)
+	apiclient.DoPost(client, base, "", path, body)
 }

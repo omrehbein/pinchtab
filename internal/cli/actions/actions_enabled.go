@@ -11,7 +11,7 @@ import (
 )
 
 // Enabled checks whether an element identified by ref is enabled (not disabled).
-func Enabled(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func Enabled(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) == 0 {
 		output.Error("enabled", "ref argument is required", 1)
 		return
@@ -26,11 +26,11 @@ func Enabled(client *http.Client, base, token string, cmd *cobra.Command, args [
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/enabled", params)
+		apiclient.DoGet(client, base, "", "/enabled", params)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/enabled", params)
+	body := apiclient.DoGetRaw(client, base, "", "/enabled", params)
 	var result struct {
 		Enabled bool `json:"enabled"`
 	}

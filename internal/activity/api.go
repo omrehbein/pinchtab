@@ -9,6 +9,7 @@ import (
 	apiTypes "github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/browserops"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func RegisterHandlers(mux *http.ServeMux, rec Recorder) {
@@ -38,7 +39,6 @@ func RegisterHandlers(mux *http.ServeMux, rec Recorder) {
 				Timestamp:   event.Timestamp,
 				Source:      event.Source,
 				RequestID:   event.RequestID,
-				SessionID:   event.SessionID,
 				WorkspaceID: event.WorkspaceID,
 				AgentID:     event.AgentID,
 				Method:      event.Method,
@@ -86,13 +86,22 @@ func convertRoute(r *browserops.RouteMetadata) *apiTypes.RouteMetadata {
 
 func filterFromRequest(r *http.Request) (Filter, error) {
 	q := r.URL.Query()
+	key, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		return Filter{}, errInvalidQuery("workspace")
+	}
+	if profile := strings.TrimSpace(q.Get("profileId")); profile != "" && profile != key.ProfileID {
+		return Filter{}, errInvalidQuery("profileId")
+	}
+	if workspaceID := strings.TrimSpace(q.Get("workspaceId")); workspaceID != "" && workspaceID != key.WorkspaceID {
+		return Filter{}, errInvalidQuery("workspaceId")
+	}
 	filter := Filter{
 		RequestID:   strings.TrimSpace(q.Get("requestId")),
-		SessionID:   strings.TrimSpace(q.Get("sessionId")),
 		AgentID:     strings.TrimSpace(q.Get("agentId")),
 		InstanceID:  strings.TrimSpace(q.Get("instanceId")),
-		WorkspaceID: strings.TrimSpace(q.Get("workspaceId")),
-		ProfileID:   strings.TrimSpace(q.Get("profileId")),
+		WorkspaceID: key.WorkspaceID,
+		ProfileID:   key.ProfileID,
 		ProfileName: strings.TrimSpace(q.Get("profileName")),
 		TabID:       strings.TrimSpace(q.Get("tabId")),
 		Action:      strings.TrimSpace(q.Get("action")),

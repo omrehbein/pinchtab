@@ -10,13 +10,13 @@ import (
 )
 
 // Activity lists recorded activity events.
-func Activity(client *http.Client, base, token string, cmd *cobra.Command) {
-	apiclient.DoGet(client, base, token, "/api/activity", activityParams(cmd, ""))
+func Activity(client *http.Client, base string, cmd *cobra.Command) {
+	apiclient.DoGet(client, base, "", "/api/activity", activityParams(cmd, ""))
 }
 
 // ActivityTab lists recorded activity events for a specific tab.
-func ActivityTab(client *http.Client, base, token, tabID string, cmd *cobra.Command) {
-	apiclient.DoGet(client, base, token, "/api/activity", activityParams(cmd, tabID))
+func ActivityTab(client *http.Client, base, tabID string, cmd *cobra.Command) {
+	apiclient.DoGet(client, base, "", "/api/activity", activityParams(cmd, tabID))
 }
 
 func activityParams(cmd *cobra.Command, tabID string) url.Values {

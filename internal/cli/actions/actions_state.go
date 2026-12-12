@@ -10,25 +10,25 @@ import (
 
 const stateNameRequired = "Error: a state name is required, as <name> or --name"
 
-func StateCurrent(client *http.Client, base, token string, cmd *cobra.Command) {
+func StateCurrent(client *http.Client, base string, cmd *cobra.Command) {
 	tabID, _ := cmd.Flags().GetString("tab")
 	params := url.Values{}
 	if tabID != "" {
 		params.Set("tabId", tabID)
 	}
 
-	result := requireBytes(apiclient.DoGetRaw(client, base, token, "/state", params), 1, "Failed to read current browser state")
+	result := requireBytes(apiclient.DoGetRaw(client, base, "", "/state", params), 1, "Failed to read current browser state")
 	buf := decodeMap(result, 1, "Failed to parse response")
 	printIndented(buf)
 }
 
-func StateList(client *http.Client, base, token string) {
-	result := requireBytes(apiclient.DoGetRaw(client, base, token, "/state/list", nil), 1, "Failed to list state files")
+func StateList(client *http.Client, base string) {
+	result := requireBytes(apiclient.DoGetRaw(client, base, "", "/state/list", nil), 1, "Failed to list state files")
 	buf := decodeMap(result, 1, "Failed to parse response")
 	printIndented(buf)
 }
 
-func StateSave(client *http.Client, base, token string, cmd *cobra.Command, name string) {
+func StateSave(client *http.Client, base string, cmd *cobra.Command, name string) {
 	encrypt, _ := cmd.Flags().GetBool("encrypt")
 	tabID, _ := cmd.Flags().GetString("tab")
 
@@ -40,11 +40,11 @@ func StateSave(client *http.Client, base, token string, cmd *cobra.Command, name
 		body["tabId"] = tabID
 	}
 
-	requireMap(apiclient.DoPost(client, base, token, "/state/save", body), 1, "Failed to save state")
+	requireMap(apiclient.DoPost(client, base, "", "/state/save", body), 1, "Failed to save state")
 }
 
 // StateLoad supports exact name or prefix-based loading (most recent match).
-func StateLoad(client *http.Client, base, token string, cmd *cobra.Command, name string) {
+func StateLoad(client *http.Client, base string, cmd *cobra.Command, name string) {
 	tabID, _ := cmd.Flags().GetString("tab")
 
 	if name == "" {
@@ -58,10 +58,10 @@ func StateLoad(client *http.Client, base, token string, cmd *cobra.Command, name
 		body["tabId"] = tabID
 	}
 
-	requireMap(apiclient.DoPost(client, base, token, "/state/load", body), 1, "Failed to load state")
+	requireMap(apiclient.DoPost(client, base, "", "/state/load", body), 1, "Failed to load state")
 }
 
-func StateShow(client *http.Client, base, token string, name string) {
+func StateShow(client *http.Client, base string, name string) {
 	if name == "" {
 		exitErr(1, stateNameRequired)
 	}
@@ -69,12 +69,12 @@ func StateShow(client *http.Client, base, token string, name string) {
 	params := url.Values{}
 	params.Set("name", name)
 
-	result := requireBytes(apiclient.DoGetRaw(client, base, token, "/state/show", params), 1, "Failed to show state")
+	result := requireBytes(apiclient.DoGetRaw(client, base, "", "/state/show", params), 1, "Failed to show state")
 	buf := decodeMap(result, 1, "Failed to parse response")
 	printIndented(buf)
 }
 
-func StateDelete(client *http.Client, base, token string, name string) {
+func StateDelete(client *http.Client, base string, name string) {
 	if name == "" {
 		exitErr(1, stateNameRequired)
 	}
@@ -82,15 +82,15 @@ func StateDelete(client *http.Client, base, token string, name string) {
 	params := url.Values{}
 	params.Set("name", name)
 
-	requireMap(apiclient.DoDelete(client, base, token, "/state", params), 1, "Failed to delete state")
+	requireMap(apiclient.DoDelete(client, base, "", "/state", params), 1, "Failed to delete state")
 }
 
-func StateClean(client *http.Client, base, token string, cmd *cobra.Command) {
+func StateClean(client *http.Client, base string, cmd *cobra.Command) {
 	hours, _ := cmd.Flags().GetInt("older-than")
 
 	body := map[string]any{
 		"olderThanHours": hours,
 	}
 
-	requireMap(apiclient.DoPost(client, base, token, "/state/clean", body), 1, "Failed to clean state files")
+	requireMap(apiclient.DoPost(client, base, "", "/state/clean", body), 1, "Failed to clean state files")
 }

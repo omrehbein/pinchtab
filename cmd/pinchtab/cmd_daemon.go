@@ -154,7 +154,7 @@ func applyDaemonNotInstalledPolicy(subcommand string, policy daemonNotInstalledP
 	}
 	if policy == daemonRefuse {
 		fmt.Fprintln(os.Stderr, cli.StyleStderr(cli.ErrorStyle,
-			"background service is not installed; install it first with: pinchtab daemon install"))
+			"background service is not installed; install it first with: PINCHTAB_PORT=<port> pinchtab daemon install"))
 		return false, 1, true
 	}
 	return true, 0, false

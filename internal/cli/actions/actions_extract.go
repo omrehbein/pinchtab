@@ -19,7 +19,7 @@ import (
 
 const schemaFromStdin = "-"
 
-func Extract(client *http.Client, base, token string, cmd *cobra.Command) {
+func Extract(client *http.Client, base string, cmd *cobra.Command) {
 	tabID, _ := cmd.Flags().GetString("tab")
 	schemaPath, _ := cmd.Flags().GetString("schema")
 	scope, _ := cmd.Flags().GetString("scope")
@@ -47,10 +47,10 @@ func Extract(client *http.Client, base, token string, cmd *cobra.Command) {
 	capture := apiclient.CaptureVocab(tabID == "")
 
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, path, body, capture)
+		apiclient.DoPost(client, base, "", path, body, capture)
 		return
 	}
-	result := apiclient.DoPostQuiet(client, base, token, path, body, capture)
+	result := apiclient.DoPostQuiet(client, base, "", path, body, capture)
 	output.JSON(result["data"])
 	if withFields || explain {
 		fields, _ := result["fields"].(map[string]any)

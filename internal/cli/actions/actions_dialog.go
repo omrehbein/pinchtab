@@ -9,7 +9,7 @@ import (
 )
 
 // Dialog handles a JavaScript dialog (accept or dismiss).
-func Dialog(client *http.Client, base, token string, action string, text string, cmd *cobra.Command) {
+func Dialog(client *http.Client, base, action string, text string, cmd *cobra.Command) {
 	body := map[string]any{"action": action}
 	if text != "" {
 		body["text"] = text
@@ -22,10 +22,10 @@ func Dialog(client *http.Client, base, token string, action string, text string,
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, path, body)
+		apiclient.DoPost(client, base, "", path, body)
 		return
 	}
 
-	apiclient.DoPostQuiet(client, base, token, path, body)
+	apiclient.DoPostQuiet(client, base, "", path, body)
 	output.Success()
 }

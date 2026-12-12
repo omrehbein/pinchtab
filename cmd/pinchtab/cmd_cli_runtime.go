@@ -2,7 +2,6 @@ package main
 
 import (
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -13,8 +12,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/browsers"
 	"github.com/pinchtab/pinchtab/internal/browsers/runtimekit"
-	"github.com/pinchtab/pinchtab/internal/cli"
-	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/daemon"
 	"github.com/spf13/cobra"
@@ -23,7 +20,6 @@ import (
 type cliRuntime struct {
 	client *http.Client
 	base   string
-	token  string
 }
 
 func runCLI(fn func(cliRuntime)) {
@@ -50,26 +46,6 @@ func runCLIWith(cfg *config.RuntimeConfig, fn func(cliRuntime)) {
 
 func runCLIEnsuringServer(command string, fn func(cliRuntime)) {
 	runCLIWithServerCheck(loadConfig(), command, fn)
-}
-
-// runCLIEnsuringServerNoBrowser auto-starts the local control plane if needed but
-// skips the browser preflight, for commands that need the server but not a browser
-// instance (e.g. session create). Without this, the documented "create a session
-// first" step fails cold with a raw "connection refused" on a fresh machine, since
-// only browser commands auto-start the server.
-func runCLIEnsuringServerNoBrowser(command string, fn func(cliRuntime)) {
-	cfg := loadConfig()
-	rt, err := newCLIRuntime(cfg)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
-		osExit(2)
-		return
-	}
-	if err := ensureServerForCLI(cfg, rt.base, command); err != nil {
-		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
-		os.Exit(1)
-	}
-	fn(rt)
 }
 
 func runCLIWithServerCheck(cfg *config.RuntimeConfig, command string, fn func(cliRuntime)) {
@@ -125,7 +101,7 @@ func preflightBrowserBinary(cfg *config.RuntimeConfig) error {
 	return nil
 }
 
-func newCLIRuntime(cfg *config.RuntimeConfig) (cliRuntime, error) {
+func newCLIRuntime(_ *config.RuntimeConfig) (cliRuntime, error) {
 	base, err := resolveCLIBase()
 	if err != nil {
 		return cliRuntime{}, err
@@ -133,7 +109,6 @@ func newCLIRuntime(cfg *config.RuntimeConfig) (cliRuntime, error) {
 	return cliRuntime{
 		client: newCLIHTTPClient(resolveCLIAgentID()),
 		base:   base,
-		token:  tokenForBaseOrExit(cfg, base),
 	}, nil
 }
 
@@ -152,11 +127,6 @@ func resolveCLIBase() (string, error) {
 	return resolveBaseURL("")
 }
 
-func resolveDefaultCLIBase(_ *config.RuntimeConfig) string {
-	base, _ := installationCLIBase()
-	return base
-}
-
 func installationCLIBase() (string, error) {
 	port, err := daemon.InstallationPort()
 	if err != nil {
@@ -165,29 +135,10 @@ func installationCLIBase() (string, error) {
 	return fmt.Sprintf("http://127.0.0.1:%d", port), nil
 }
 
-// resolveTabStateEndpoint resolves the server the cached current tab belongs to,
-// with the SAME precedence the command being guarded uses: --server/PINCHTAB_SERVER,
-// else the installation port; token from PINCHTAB_SESSION/PINCHTAB_TOKEN, else the
-// config file's. The tab probe used the env-only resolvers with a hardcoded 9867
-// fallback, so with a configured port it probed a different server than the command
-// — found nothing listening, assumed the stale tab valid, and refreshed its own
-// freshness window. Same target, so the probe can self-heal.
-//
-// The credential is the same EXCEPT against a non-loopback base with only the config
-// file's server.token: there the probe DEGRADES to an unauthenticated request rather
-// than exiting, because it runs on every command and must not kill one that would
-// refuse properly at its own site. Either way the config token does not leave the
-// machine; the probe simply learns less.
-var resolveTabStateEndpoint = func() (base, token string) {
-	base, err := resolveCLIBase()
-	if err != nil {
-		return "", ""
-	}
-	token, err = resolveCLIToken(config.Load(), base)
-	if err != nil {
-		return base, ""
-	}
-	return base, token
+// resolveTabStateEndpoint resolves the CLI base URL for tab state.
+var resolveTabStateEndpoint = func() string {
+	base, _ := resolveCLIBase()
+	return base
 }
 
 func resolveBaseURL(defaultBase string) (string, error) {
@@ -217,73 +168,7 @@ func canAutoStartServerForCLI(_ *config.RuntimeConfig, baseURL string) bool {
 	return err == nil && baseURL == base
 }
 
-// resolveCLIToken is the ONE owner pairing a credential with its destination.
-// The config file's server.token is a secret for the LOCAL server: it is only
-// ever sent to a loopback base, so a typo'd or hostile --server host cannot
-// receive it — an explicit env credential travels anywhere the caller says.
-func resolveCLIToken(cfg *config.RuntimeConfig, base string) (string, error) {
-	workspaceToken, err := cli.WorkspaceTokenFromEnv()
-	if err != nil {
-		return "", err
-	}
-	if workspaceToken != "" {
-		apiclient.UseTokenSource("the workspace credential environment variable")
-		return workspaceToken, nil
-	}
-	if t := os.Getenv("PINCHTAB_TOKEN"); t != "" {
-		apiclient.UseTokenSource("the PINCHTAB_TOKEN environment variable")
-		return t, nil
-	}
-	// The emptiness test comes FIRST: with no server.token there is nothing to withhold, so
-	// refusing would name a secret that does not exist and would break a legitimate flow —
-	// a tokenless server on a LAN or in Docker — for no security gain. That is the same test
-	// the loopback predicate itself was chosen by. With no credential the remote answers its
-	// own honest 401.
-	if cfg.Token == "" {
-		return "", nil
-	}
-	if !loopbackBase(base) {
-		return "", fmt.Errorf("refusing to send the local config's server.token to %s: set PINCHTAB_TOKEN (or BROWSER_WORKSPACE_TOKEN) with the credential for that host", base)
-	}
-	apiclient.UseTokenSource("server.token in " + cliTokenConfigPath())
-	return cfg.Token, nil
-}
-
-// tokenForBaseOrExit is the terminal wrapper for command paths: the refusal
-// happens here, before any client or request exists.
-func tokenForBaseOrExit(cfg *config.RuntimeConfig, base string) string {
-	token, err := resolveCLIToken(cfg, base)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "pinchtab: %v\n", err)
-		osExit(1)
-	}
-	return token
-}
-
 var osExit = os.Exit
-
-func loopbackBase(base string) bool {
-	u, err := url.Parse(base)
-	if err != nil {
-		return false
-	}
-	host := u.Hostname()
-	if host == "" {
-		return false
-	}
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-func cliTokenConfigPath() string {
-	if p := strings.TrimSpace(os.Getenv("PINCHTAB_CONFIG")); p != "" {
-		return p
-	}
-	return config.DefaultConfigPath()
-}
 
 func resolveCLIAgentID() string {
 	if trimmed := strings.TrimSpace(cliAgentID); trimmed != "" {

@@ -8,10 +8,8 @@ import (
 
 // legacyFileConfig is the old flat structure for backward compatibility.
 type legacyFileConfig struct {
-	Port              string `json:"port"`
 	InstancePortStart *int   `json:"instancePortStart,omitempty"`
 	InstancePortEnd   *int   `json:"instancePortEnd,omitempty"`
-	Token             string `json:"token,omitempty"`
 	AllowEvaluate     *bool  `json:"allowEvaluate,omitempty"`
 	AllowMacro        *bool  `json:"allowMacro,omitempty"`
 	AllowScreencast   *bool  `json:"allowScreencast,omitempty"`
@@ -32,8 +30,6 @@ type legacyFileConfig struct {
 func convertLegacyConfig(lc *legacyFileConfig) *FileConfig {
 	fc := &FileConfig{}
 
-	fc.Server.Port = lc.Port
-	fc.Server.Token = lc.Token
 	fc.Server.StateDir = lc.StateDir
 
 	if lc.Headless != nil {

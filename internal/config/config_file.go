@@ -54,12 +54,6 @@ func DefaultFileConfig() FileConfig {
 	activitySchedulerEvents := false
 	activityMCPEvents := false
 	activityOtherEvents := false
-	dashboardSessionPersist := true
-	dashboardSessionIdleSec := 7 * 24 * 60 * 60
-	dashboardSessionMaxLifetimeSec := 7 * 24 * 60 * 60
-	dashboardSessionElevationWindowSec := 15 * 60
-	dashboardSessionPersistElevationAcrossRestart := false
-	dashboardSessionRequireElevation := false
 	// Locals only so the shared defaults can be pointer-wrapped; the values come
 	// from defaultAutoSolverConfig, not from a second transcription of them.
 	autoSolver := defaultAutoSolverConfig()
@@ -67,8 +61,6 @@ func DefaultFileConfig() FileConfig {
 		Schema:        CurrentConfigSchemaURL(),
 		ConfigVersion: CurrentConfigVersion,
 		Server: ServerConfig{
-			Port:     defaultPort,
-			Bind:     "127.0.0.1",
 			StateDir: userConfigDir(),
 		},
 		Browser: BrowserConfig{
@@ -168,16 +160,6 @@ func DefaultFileConfig() FileConfig {
 			},
 		},
 		Workspaces: WorkspaceFileConfig{Enabled: ptr(DefaultAgentSessionsEnabled), Mode: "preferred"},
-		Sessions: SessionsFileConfig{
-			Dashboard: DashboardSessionFileConfig{
-				Persist:                       &dashboardSessionPersist,
-				IdleTimeoutSec:                &dashboardSessionIdleSec,
-				MaxLifetimeSec:                &dashboardSessionMaxLifetimeSec,
-				ElevationWindowSec:            &dashboardSessionElevationWindowSec,
-				PersistElevationAcrossRestart: &dashboardSessionPersistElevationAcrossRestart,
-				RequireElevation:              &dashboardSessionRequireElevation,
-			},
-		},
 		AutoSolver: AutoSolverFileConfig{
 			Enabled:           &autoSolver.Enabled,
 			AutoTrigger:       &autoSolver.AutoTrigger,

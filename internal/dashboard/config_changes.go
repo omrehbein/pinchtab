@@ -20,11 +20,10 @@ func sameConfigSection(a, b any) bool {
 }
 
 type sensitiveConfigChangeSet struct {
-	requiresElevation bool
-	proxyChanged      bool
-	names             []string
-	proxyScopes       []string
-	proxyAudit        []proxyAuditChange
+	proxyChanged bool
+	names        []string
+	proxyScopes  []string
+	proxyAudit   []proxyAuditChange
 }
 
 type proxyAuditChange struct {
@@ -38,11 +37,9 @@ func sensitiveConfigChanges(current, next *config.FileConfig) sensitiveConfigCha
 		return out
 	}
 	if !sameConfigSection(current.Security, next.Security) {
-		out.requiresElevation = true
 		out.names = append(out.names, "security")
 	}
 	if !sameConfigSection(current.Browser.Proxy, next.Browser.Proxy) {
-		out.requiresElevation = true
 		out.proxyChanged = true
 		out.names = append(out.names, "browser.proxy")
 		out.proxyScopes = append(out.proxyScopes, "browser.proxy")
@@ -52,7 +49,6 @@ func sensitiveConfigChanges(current, next *config.FileConfig) sensitiveConfigCha
 		})
 	}
 	for _, name := range changedTargetProxyNames(current.Browser.Targets, next.Browser.Targets) {
-		out.requiresElevation = true
 		out.proxyChanged = true
 		field := "browser.targets." + name + ".proxy"
 		out.names = append(out.names, field)
@@ -88,9 +84,6 @@ func (c *ConfigAPI) restartReasonsFor(next config.FileConfig) []string {
 
 	if !sameConfigSection(c.boot.Security, next.Security) {
 		reasons = append(reasons, "Security policy")
-	}
-	if c.boot.Server.Port != next.Server.Port || c.boot.Server.Bind != next.Server.Bind {
-		reasons = append(reasons, "Server address")
 	}
 	if c.boot.Server.StateDir != next.Server.StateDir {
 		reasons = append(reasons, "Server state directory (server.stateDir)")

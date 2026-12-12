@@ -13,8 +13,8 @@ import (
 )
 
 // mustRequest is doRequest with the common fatal-on-transport-error policy.
-func mustRequest(client *http.Client, token string, r request) (int, []byte) {
-	status, body, err := doRequest(client, token, r)
+func mustRequest(client *http.Client, r request) (int, []byte) {
+	status, body, err := doRequest(client, r)
 	if err != nil {
 		fatal("Request failed: %v", err)
 	}
@@ -187,25 +187,6 @@ func renderAPIErrorBody(statusCode int, body []byte) string {
 	}
 	b.WriteString(renderGuidance(staleTabAdvice(statusCode, body)))
 	return b.String()
-}
-
-// TokenSource is where the credential the CLI just sent came from — resolved at
-// the moment of resolution, recorded as data so rendering an error performs no
-// I/O. The zero value asks for nothing.
-var tokenSource string
-
-// UseTokenSource records the provenance of the token the following requests
-// carry (an env var name, or the config file path the token was read from).
-func UseTokenSource(source string) { tokenSource = source }
-
-// rejectedTokenProvenance names where a rejected credential came from. That
-// single sentence is the fix in the common remote case: the CLI silently sent
-// the LOCAL machine's token to the host --server pointed at.
-func rejectedTokenProvenance(statusCode int, code string) string {
-	if statusCode != http.StatusUnauthorized || code != "bad_token" || tokenSource == "" {
-		return ""
-	}
-	return fmt.Sprintf("the rejected token came from %s", tokenSource)
 }
 
 // renderGuidance is the ONE writer of both guidance slots, so a second producer cannot

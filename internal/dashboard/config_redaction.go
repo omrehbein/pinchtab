@@ -1,20 +1,10 @@
 package dashboard
 
 import (
-	"strings"
-
 	"github.com/pinchtab/pinchtab/internal/config"
 )
 
-func (c *ConfigAPI) tokenConfigured(cfg config.FileConfig) bool {
-	if runtime := c.cfg(); runtime != nil && strings.TrimSpace(runtime.Token) != "" {
-		return true
-	}
-	return strings.TrimSpace(cfg.Server.Token) != ""
-}
-
 func redactToken(cfg config.FileConfig) config.FileConfig {
-	cfg.Server.Token = ""
 	cfg.Security.StateEncryptionKey = nil
 	cfg.AutoSolver.External.CapsolverKey = ""
 	cfg.AutoSolver.External.TwoCaptchaKey = ""
@@ -36,7 +26,6 @@ func preserveWriteOnlyConfigFields(dst, src *config.FileConfig) {
 	if dst == nil || src == nil {
 		return
 	}
-	dst.Server.Token = src.Server.Token
 	dst.Security.StateEncryptionKey = src.Security.StateEncryptionKey
 	dst.AutoSolver.External.CapsolverKey = src.AutoSolver.External.CapsolverKey
 	dst.AutoSolver.External.TwoCaptchaKey = src.AutoSolver.External.TwoCaptchaKey

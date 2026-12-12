@@ -14,7 +14,7 @@ import (
 // Annotate injects (or clears) the persistent, clickable annotation overlay.
 // On inject it prints a legend correlating each visible ref label with its role
 // and accessible name, mirroring `screenshot --annotate`.
-func Annotate(client *http.Client, base, token string, cmd *cobra.Command) {
+func Annotate(client *http.Client, base string, cmd *cobra.Command) {
 	params := url.Values{}
 	if v, _ := cmd.Flags().GetString("selector"); v != "" {
 		params.Set("selector", v)
@@ -25,14 +25,14 @@ func Annotate(client *http.Client, base, token string, cmd *cobra.Command) {
 
 	if clear, _ := cmd.Flags().GetBool("clear"); clear {
 		params.Set("clear", "true")
-		if apiclient.DoGetRaw(client, base, token, "/annotate", params) == nil {
+		if apiclient.DoGetRaw(client, base, "", "/annotate", params) == nil {
 			return
 		}
 		fmt.Println(cli.StyleStdout(cli.SuccessStyle, "Overlay cleared"))
 		return
 	}
 
-	raw := apiclient.DoGetRaw(client, base, token, "/annotate", params, apiclient.CaptureVocab(params.Get("tabId") == ""))
+	raw := apiclient.DoGetRaw(client, base, "", "/annotate", params, apiclient.CaptureVocab(params.Get("tabId") == ""))
 	if raw == nil {
 		return
 	}

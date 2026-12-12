@@ -77,12 +77,3 @@ func (s *Store) ListWorkspaces(profileID string) []Workspace {
 	sort.Slice(identities, func(i, j int) bool { return identities[i].WorkspaceID < identities[j].WorkspaceID })
 	return identities
 }
-
-// IssueCredential authenticates an existing identity without changing its tab ownership.
-func (s *Store) IssueCredential(profileID, workspaceID string) (string, string, error) {
-	identity, ok := s.GetWorkspace(profileID, workspaceID)
-	if !ok {
-		return "", "", fmt.Errorf("agent not found")
-	}
-	return s.Create(identity.WorkspaceID, identity.ProfileID, identity.Label, identity.Browser)
-}

@@ -139,8 +139,8 @@ func fileSlug(s string) string {
 
 // execute applies the standard fatal-on-transport-error + exit-on-HTTP-error
 // policy and returns the body.
-func execute(client *http.Client, token string, r request) []byte {
-	status, body := mustRequest(client, token, r)
+func execute(client *http.Client, r request) []byte {
+	status, body := mustRequest(client, r)
 	exitOnAPIError(r, status, body)
 	return body
 }
@@ -162,9 +162,31 @@ func DoWorkspaceGetRaw(client *http.Client, base string, key workspace.Workspace
 // DoGlobalGet sends a discovery GET without workspace ownership.
 func DoGlobalGet(client *http.Client, base, path string, params url.Values, opts ...RequestOption) map[string]any {
 	r := newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...)
-	return render(r, executeCLI(r, func(req *http.Request) (*http.Response, error) {
+	return render(r, executeGlobalCLI(client, r))
+}
+
+// DoGlobalGetRaw sends a global GET and returns the response body without printing it.
+func DoGlobalGetRaw(client *http.Client, base, path string, params url.Values, opts ...RequestOption) []byte {
+	r := newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...)
+	return executeGlobalCLI(client, r)
+}
+
+// DoGlobalPost sends a global POST and renders the response.
+func DoGlobalPost(client *http.Client, base, path string, body map[string]any) map[string]any {
+	r := newRequest(http.MethodPost, base, path, WithBody(body))
+	return render(r, executeGlobalCLI(client, r))
+}
+
+// DoGlobalPostRaw sends a global POST and returns the response body without printing it.
+func DoGlobalPostRaw(client *http.Client, base, path string, body map[string]any) []byte {
+	r := newRequest(http.MethodPost, base, path, WithBody(body))
+	return executeGlobalCLI(client, r)
+}
+
+func executeGlobalCLI(client *http.Client, r request) []byte {
+	return executeCLI(r, func(req *http.Request) (*http.Response, error) {
 		return DoGlobalRequest(client, req)
-	}))
+	})
 }
 
 func executeWorkspaceCLI(client *http.Client, r request, key workspace.WorkspaceKey) []byte {
@@ -191,8 +213,8 @@ func executeCLI(r request, send func(*http.Request) (*http.Response, error)) []b
 
 // executeE is execute's returning twin: long-running commands use it when they
 // need to release resources before reporting a request failure.
-func executeE(client *http.Client, token string, r request) ([]byte, error) {
-	status, body, err := doRequest(client, token, r)
+func executeE(client *http.Client, r request) ([]byte, error) {
+	status, body, err := doRequest(client, r)
 	if err != nil {
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
@@ -221,40 +243,40 @@ func prepend(first RequestOption, opts []RequestOption) []RequestOption {
 	return append([]RequestOption{first}, opts...)
 }
 
-func DoGet(client *http.Client, base, token, path string, params url.Values, opts ...RequestOption) map[string]any {
+func DoGet(client *http.Client, base, _, path string, params url.Values, opts ...RequestOption) map[string]any {
 	r := newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...)
-	return render(r, execute(client, token, r))
+	return render(r, execute(client, r))
 }
 
-func DoGetRaw(client *http.Client, base, token, path string, params url.Values, opts ...RequestOption) []byte {
-	return execute(client, token, newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...))
+func DoGetRaw(client *http.Client, base, _, path string, params url.Values, opts ...RequestOption) []byte {
+	return execute(client, newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...))
 }
 
 // DoGetQuietE sends one GET without printing or applying the process-exit policy.
-func DoGetQuietE(client *http.Client, base, token, path string, params url.Values, opts ...RequestOption) (int, []byte, error) {
-	return doRequest(client, token, newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...))
+func DoGetQuietE(client *http.Client, base, _, path string, params url.Values, opts ...RequestOption) (int, []byte, error) {
+	return doRequest(client, newRequest(http.MethodGet, base, path, prepend(WithQuery(params), opts)...))
 }
 
-func DoPost(client *http.Client, base, token, path string, body map[string]any, opts ...RequestOption) map[string]any {
+func DoPost(client *http.Client, base, _, path string, body map[string]any, opts ...RequestOption) map[string]any {
 	r := newRequest(http.MethodPost, base, path, prepend(WithBody(body), opts)...)
-	return render(r, execute(client, token, r))
+	return render(r, execute(client, r))
 }
 
 // DoPostQuiet is like DoPost but does not print the response body. Callers are
 // responsible for rendering whatever output is appropriate (e.g. a single
 // field for machine-friendly piping).
-func DoPostQuiet(client *http.Client, base, token, path string, body map[string]any, opts ...RequestOption) map[string]any {
-	return DoPost(client, base, token, path, body, prepend(Quiet(), opts)...)
+func DoPostQuiet(client *http.Client, base, _, path string, body map[string]any, opts ...RequestOption) map[string]any {
+	return DoPost(client, base, "", path, body, prepend(Quiet(), opts)...)
 }
 
 // DoPostRaw sends a POST and returns the raw response body without printing.
 // Exits on HTTP errors.
-func DoPostRaw(client *http.Client, base, token, path string, body map[string]any, opts ...RequestOption) []byte {
-	return execute(client, token, newRequest(http.MethodPost, base, path, prepend(WithBody(body), opts)...))
+func DoPostRaw(client *http.Client, base, _, path string, body map[string]any, opts ...RequestOption) []byte {
+	return execute(client, newRequest(http.MethodPost, base, path, prepend(WithBody(body), opts)...))
 }
 
-func DoPostQuietWithStatus(client *http.Client, base, token, path string, body map[string]any, opts ...RequestOption) (int, []byte, map[string]any) {
-	status, respBody := mustRequest(client, token, newRequest(http.MethodPost, base, path, prepend(WithBody(body), opts)...))
+func DoPostQuietWithStatus(client *http.Client, base, _, path string, body map[string]any, opts ...RequestOption) (int, []byte, map[string]any) {
+	status, respBody := mustRequest(client, newRequest(http.MethodPost, base, path, prepend(WithBody(body), opts)...))
 	var result map[string]any
 	if status < http.StatusBadRequest {
 		result = decodeObject(respBody)
@@ -262,20 +284,20 @@ func DoPostQuietWithStatus(client *http.Client, base, token, path string, body m
 	return status, respBody, result
 }
 
-func DoDelete(client *http.Client, base, token, path string, params url.Values, opts ...RequestOption) map[string]any {
+func DoDelete(client *http.Client, base, _, path string, params url.Values, opts ...RequestOption) map[string]any {
 	r := newRequest(http.MethodDelete, base, path, prepend(WithQuery(params), opts)...)
-	return render(r, execute(client, token, r))
+	return render(r, execute(client, r))
 }
 
-func DoRawE(client *http.Client, base, token, method, path string, opts ...RequestOption) ([]byte, error) {
-	return executeE(client, token, newRequest(method, base, path, opts...))
+func DoRawE(client *http.Client, base, _, method, path string, opts ...RequestOption) ([]byte, error) {
+	return executeE(client, newRequest(method, base, path, opts...))
 }
 
 // ResolveInstanceBase fetches the named instance from the orchestrator and returns
 // a base URL pointing directly at that instance's API port.
-func ResolveInstanceBase(orchBase, token, instanceID, bind string) string {
+func ResolveInstanceBase(orchBase, _, instanceID, bind string) string {
 	c := &http.Client{Timeout: 10 * time.Second}
-	body := DoGetRaw(c, orchBase, token, fmt.Sprintf("/instances/%s", instanceID), nil)
+	body := DoGetRaw(c, orchBase, "", fmt.Sprintf("/instances/%s", instanceID), nil)
 
 	var inst struct {
 		Port string `json:"port"`

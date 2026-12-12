@@ -108,7 +108,7 @@ func (c *ConfigAPI) RegisterHandlers(mux *http.ServeMux) {
 }
 
 func (c *ConfigAPI) HandleHealth(w http.ResponseWriter, r *http.Request) {
-	info, err := c.healthInfo(healthSecurityVisibleTo(r))
+	info, err := c.healthInfo(true)
 	if err != nil {
 		httpx.Error(w, 500, err)
 		return

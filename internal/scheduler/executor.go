@@ -6,11 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/activity"
+	"github.com/pinchtab/pinchtab/internal/cli/apiclient"
 )
 
 // TaskExecutor runs a single task and returns its result, decoupling dispatch
@@ -50,7 +51,7 @@ func buildActionBody(t *Task) map[string]any {
 		body["selector"] = t.Selector
 	}
 	for k, v := range t.Params {
-		if reservedActionKeys[k] {
+		if reservedActionKeys[k] || strings.EqualFold(k, "tabId") {
 			continue
 		}
 		body[k] = v
@@ -74,7 +75,7 @@ func (e *actionEndpointExecutor) Execute(ctx context.Context, t *Task) (any, err
 		return nil, fmt.Errorf("tabId is required for task execution")
 	}
 
-	port, err := e.resolver.ResolveTabInstance(t.TabID)
+	base, targetID, err := e.resolver.ResolveTabInstance(t.Owner, t.TabID)
 	if err != nil {
 		return nil, fmt.Errorf("could not resolve tab %q: %w", t.TabID, err)
 	}
@@ -84,11 +85,9 @@ func (e *actionEndpointExecutor) Execute(ctx context.Context, t *Task) (any, err
 		return nil, fmt.Errorf("failed to encode task body: %w", err)
 	}
 
-	targetURL := &url.URL{
-		Scheme: "http",
-		Host:   net.JoinHostPort("localhost", port),
-		Path:   fmt.Sprintf("/tabs/%s/action", t.TabID),
-	}
+	targetURL := *base
+	targetURL.Path = "/tabs/" + targetID + "/action"
+	targetURL.RawPath = "/tabs/" + url.PathEscape(targetID) + "/action"
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL.String(), bytes.NewReader(payload))
 	if err != nil {
@@ -100,16 +99,7 @@ func (e *actionEndpointExecutor) Execute(ctx context.Context, t *Task) (any, err
 	if t.AgentID != "" {
 		req.Header.Set(activity.HeaderAgentID, t.AgentID)
 	}
-	// Route hop auth through the single owner (the orchestrator): only a trusted hop keeps
-	// the X-PinchTab-* identity headers above through ingress, so without this the source and
-	// tab id are stripped and the action records as "client".
-	if authorizer, ok := e.resolver.(RequestAuthorizer); ok {
-		if err := authorizer.AuthorizeTabRequest(t.TabID, req); err != nil {
-			return nil, fmt.Errorf("authorize scheduler request for tab %q: %w", t.TabID, err)
-		}
-	}
-
-	resp, err := e.client.Do(req)
+	resp, err := apiclient.DoWorkspaceRequest(e.client, req, t.Owner)
 	if err != nil {
 		return nil, fmt.Errorf("executor request failed: %w", err)
 	}

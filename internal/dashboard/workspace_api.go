@@ -132,6 +132,9 @@ func (a *WorkspaceAPI) handleMe(w http.ResponseWriter, r *http.Request) {
 		httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
 		return
 	}
+	if !a.validateProfile(w, key.ProfileID) {
+		return
+	}
 	a.writeWorkspace(w, key)
 }
 func (a *WorkspaceAPI) writeWorkspace(w http.ResponseWriter, key workspace.WorkspaceKey) {

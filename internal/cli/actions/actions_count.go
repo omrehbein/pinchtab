@@ -12,7 +12,7 @@ import (
 )
 
 // Count returns the number of elements matching a CSS selector.
-func Count(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
+func Count(client *http.Client, base string, cmd *cobra.Command, args []string) {
 	if len(args) == 0 {
 		output.Error("count", "selector argument is required", 1)
 		return
@@ -27,11 +27,11 @@ func Count(client *http.Client, base, token string, cmd *cobra.Command, args []s
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, "/count", params)
+		apiclient.DoGet(client, base, "", "/count", params)
 		return
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, "/count", params)
+	body := apiclient.DoGetRaw(client, base, "", "/count", params)
 	var result struct {
 		Count int `json:"count"`
 	}

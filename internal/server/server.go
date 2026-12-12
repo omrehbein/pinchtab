@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sync"
 	"syscall"
 	"time"
@@ -19,7 +20,6 @@ import (
 	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	_ "github.com/pinchtab/pinchtab/internal/browsers/all"
-	"github.com/pinchtab/pinchtab/internal/browsersession"
 	"github.com/pinchtab/pinchtab/internal/cli"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/dashboard"
@@ -67,9 +67,14 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 		fatalStartup("cannot create profiles dir", err)
 	}
 
+	sessionStore, err := workspace.NewPairStore(cfg.StateDir)
+	if err != nil {
+		fatalStartup("workspace pair store", err)
+	}
+
 	profMgr := profiles.NewProfileManager(profilesDir)
 	dash := dashboard.NewDashboard(nil)
-	orch := orchestrator.NewOrchestrator(profilesDir)
+	orch := orchestrator.NewOrchestrator(profilesDir, filepath.Dir(sessionStore.PersistPath()))
 	orch.ApplyRuntimeConfig(cfg)
 	orch.SetProfileManager(profMgr)
 	profMgr.SetInstanceLookup(func(profileID string) (string, bool) {
@@ -87,10 +92,6 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	})
 	live := orch.LiveConfig()
 	configAPI := dashboard.NewConfigAPI(live, orch, profMgr, orch, dash, version, startedAt)
-	sessions := browsersession.NewManager(dashboard.BrowserSessionConfig(cfg))
-
-	sessionStore := workspace.NewStore(dashboard.WorkspaceConfig(cfg, dashboard.WorkspaceStatePath(cfg)))
-	configAPI.SetAgentSessionStore(sessionStore)
 	var sessionAPI *dashboard.WorkspaceAPI
 	if sessionStore.Enabled() {
 		sessionAPI = dashboard.NewWorkspaceAPI(sessionStore, cfg.BrowsersAvailable)
@@ -237,7 +238,7 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 	}
 
 	listenStatus := "starting"
-	if cli.IsDaemonRunning() && CheckPinchTabRunning(dashPort, cfg.Token) {
+	if cli.IsDaemonRunning() && CheckPinchTabRunning(dashPort) {
 		listenStatus = "running"
 	}
 
@@ -282,7 +283,7 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 		})
 	})
 
-	handler := FrontDoorHandler(live, liveActivity, sessions, sessionStore, notFoundEnvelope(mux))
+	handler := FrontDoorHandler(live, liveActivity, sessionStore, notFoundEnvelope(mux))
 	if cfg.VerboseBanner {
 		cli.LogSecurityWarnings(cfg)
 	}
@@ -303,7 +304,6 @@ func RunDashboard(cfg *config.RuntimeConfig, version string) {
 
 	maintenanceCtx, maintenanceCancel := context.WithCancel(context.Background())
 	go orch.RunMaintenance(maintenanceCtx)
-	go sessions.RunMaintenance(maintenanceCtx)
 
 	shutdownOnce := &sync.Once{}
 	doShutdown := func() {

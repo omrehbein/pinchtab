@@ -15,7 +15,7 @@ import (
 
 const downloadDataPreviewLimit = 256
 
-func Download(client *http.Client, base, token string, args []string, output, tabID string) {
+func Download(client *http.Client, base string, args []string, output, tabID string) {
 	if len(args) < 1 {
 		cli.Fatal("Usage: pinchtab download <url> [-o <file>] [--tab <id>]")
 	}
@@ -30,7 +30,7 @@ func Download(client *http.Client, base, token string, args []string, output, ta
 		path = "/tabs/" + url.PathEscape(tabID) + "/download"
 	}
 
-	body := apiclient.DoGetRaw(client, base, token, path, params)
+	body := apiclient.DoGetRaw(client, base, "", path, params)
 	if body == nil {
 		return
 	}

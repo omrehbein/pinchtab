@@ -8,7 +8,7 @@ import (
 	"net/http"
 )
 
-func InstanceStart(client *http.Client, base, token string, cmd *cobra.Command) {
+func InstanceStart(client *http.Client, base string, cmd *cobra.Command) {
 	body := map[string]any{}
 	if v, _ := cmd.Flags().GetString("profile"); v != "" {
 		body["profileId"] = v
@@ -33,10 +33,10 @@ func InstanceStart(client *http.Client, base, token string, cmd *cobra.Command) 
 	if fallbacks, _ := cmd.Flags().GetStringArray("browser-fallback"); len(fallbacks) > 0 {
 		body["fallbackTargets"] = fallbacks
 	}
-	apiclient.DoPost(client, base, token, "/instances/start", body)
+	apiclient.DoPost(client, base, "", "/instances/start", body)
 }
 
-func InstanceNavigate(client *http.Client, base, token string, args []string) {
+func InstanceNavigate(client *http.Client, base string, args []string) {
 	if len(args) < 2 {
 		cli.Fatal("Usage: pinchtab instance navigate <instance-id> <url>")
 	}
@@ -44,23 +44,23 @@ func InstanceNavigate(client *http.Client, base, token string, args []string) {
 	instID := args[0]
 	targetURL := args[1]
 
-	apiclient.DoPost(client, base, token, fmt.Sprintf("/instances/%s/tabs/open", instID), map[string]any{
+	apiclient.DoPost(client, base, "", fmt.Sprintf("/instances/%s/tabs/open", instID), map[string]any{
 		"url": targetURL,
 	})
 }
 
-func InstanceLogs(client *http.Client, base, token string, args []string) {
+func InstanceLogs(client *http.Client, base string, args []string) {
 	instID := args[0]
-	logs := apiclient.DoGetRaw(client, base, token, fmt.Sprintf("/instances/%s/logs", instID), nil)
+	logs := apiclient.DoGetRaw(client, base, "", fmt.Sprintf("/instances/%s/logs", instID), nil)
 	fmt.Println(string(logs))
 }
 
-func InstanceStop(client *http.Client, base, token string, args []string) {
+func InstanceStop(client *http.Client, base string, args []string) {
 	instID := args[0]
-	apiclient.DoPost(client, base, token, fmt.Sprintf("/instances/%s/stop", instID), nil)
+	apiclient.DoPost(client, base, "", fmt.Sprintf("/instances/%s/stop", instID), nil)
 }
 
-func InstanceRestart(client *http.Client, base, token string, args []string) {
+func InstanceRestart(client *http.Client, base string, args []string) {
 	instID := args[0]
-	apiclient.DoPost(client, base, token, fmt.Sprintf("/instances/%s/restart", instID), nil)
+	apiclient.DoPost(client, base, "", fmt.Sprintf("/instances/%s/restart", instID), nil)
 }

@@ -14,7 +14,6 @@ func ApplyRecommendedSecurityDefaults(fc *config.FileConfig) {
 	if fc == nil {
 		return
 	}
-	fc.Server.Bind = defaults.Server.Bind
 	fc.Security = defaults.Security
 }
 
@@ -99,7 +98,6 @@ func BuildGuardsDownConfig(fc *config.FileConfig) (bool, error) {
 		path  string
 		value string
 	}{
-		{path: "server.bind", value: "127.0.0.1"},
 		{path: "security.attach.enabled", value: "true"},
 		{path: "security.attach.allowHosts", value: "127.0.0.1,localhost,::1"},
 		{path: "security.attach.allowSchemes", value: "ws,wss"},
@@ -151,7 +149,6 @@ func formatFileConfigJSON(fc *config.FileConfig) (string, error) {
 }
 
 type securityDefaultsState struct {
-	Bind     string
 	Security securityConfigValues
 }
 
@@ -180,7 +177,6 @@ func securityDefaultsSnapshot(fc *config.FileConfig) securityDefaultsState {
 		return securityDefaultsState{}
 	}
 	s := securityDefaultsState{
-		Bind: fc.Server.Bind,
 		Security: securityConfigValues{
 			IDPI: fc.Security.EffectiveIDPI(),
 		},

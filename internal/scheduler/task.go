@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // TaskState represents the current state of a task.
@@ -35,16 +37,17 @@ func (s TaskState) IsTerminal() bool {
 type Task struct {
 	mu sync.RWMutex
 
-	ID       string         `json:"taskId"`
-	AgentID  string         `json:"agentId"`
-	Action   string         `json:"action"`
-	TabID    string         `json:"tabId,omitempty"`
-	Selector string         `json:"selector,omitempty"`
-	Ref      string         `json:"ref,omitempty"` // deprecated: use Selector
-	Params   map[string]any `json:"params,omitempty"`
-	Priority int            `json:"priority"`
-	State    TaskState      `json:"state"`
-	Deadline time.Time      `json:"deadline,omitempty"`
+	Owner    workspace.WorkspaceKey `json:"-"`
+	ID       string                 `json:"taskId"`
+	AgentID  string                 `json:"agentId"`
+	Action   string                 `json:"action"`
+	TabID    string                 `json:"tabId,omitempty"`
+	Selector string                 `json:"selector,omitempty"`
+	Ref      string                 `json:"ref,omitempty"` // deprecated: use Selector
+	Params   map[string]any         `json:"params,omitempty"`
+	Priority int                    `json:"priority"`
+	State    TaskState              `json:"state"`
+	Deadline time.Time              `json:"deadline,omitempty"`
 
 	CreatedAt   time.Time `json:"createdAt"`
 	StartedAt   time.Time `json:"startedAt,omitempty"`
@@ -120,6 +123,7 @@ func (t *Task) Snapshot() *Task {
 		}
 	}
 	return &Task{
+		Owner:       t.Owner,
 		ID:          t.ID,
 		AgentID:     t.AgentID,
 		Action:      t.Action,
@@ -143,19 +147,23 @@ func (t *Task) Snapshot() *Task {
 
 // SubmitRequest is the JSON body for POST /tasks.
 type SubmitRequest struct {
-	AgentID     string         `json:"agentId"`
-	Action      string         `json:"action"`
-	TabID       string         `json:"tabId,omitempty"`
-	Selector    string         `json:"selector,omitempty"`
-	Ref         string         `json:"ref,omitempty"` // deprecated: use Selector
-	Params      map[string]any `json:"params,omitempty"`
-	Priority    int            `json:"priority,omitempty"`
-	Deadline    string         `json:"deadline,omitempty"`
-	CallbackURL string         `json:"callbackUrl,omitempty"`
+	Owner       workspace.WorkspaceKey `json:"-"`
+	AgentID     string                 `json:"agentId"`
+	Action      string                 `json:"action"`
+	TabID       string                 `json:"tabId,omitempty"`
+	Selector    string                 `json:"selector,omitempty"`
+	Ref         string                 `json:"ref,omitempty"` // deprecated: use Selector
+	Params      map[string]any         `json:"params,omitempty"`
+	Priority    int                    `json:"priority,omitempty"`
+	Deadline    string                 `json:"deadline,omitempty"`
+	CallbackURL string                 `json:"callbackUrl,omitempty"`
 }
 
 // Validate checks that the request has the minimum required fields.
 func (r *SubmitRequest) Validate() error {
+	if strings.TrimSpace(r.Owner.ProfileID) == "" || strings.TrimSpace(r.Owner.WorkspaceID) == "" {
+		return fmt.Errorf("profileId and workspaceId are required")
+	}
 	if r.AgentID == "" {
 		return fmt.Errorf("missing required field 'agentId'")
 	}

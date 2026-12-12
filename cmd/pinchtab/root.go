@@ -20,10 +20,9 @@ var rootCmd = &cobra.Command{
 	Long: `PinchTab provides a lightweight, API-driven way for AI agents to control
 browsers, manage tabs, and perform interactive tasks.
 
-Advisory hints — the ones about a steady state you may have chosen, such as
-running without a workspace credential — print once per run. Silence them with
+Advisory hints print once per run. Silence them with
 ` + output.HintsEnv + `=` + output.HintsOff + `.`,
-	Example: `  pinchtab server
+	Example: `  pinchtab server --port 9867
   pinchtab nav https://pinchtab.com`,
 	Run: func(cmd *cobra.Command, args []string) {
 		maybeRunWizard()

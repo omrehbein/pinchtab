@@ -10,7 +10,7 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func Frame(client *http.Client, base, token string, args []string, cmd *cobra.Command) {
+func Frame(client *http.Client, base string, args []string, cmd *cobra.Command) {
 	tabID, _ := cmd.Flags().GetString("tab")
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 
@@ -20,11 +20,11 @@ func Frame(client *http.Client, base, token string, args []string, cmd *cobra.Co
 			params.Set("tabId", tabID)
 		}
 		if jsonOutput {
-			apiclient.DoGet(client, base, token, "/frame", params)
+			apiclient.DoGet(client, base, "", "/frame", params)
 			return
 		}
 
-		body := apiclient.DoGetRaw(client, base, token, "/frame", params)
+		body := apiclient.DoGetRaw(client, base, "", "/frame", params)
 		var resp struct {
 			Current any  `json:"current"`
 			Scoped  bool `json:"scoped"`
@@ -56,11 +56,11 @@ func Frame(client *http.Client, base, token string, args []string, cmd *cobra.Co
 		body["tabId"] = tabID
 	}
 	if jsonOutput {
-		apiclient.DoPost(client, base, token, "/frame", body)
+		apiclient.DoPost(client, base, "", "/frame", body)
 		return
 	}
 
-	result := apiclient.DoPostQuiet(client, base, token, "/frame", body)
+	result := apiclient.DoPostQuiet(client, base, "", "/frame", body)
 	if scoped, ok := result["scoped"].(bool); ok && !scoped {
 		fmt.Println("main")
 		return

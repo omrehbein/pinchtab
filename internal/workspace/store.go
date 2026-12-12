@@ -171,7 +171,7 @@ func decodeWorkspacePairs(data []byte) (map[WorkspaceKey]Workspace, error) {
 		if _, exists := workspaces[key]; exists {
 			return nil, fmt.Errorf("duplicate workspace pair %d", index)
 		}
-		workspaces[key] = Workspace{ProfileID: key.ProfileID, WorkspaceID: key.WorkspaceID}
+		workspaces[key] = Workspace{ProfileID: key.ProfileID, WorkspaceID: key.WorkspaceID, Status: StatusActive}
 	}
 	return workspaces, nil
 }
@@ -186,7 +186,7 @@ func (s *Store) Enabled() bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.cfg.Enabled && ModeServes(s.cfg.Mode)
+	return s.pairsPath != "" || (s.cfg.Enabled && ModeServes(s.cfg.Mode))
 }
 
 func (s *Store) DisabledBy() []string {
@@ -222,53 +222,6 @@ func (s *Store) applyConfig(cfg Config) {
 		cfg.Mode = ModePreferred
 	}
 	s.cfg = cfg
-}
-
-// Create generates a credential and returns its public ID and
-// plaintext token. The token is returned exactly once and is never stored.
-func (s *Store) Create(workspaceID, profileID, label, browser string) (sessionID, sessionToken string, err error) {
-	if s == nil {
-		return "", "", fmt.Errorf("store is nil")
-	}
-	if s.pairsPath != "" {
-		return "", "", fmt.Errorf("workspace pair store does not issue credentials")
-	}
-	if strings.TrimSpace(workspaceID) == "" {
-		return "", "", fmt.Errorf("agent id is required")
-	}
-	if strings.TrimSpace(profileID) == "" {
-		return "", "", fmt.Errorf("profile id is required")
-	}
-	id, err := generateCredentialID()
-	if err != nil {
-		return "", "", err
-	}
-	token, err := generateToken()
-	if err != nil {
-		return "", "", err
-	}
-	session := &Credential{
-		ID: id, WorkspaceID: workspaceID, ProfileID: profileID, Label: strings.TrimSpace(label), Browser: strings.TrimSpace(browser),
-		TokenHash: hashToken(token), CreatedAt: s.now(), Status: StatusActive,
-	}
-	job, persist := s.registerCredential(session)
-	if persist {
-		s.writeSnapshot(job)
-	}
-	return id, token, nil
-}
-
-// registerCredential installs the credential and ensures its Workspace under one lock.
-func (s *Store) registerCredential(session *Credential) (snapshotJob, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	key := WorkspaceKey{session.ProfileID, session.WorkspaceID}
-	if _, exists := s.workspaces[key]; !exists {
-		s.workspaces[key] = Workspace{ProfileID: session.ProfileID, WorkspaceID: session.WorkspaceID, Label: session.Label, Browser: session.Browser, CreatedAt: session.CreatedAt, Status: StatusActive}
-	}
-	s.credentials[session.ID] = session
-	s.byTokenHash[session.TokenHash] = session
-	return s.snapshotLocked()
 }
 
 // Authenticate validates a token and returns a copy of its credential.
@@ -585,22 +538,6 @@ func (s *Store) writeSnapshot(job snapshotJob) {
 		return
 	}
 	_ = os.Rename(tmpPath, job.path)
-}
-
-func generateCredentialID() (string, error) {
-	return generatePrefixedHex(idRandomBytes)
-}
-
-func generateToken() (string, error) {
-	return generatePrefixedHex(tokenRandomBytes)
-}
-
-func generatePrefixedHex(size int) (string, error) {
-	buf := make([]byte, size)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	return IDPrefix + hex.EncodeToString(buf), nil
 }
 
 func hashToken(token string) [32]byte {

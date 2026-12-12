@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/activity"
-	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
@@ -104,7 +103,7 @@ func (h *Handlers) HandleDownload(w http.ResponseWriter, r *http.Request) {
 }
 
 // enforceDownloadTabPolicy applies tab-scoped policy (lease, current-tab domain
-// policy, and cookie-auth download-scope) for a tab-targeted download. It writes
+// policy, and origin download scope) for a tab-targeted download. It writes
 // the error response and returns false on any failure.
 func (h *Handlers) enforceDownloadTabPolicy(w http.ResponseWriter, r *http.Request, tabID, dlURL string) bool {
 	ctx, resolvedTabID, err := h.tabContext(r, tabID)
@@ -138,14 +137,12 @@ func (h *Handlers) enforceDownloadTabPolicy(w http.ResponseWriter, r *http.Reque
 			return false
 		}
 	}
-	if authn.CredentialsFromRequest(r).Method == authn.MethodCookie {
-		if err := validateTabScopedDownloadURL(currentURL, dlURL); err != nil {
-			httpx.ErrorCode(w, http.StatusForbidden, "download_scope_forbidden", err.Error(), false, map[string]any{
-				"currentURL":   currentURL,
-				"requestedURL": dlURL,
-			})
-			return false
-		}
+	if err := validateTabScopedDownloadURL(currentURL, dlURL); err != nil {
+		httpx.ErrorCode(w, http.StatusForbidden, "download_scope_forbidden", err.Error(), false, map[string]any{
+			"currentURL":   currentURL,
+			"requestedURL": dlURL,
+		})
+		return false
 	}
 	return true
 }

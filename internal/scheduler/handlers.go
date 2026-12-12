@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // RegisterHandlers mounts the scheduler API routes on the given mux.
@@ -18,12 +19,18 @@ func (s *Scheduler) RegisterHandlers(mux *http.ServeMux) {
 }
 
 func (s *Scheduler) handleSubmit(w http.ResponseWriter, r *http.Request) {
+	owner, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, 400, "invalid_workspace", "profileId and workspaceId are required", false, nil)
+		return
+	}
 	var req SubmitRequest
 	if err := httpx.DecodeJSONBody(w, r, 0, &req); err != nil {
 		httpx.Error(w, httpx.StatusForJSONDecodeError(err), err)
 		return
 	}
 
+	req.Owner = owner
 	task, err := s.Submit(req)
 	if err != nil {
 		if task != nil && task.State == StateRejected {
@@ -50,13 +57,18 @@ func (s *Scheduler) handleSubmit(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Scheduler) handleGet(w http.ResponseWriter, r *http.Request) {
+	owner, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, 400, "invalid_workspace", "profileId and workspaceId are required", false, nil)
+		return
+	}
 	taskID := r.PathValue("id")
 	if taskID == "" {
 		httpx.Error(w, 400, nil)
 		return
 	}
 
-	task := s.GetTask(taskID)
+	task := s.GetTask(owner, taskID)
 	if task == nil {
 		httpx.ErrorCode(w, 404, "not_found", "task not found", false, nil)
 		return
@@ -66,13 +78,18 @@ func (s *Scheduler) handleGet(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Scheduler) handleCancel(w http.ResponseWriter, r *http.Request) {
+	owner, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, 400, "invalid_workspace", "profileId and workspaceId are required", false, nil)
+		return
+	}
 	taskID := r.PathValue("id")
 	if taskID == "" {
 		httpx.Error(w, 400, nil)
 		return
 	}
 
-	if err := s.Cancel(taskID); err != nil {
+	if err := s.Cancel(owner, taskID); err != nil {
 		if strings.Contains(err.Error(), "terminal state") {
 			httpx.ErrorCode(w, 409, "conflict", err.Error(), false, nil)
 			return
@@ -89,6 +106,11 @@ func (s *Scheduler) handleCancel(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Scheduler) handleList(w http.ResponseWriter, r *http.Request) {
+	owner, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, 400, "invalid_workspace", "profileId and workspaceId are required", false, nil)
+		return
+	}
 	agentID := r.URL.Query().Get("agentId")
 	stateParam := r.URL.Query().Get("state")
 
@@ -102,7 +124,7 @@ func (s *Scheduler) handleList(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	tasks := s.ListTasks(agentID, states)
+	tasks := s.ListTasks(owner, agentID, states)
 	if tasks == nil {
 		tasks = []*Task{}
 	}

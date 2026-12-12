@@ -12,8 +12,8 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func Title(client *http.Client, base, token string, cmd *cobra.Command) {
-	inspectGet(client, base, token, "/title", cmd, nil, func(body []byte) {
+func Title(client *http.Client, base string, cmd *cobra.Command) {
+	inspectGet(client, base, "/title", cmd, nil, func(body []byte) {
 		var result struct {
 			Title string `json:"title"`
 		}
@@ -25,8 +25,8 @@ func Title(client *http.Client, base, token string, cmd *cobra.Command) {
 	})
 }
 
-func URL(client *http.Client, base, token string, cmd *cobra.Command) {
-	inspectGet(client, base, token, "/url", cmd, nil, func(body []byte) {
+func URL(client *http.Client, base string, cmd *cobra.Command) {
+	inspectGet(client, base, "/url", cmd, nil, func(body []byte) {
 		var result struct {
 			URL string `json:"url"`
 		}
@@ -38,8 +38,8 @@ func URL(client *http.Client, base, token string, cmd *cobra.Command) {
 	})
 }
 
-func HTML(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
-	inspectGet(client, base, token, "/html", cmd, args, func(body []byte) {
+func HTML(client *http.Client, base string, cmd *cobra.Command, args []string) {
+	inspectGet(client, base, "/html", cmd, args, func(body []byte) {
 		var result struct {
 			HTML string `json:"html"`
 		}
@@ -51,8 +51,8 @@ func HTML(client *http.Client, base, token string, cmd *cobra.Command, args []st
 	})
 }
 
-func Styles(client *http.Client, base, token string, cmd *cobra.Command, args []string) {
-	inspectGet(client, base, token, "/styles", cmd, args, func(body []byte) {
+func Styles(client *http.Client, base string, cmd *cobra.Command, args []string) {
+	inspectGet(client, base, "/styles", cmd, args, func(body []byte) {
 		var result struct {
 			Styles map[string]any `json:"styles"`
 		}
@@ -77,7 +77,7 @@ func Styles(client *http.Client, base, token string, cmd *cobra.Command, args []
 	})
 }
 
-func inspectGet(client *http.Client, base, token, path string, cmd *cobra.Command, args []string, terse func([]byte)) {
+func inspectGet(client *http.Client, base, path string, cmd *cobra.Command, args []string, terse func([]byte)) {
 	params := url.Values{}
 	if v, _ := cmd.Flags().GetString("tab"); v != "" {
 		params.Set("tabId", v)
@@ -109,9 +109,9 @@ func inspectGet(client *http.Client, base, token, path string, cmd *cobra.Comman
 
 	jsonOutput, _ := cmd.Flags().GetBool("json")
 	if jsonOutput {
-		apiclient.DoGet(client, base, token, path, params)
+		apiclient.DoGet(client, base, "", path, params)
 		return
 	}
-	body := apiclient.DoGetRaw(client, base, token, path, params)
+	body := apiclient.DoGetRaw(client, base, "", path, params)
 	terse(body)
 }
