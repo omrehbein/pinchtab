@@ -5,6 +5,7 @@ import (
 
 	"github.com/chromedp/cdproto/storage"
 	"github.com/chromedp/chromedp"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // ClearCookies clears all cookies in the browser context.
@@ -18,5 +19,6 @@ func (b *Bridge) ClearCookies(ctx context.Context) error {
 	if id := chromedp.FromContext(ctx).BrowserContextID; id != "" {
 		params = params.WithBrowserContextID(id)
 	}
+	workspace.MarkActionDispatch(execCtx)
 	return params.Do(execCtx)
 }

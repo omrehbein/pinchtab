@@ -10,6 +10,7 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/sanitize"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const maxDialogTextBytes = 8 * 1024
@@ -98,6 +99,7 @@ func (dm *DialogManager) GetAndClear(tabID string) *DialogState {
 
 func HandleDialog(ctx context.Context, accept bool, promptText string) error {
 	return chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		workspace.MarkActionDispatch(ctx)
 		return page.HandleJavaScriptDialog(accept).WithPromptText(promptText).Do(ctx)
 	}))
 }

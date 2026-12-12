@@ -9,6 +9,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type viewportRequest struct {
@@ -64,6 +65,8 @@ func (h *Handlers) setViewport(w http.ResponseWriter, r *http.Request, req viewp
 	tCtx, tCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer tCancel()
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	if err := h.Bridge.SetViewport(tCtx, bridge.ViewportParams{
 		Width:             int64(req.Width),
 		Height:            int64(req.Height),

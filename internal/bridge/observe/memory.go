@@ -11,6 +11,7 @@ import (
 	"github.com/chromedp/cdproto/runtime"
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/cdptk"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type HeapUsage struct {
@@ -34,6 +35,7 @@ func ReadHeapUsage(ctx context.Context, collectGarbage bool) (*HeapUsage, error)
 		}
 	}
 	err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		workspace.MarkActionDispatch(ctx)
 		used, total, _, _, err := runtime.GetHeapUsage().Do(ctx)
 		if err != nil {
 			return fmt.Errorf("runtime.getHeapUsage: %w", err)
@@ -111,6 +113,7 @@ func CollectGarbage(ctx context.Context) error {
 		if err := heapprofiler.Enable().Do(ctx); err != nil {
 			return fmt.Errorf("heapprofiler.enable: %w", err)
 		}
+		workspace.MarkActionDispatch(ctx)
 		if err := heapprofiler.CollectGarbage().Do(ctx); err != nil {
 			return fmt.Errorf("heapprofiler.collectGarbage: %w", err)
 		}
@@ -147,6 +150,7 @@ func TakeHeapSnapshot(ctx context.Context, write func(chunk string) error) error
 		if err := heapprofiler.Enable().Do(ctx); err != nil {
 			return fmt.Errorf("heapprofiler.enable: %w", err)
 		}
+		workspace.MarkActionDispatch(ctx)
 		if err := heapprofiler.TakeHeapSnapshot().WithReportProgress(false).Do(ctx); err != nil {
 			return fmt.Errorf("heapprofiler.takeHeapSnapshot: %w", err)
 		}

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinchtab/pinchtab/internal/bridge"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type boundingBox struct {
@@ -61,6 +62,7 @@ func (h *Handlers) getElementBox(ctx context.Context, tabID, sel string) (*bound
 		return nil, err
 	}
 
+	workspace.MarkActionDispatch(ctx)
 	box, ok := bridge.ElementBorderBox(ctx, nodeID)
 	if !ok {
 		return nil, fmt.Errorf("element has no box model: %s", sel)

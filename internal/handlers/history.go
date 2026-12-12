@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleTabBack navigates a specific tab back in history.
@@ -37,7 +38,7 @@ func (h *Handlers) handleHistoryNav(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
-	if err := navigate(ctx, resolvedID, dismissBanners); err != nil {
+	if err := navigate(workspace.CarryActionDispatch(ctx, r.Context()), resolvedID, dismissBanners); err != nil {
 		httpx.Error(w, 500, err)
 		return
 	}

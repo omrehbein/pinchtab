@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type mediaRequest struct {
@@ -61,6 +62,8 @@ func (h *Handlers) setMedia(w http.ResponseWriter, r *http.Request, req mediaReq
 	tCtx, tCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer tCancel()
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	if err := h.Bridge.SetEmulatedMedia(tCtx, req.Feature, req.Value); err != nil {
 		httpx.Error(w, 500, fmt.Errorf("CDP set emulated media: %w", err))
 		return

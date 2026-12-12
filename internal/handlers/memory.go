@@ -77,7 +77,7 @@ func (h *Handlers) HandleMemory(w http.ResponseWriter, r *http.Request) {
 	defer h.armIdleLifecycle(resolvedTabID)
 	defer cancel()
 
-	usage, err := observe.ReadHeapUsage(tCtx, gc)
+	usage, err := observe.ReadHeapUsage(workspace.CarryActionDispatch(tCtx, r.Context()), gc)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("read heap usage: %w", err))
 		return
@@ -134,7 +134,7 @@ func (h *Handlers) HandleMemorySnapshot(w http.ResponseWriter, r *http.Request) 
 
 	maxBytes := h.Config.EffectiveMemorySnapshotMaxBytes()
 	start := time.Now()
-	written, err := streamHeapSnapshot(tCtx, path, int64(maxBytes))
+	written, err := streamHeapSnapshot(workspace.CarryActionDispatch(tCtx, r.Context()), path, int64(maxBytes))
 	if err != nil {
 		if errors.Is(err, heapsnap.ErrTooLarge) {
 			httpx.ErrorCode(w, http.StatusRequestEntityTooLarge, memorySnapshotTooLargeCode,
@@ -211,6 +211,7 @@ func (h *Handlers) HandleMemorySnapshotSummary(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
+	workspace.MarkActionDispatch(r.Context())
 	agg, ok := h.loadSnapshotOrRespond(w, id, path, false)
 	if !ok {
 		return
@@ -258,6 +259,7 @@ func (h *Handlers) HandleMemoryCompare(w http.ResponseWriter, r *http.Request) {
 		retained = parsed
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	base, ok := h.loadSnapshotOrRespond(w, baseID, basePath, false)
 	if !ok {
 		return

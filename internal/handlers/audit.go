@@ -9,6 +9,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/audit"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type auditRequest struct {
@@ -74,8 +75,9 @@ func (h *Handlers) HandleAudit(w http.ResponseWriter, r *http.Request) {
 			Concurrency: req.Concurrency,
 			EnrichAll:   req.EnrichAll,
 			Page:        req.Options.pageOptions(),
+			Dispatch:    r.Context(),
 		},
-		h.fetchSitemap(effectiveCfg),
+		h.fetchSitemapForDispatch(r.Context(), effectiveCfg),
 		auditor,
 	)
 	if err != nil {
@@ -102,10 +104,16 @@ func auditNeedsBrowser(req auditRequest, seaportalPages []audit.SeaportalPage) b
 // seaportal.FlattenSitemap (recursive sitemap-index support). The crawl
 // guard also gates every child-sitemap fetch inside the flattening.
 func (h *Handlers) fetchSitemap(cfg *config.RuntimeConfig) audit.SitemapFetcher {
+	return h.fetchSitemapForDispatch(context.Background(), cfg)
+}
+
+func (h *Handlers) fetchSitemapForDispatch(dispatch context.Context, cfg *config.RuntimeConfig) audit.SitemapFetcher {
 	return func(sitemapURL string) ([]string, error) {
 		if _, err := h.validateAuditTarget(sitemapURL, cfg); err != nil {
 			return nil, err
 		}
-		return audit.FlattenSitemapURLs(context.Background(), sitemapURL, h.crawlGuard(cfg).Policy())
+		policy := h.crawlGuard(cfg).Policy()
+		workspace.MarkActionDispatch(dispatch)
+		return audit.FlattenSitemapURLs(context.Background(), sitemapURL, policy)
 	}
 }

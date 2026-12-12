@@ -7,10 +7,11 @@ import (
 	"time"
 
 	"github.com/chromedp/cdproto/target"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (tm *TabManager) CloseTab(tabID string) error {
-	_, err := tm.closeRequestedTarget(tabID, false)
+	_, err := tm.closeRequestedTarget(context.Background(), tabID, false)
 	return err
 }
 
@@ -20,12 +21,12 @@ func (tm *TabManager) CloseTabWithReplacement(tabID string) (string, error) {
 	}
 	tm.createMu.Lock()
 	defer tm.createMu.Unlock()
-	return tm.closeRequestedTarget(tabID, true)
+	return tm.closeRequestedTarget(context.Background(), tabID, true)
 }
 
 const tabCloseTimeout = 5 * time.Second
 
-func (tm *TabManager) closeRequestedTarget(tabID string, prepareReplacement bool) (string, error) {
+func (tm *TabManager) closeRequestedTarget(dispatch context.Context, tabID string, prepareReplacement bool) (string, error) {
 	if tm == nil {
 		return "", fmt.Errorf("tab manager not initialized")
 	}
@@ -54,7 +55,7 @@ func (tm *TabManager) closeRequestedTarget(tabID string, prepareReplacement bool
 		}
 		slog.Debug("last tab replacement created", "closedTabId", tabID, "replacementTabId", replacement)
 	}
-	if err := tm.closeTargetWithTimeout(closing.TargetID); err != nil {
+	if err := tm.closeTargetWithTimeout(dispatch, closing.TargetID); err != nil {
 		return tm.reconcileCloseFailure(tabID, closing.TargetID, replacement, replacementTarget, err)
 	}
 	tm.purgeTrackedTabState(tabID, string(closing.TargetID))
@@ -96,13 +97,14 @@ func (tm *TabManager) prepareReplacementTab(execCtx context.Context, closing *ta
 	return replacement, created, nil
 }
 
-func (tm *TabManager) closeTargetWithTimeout(targetID target.ID) error {
+func (tm *TabManager) closeTargetWithTimeout(dispatch context.Context, targetID target.ID) error {
 	ctx, cancel := context.WithTimeout(tm.browserCtx, tabCloseTimeout)
 	defer cancel()
 	execCtx, err := browserExecutorContext(ctx)
 	if err != nil {
 		return err
 	}
+	workspace.MarkActionDispatch(workspace.CarryActionDispatch(execCtx, dispatch))
 	return target.CloseTarget(targetID).Do(execCtx)
 }
 
@@ -128,7 +130,7 @@ func (tm *TabManager) rollbackReplacementTab(tabID string, targetID target.ID) e
 	if targetID == "" {
 		return nil
 	}
-	if err := tm.closeTargetWithTimeout(targetID); err != nil {
+	if err := tm.closeTargetWithTimeout(context.Background(), targetID); err != nil {
 		return err
 	}
 	tm.purgeTrackedTabState(tabID, string(targetID))

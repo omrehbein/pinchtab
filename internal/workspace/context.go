@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 )
 
 type workspaceKeyContextKey struct{}
@@ -29,6 +30,48 @@ func WorkspaceKeyFromRequest(r *http.Request) (WorkspaceKey, bool) {
 
 func validWorkspaceKey(key WorkspaceKey) bool {
 	return strings.TrimSpace(key.ProfileID) != "" && strings.TrimSpace(key.WorkspaceID) != ""
+}
+
+type actionDispatchContextKey struct{}
+
+func withActionDispatch(ctx context.Context, mark func()) context.Context {
+	return context.WithValue(ctx, actionDispatchContextKey{}, sync.OnceFunc(mark))
+}
+
+// CarryActionDispatch copies the request marker to a browser tab context without
+// changing the tab context's cancellation or lifetime.
+func CarryActionDispatch(dst, request context.Context) context.Context {
+	if mark, ok := request.Value(actionDispatchContextKey{}).(func()); ok {
+		return context.WithValue(dst, actionDispatchContextKey{}, mark)
+	}
+	return dst
+}
+
+// MarkActionDispatch records entry into the selected executor, not its result.
+func MarkActionDispatch(ctx context.Context) {
+	if mark, ok := ctx.Value(actionDispatchContextKey{}).(func()); ok {
+		mark()
+	}
+}
+
+type browserPreferenceContextKey struct{}
+
+// WithBrowserPreference carries the registry's preference, not an explicit browser argument.
+func WithBrowserPreference(r *http.Request, browser string) *http.Request {
+	if browser == "" {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), browserPreferenceContextKey{}, browser))
+}
+
+func BrowserPreferenceFromRequest(r *http.Request) string {
+	if browser, ok := r.Context().Value(browserPreferenceContextKey{}).(string); ok {
+		return browser
+	}
+	if sess, ok := FromRequest(r); ok {
+		return sess.Browser
+	}
+	return ""
 }
 
 type contextKey struct{}

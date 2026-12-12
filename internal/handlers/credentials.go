@@ -12,6 +12,7 @@ import (
 	bridgeruntime "github.com/pinchtab/pinchtab/internal/bridge/runtime"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type credentialPair struct {
@@ -143,7 +144,9 @@ func (h *Handlers) setCredentials(w http.ResponseWriter, r *http.Request, req cr
 	tCtx, tCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer tCancel()
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 	if username == "" {
+		workspace.MarkActionDispatch(tCtx)
 		h.credentialStore.Delete(resolvedTabID)
 
 		if proxyAuthConfigured(h.Config) {
@@ -168,6 +171,7 @@ func (h *Handlers) setCredentials(w http.ResponseWriter, r *http.Request, req cr
 		return
 	}
 
+	workspace.MarkActionDispatch(tCtx)
 	h.credentialStore.Set(resolvedTabID, &credentialPair{
 		Username: username,
 		Password: req.Password,

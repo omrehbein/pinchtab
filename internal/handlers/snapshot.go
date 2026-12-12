@@ -15,6 +15,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	selectorpkg "github.com/pinchtab/pinchtab/internal/selector"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 	"gopkg.in/yaml.v3"
 )
 
@@ -205,6 +206,7 @@ func (h *Handlers) HandleSnapshot(w http.ResponseWriter, r *http.Request) {
 	var url, title string
 	var scopeNodeID int64
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 	frameScope := h.selectorFrameID(resolvedTabID)
 	scopeInfo := h.frameDisclosureFor(tCtx, resolvedTabID, frameScope)
 	ghostRoute := snapChromeRoute != nil && snapChromeRoute.UsedBrowser == config.BrowserGhostChrome
@@ -257,6 +259,7 @@ func (h *Handlers) HandleSnapshot(w http.ResponseWriter, r *http.Request) {
 		title, _ = h.Bridge.CurrentTitle(tCtx)
 	} else {
 		// Unscoped: delegate to Bridge (enables ghost-chrome routing via BridgeAdapter).
+		workspace.MarkActionDispatch(tCtx)
 		result, err := h.Bridge.Snapshot(tCtx, resolvedTabID, filter, bridge.ContentParams{
 			MaxDepth:     maxDepth,
 			SkipMetadata: !wireCarriesMetadata,
@@ -592,32 +595,37 @@ func (h *Handlers) scopedSnapshotNodes(
 	modalNodeID int64,
 	modalOpen bool,
 ) ([]bridge.RawAXNode, int64, error) {
+	var scopeNodeID int64
+	if modalOpen {
+		scopeNodeID = modalNodeID
+	}
+	if rawSelector != "" {
+		var err error
+		if modalOpen {
+			scopeNodeID, err = bridge.ResolveUnifiedSelectorWithinNode(ctx, selectorpkg.Parse(rawSelector), h.Bridge.GetRefCache(tabID), modalNodeID)
+		} else {
+			scopeNodeID, err = h.resolveSelectorNodeID(ctx, tabID, rawSelector)
+		}
+		if err != nil {
+			return nil, 0, frameScopedSelectorError("selector", err)
+		}
+	}
+
+	workspace.MarkActionDispatch(ctx)
 	rawNodes, err := bridge.FetchAXTree(ctx)
 	if err != nil {
 		return nil, 0, fmt.Errorf("a11y tree: %w", err)
 	}
-	if !modalOpen {
-		rawNodes = bridge.FilterAXNodesByFrame(rawNodes, frameScope)
-	}
-	scopeNodeID := int64(0)
 	if modalOpen {
 		if !axTreeContainsBackendNode(rawNodes, modalNodeID) {
 			return nil, 0, fmt.Errorf("topmost dialog is absent from the accessibility tree")
 		}
 		rawNodes = bridge.FilterSubtree(rawNodes, modalNodeID)
-		scopeNodeID = modalNodeID
+	} else {
+		rawNodes = bridge.FilterAXNodesByFrame(rawNodes, frameScope)
 	}
-
 	if rawSelector == "" {
 		return rawNodes, scopeNodeID, nil
-	}
-	if modalOpen {
-		scopeNodeID, err = bridge.ResolveUnifiedSelectorWithinNode(ctx, selectorpkg.Parse(rawSelector), h.Bridge.GetRefCache(tabID), modalNodeID)
-	} else {
-		scopeNodeID, err = h.resolveSelectorNodeID(ctx, tabID, rawSelector)
-	}
-	if err != nil {
-		return nil, 0, frameScopedSelectorError("selector", err)
 	}
 	if !axTreeContainsBackendNode(rawNodes, scopeNodeID) {
 		// A valid DOM element can be absent from the accessibility tree. Return

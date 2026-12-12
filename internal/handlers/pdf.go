@@ -14,6 +14,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 var pdfQueryParams = map[string]struct{}{
@@ -148,6 +149,8 @@ func (h *Handlers) HandlePDF(w http.ResponseWriter, r *http.Request) {
 		scanResult.SetHeaders(w)
 	}
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	buf, err := h.Bridge.PrintToPDF(tCtx, bridge.PDFParams{
 		Landscape:               landscape,
 		PrintBackground:         true,

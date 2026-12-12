@@ -13,6 +13,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
 	bridgeruntime "github.com/pinchtab/pinchtab/internal/bridge/runtime"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const downloadNavTimeout = 30 * time.Second
@@ -202,7 +203,11 @@ func (b *Bridge) DownloadURL(ctx context.Context, dlURL string, opts DownloadOpt
 		return nil, fmt.Errorf("network enable: %w", err)
 	}
 
-	navErr := chromedp.Run(tCtx, chromedp.Navigate(dlURL))
+	navCtx := workspace.CarryActionDispatch(tCtx, ctx)
+	navErr := chromedp.Run(navCtx, chromedp.ActionFunc(func(browserCtx context.Context) error {
+		workspace.MarkActionDispatch(browserCtx)
+		return chromedp.Navigate(dlURL).Do(browserCtx)
+	}))
 	if navErr != nil {
 		if bErr := getBlockedErr(); bErr != nil {
 			return nil, bErr

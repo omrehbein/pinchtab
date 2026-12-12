@@ -5,6 +5,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/chromedp/cdproto/performance"
 	"github.com/chromedp/chromedp"
 	"github.com/shirou/gopsutil/v4/process"
@@ -48,6 +50,7 @@ func ReadTargetMetrics(ctx context.Context) (*PageMetrics, error) {
 			return err
 		}
 		var err error
+		workspace.MarkActionDispatch(ctx)
 		metrics, err = performance.GetMetrics().Do(ctx)
 		return err
 	}))
@@ -91,12 +94,12 @@ func sumPageMetrics(readings []*PageMetrics) *PageMetrics {
 	return sum
 }
 
-func readTargets(targets map[string]context.Context) (*PageMetrics, int) {
+func readTargets(dispatch context.Context, targets map[string]context.Context) (*PageMetrics, int) {
 	readings := make([]*PageMetrics, 0, len(targets))
 	unreadable := 0
 	for _, targetCtx := range targets {
 		ctx, cancel := context.WithTimeout(targetCtx, targetReadTimeout)
-		reading, err := ReadTargetMetrics(ctx)
+		reading, err := ReadTargetMetrics(workspace.CarryActionDispatch(ctx, dispatch))
 		cancel()
 		if err != nil {
 			unreadable++
@@ -110,18 +113,22 @@ func readTargets(targets map[string]context.Context) (*PageMetrics, int) {
 // GetAggregatedMemoryMetrics returns OS-level memory usage across the browser
 // process tree plus the page counters summed over the given targets.
 func GetAggregatedMemoryMetrics(browserCtx context.Context, targets map[string]context.Context) (*MemoryMetrics, error) {
+	return GetAggregatedMemoryMetricsForDispatch(context.Background(), browserCtx, targets)
+}
+
+func GetAggregatedMemoryMetricsForDispatch(dispatch, browserCtx context.Context, targets map[string]context.Context) (*MemoryMetrics, error) {
 	if browserCtx == nil {
 		return nil, nil
 	}
-	result, err := processTreeMemory(browserCtx)
+	result, err := processTreeMemory(dispatch, browserCtx)
 	if err != nil {
 		return result, err
 	}
-	result.Page, result.UnreadableTargets = readTargets(targets)
+	result.Page, result.UnreadableTargets = readTargets(dispatch, targets)
 	return result, nil
 }
 
-func processTreeMemory(browserCtx context.Context) (*MemoryMetrics, error) {
+func processTreeMemory(dispatch, browserCtx context.Context) (*MemoryMetrics, error) {
 	result := &MemoryMetrics{}
 	browser := chromedp.FromContext(browserCtx)
 	if browser == nil || browser.Browser == nil {
@@ -134,6 +141,7 @@ func processTreeMemory(browserCtx context.Context) (*MemoryMetrics, error) {
 	}
 
 	mainPID := int32(proc.Pid)
+	workspace.MarkActionDispatch(dispatch)
 	p, err := process.NewProcess(mainPID)
 	if err != nil {
 		return result, err

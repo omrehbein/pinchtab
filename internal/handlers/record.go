@@ -137,6 +137,10 @@ type recorder struct {
 }
 
 func (rec *recorder) start(tabCtx context.Context, tabID string, owner workspace.WorkspaceKey, format string, fps, quality int, scale float64) error {
+	return rec.startForDispatch(context.Background(), tabCtx, tabID, owner, format, fps, quality, scale)
+}
+
+func (rec *recorder) startForDispatch(dispatch, tabCtx context.Context, tabID string, owner workspace.WorkspaceKey, format string, fps, quality int, scale float64) error {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 
@@ -157,6 +161,7 @@ func (rec *recorder) start(tabCtx context.Context, tabID string, owner workspace
 
 	ctx, cancel := context.WithCancel(tabCtx)
 
+	workspace.MarkActionDispatch(dispatch)
 	rec.state = stateRecording
 	rec.stopReason = ""
 	rec.tabCtx = ctx
@@ -178,6 +183,10 @@ func (rec *recorder) start(tabCtx context.Context, tabID string, owner workspace
 }
 
 func (rec *recorder) stop(callerOwner workspace.WorkspaceKey, reserveOutput func(format string) (string, error)) (RecordStopResult, error) {
+	return rec.stopForDispatch(context.Background(), callerOwner, reserveOutput)
+}
+
+func (rec *recorder) stopForDispatch(dispatch context.Context, callerOwner workspace.WorkspaceKey, reserveOutput func(format string) (string, error)) (RecordStopResult, error) {
 	rec.mu.Lock()
 	if rec.state == stateIdle {
 		rec.mu.Unlock()
@@ -214,6 +223,7 @@ func (rec *recorder) stop(callerOwner workspace.WorkspaceKey, reserveOutput func
 			return RecordStopResult{}, err
 		}
 	}
+	workspace.MarkActionDispatch(dispatch)
 	rec.state = stateStopping
 	rec.outputPath = outputPath
 	stopCh := rec.stopCh
@@ -356,11 +366,16 @@ func (rec *recorder) cleanup() {
 }
 
 func (rec *recorder) statusForOwner(owner workspace.WorkspaceKey) (RecordingStatus, error) {
+	return rec.statusForDispatch(context.Background(), owner)
+}
+
+func (rec *recorder) statusForDispatch(dispatch context.Context, owner workspace.WorkspaceKey) (RecordingStatus, error) {
 	rec.mu.Lock()
 	defer rec.mu.Unlock()
 	if rec.state != stateIdle && rec.owner != owner {
 		return RecordingStatus{}, fmt.Errorf("recording owned by another workspace")
 	}
+	workspace.MarkActionDispatch(dispatch)
 	return rec.statusLocked(), nil
 }
 

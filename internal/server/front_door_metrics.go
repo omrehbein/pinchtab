@@ -28,9 +28,8 @@ func FrontDoorHandler(
 	store *workspace.Store,
 	mux http.Handler,
 ) http.Handler {
-	ownedRoutes := handlers.WorkspaceRouteMiddleware(func(key workspace.WorkspaceKey) bool {
-		_, ok := store.GetWorkspace(key.ProfileID, key.WorkspaceID)
-		return ok
+	ownedRoutes := handlers.RegisteredWorkspaceRouteMiddleware(func(key workspace.WorkspaceKey) (workspace.Workspace, bool) {
+		return store.GetWorkspace(key.ProfileID, key.WorkspaceID)
 	}, mux)
 	return handlers.WorkspacePairIngressMiddleware(
 		handlers.RequestIDMiddleware(

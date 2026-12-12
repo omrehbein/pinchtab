@@ -16,6 +16,7 @@ import (
 	gosturl "github.com/gost-dom/browser/url"
 	"github.com/pinchtab/pinchtab/internal/browserops"
 	"github.com/pinchtab/pinchtab/internal/urls"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 	nethtml "golang.org/x/net/html"
 )
 
@@ -254,6 +255,10 @@ func (l *Browser) TabURL(tabID string) (string, bool) {
 // CloseTab releases a single tab's window and bookkeeping. Unknown IDs are a
 // no-op so callers can close defensively; reports whether a tab was removed.
 func (l *Browser) CloseTab(tabID string) bool {
+	return l.CloseTabForDispatch(context.Background(), tabID)
+}
+
+func (l *Browser) CloseTabForDispatch(dispatch context.Context, tabID string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
@@ -261,6 +266,7 @@ func (l *Browser) CloseTab(tabID string) bool {
 	if tab == nil {
 		return false
 	}
+	workspace.MarkActionDispatch(dispatch)
 	if tab.window != nil {
 		tab.window.Close()
 	}

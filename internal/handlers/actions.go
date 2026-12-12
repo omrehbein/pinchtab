@@ -198,7 +198,7 @@ func (h *Handlers) runResolvedActionStep(
 	refMissing bool,
 	errFallback func(error) string,
 ) (actionResult, context.Context, string) {
-	res, _, _, err := h.executeActionResilient(tCtx, step, cfg, tabID, refMissing)
+	res, _, _, err := h.executeActionResilient(tCtx, r.Context(), step, cfg, tabID, refMissing)
 	nextCtx := ctx
 	nextTabID := tabID
 	if err == nil {
@@ -676,7 +676,7 @@ func (h *Handlers) HandleAction(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	result, actionBackend, recoveryResult, actionErr := h.executeActionResilient(tCtx, &req, effectiveCfg, resolvedTabID, refMissing)
+	result, actionBackend, recoveryResult, actionErr := h.executeActionResilient(tCtx, r.Context(), &req, effectiveCfg, resolvedTabID, refMissing)
 	h.publishVocabIfReepoched(w, resolvedTabID, vocabBefore)
 	submitTimeoutWithDialog := submitClick && isTimeoutWithPendingDialog(actionErr, resolvedTabID, h.Bridge)
 	if submitClick && !submitTimeoutWithDialog && (actionErr == nil || errors.Is(actionErr, context.DeadlineExceeded)) {
@@ -1090,10 +1090,7 @@ func (h *Handlers) HandleMacro(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var macroSessionBrowser string
-	if sess, ok := workspace.FromRequest(r); ok && sess != nil {
-		macroSessionBrowser = sess.Browser
-	}
+	macroSessionBrowser := workspace.BrowserPreferenceFromRequest(r)
 	var macroInstanceBrowser string
 	if req.TabID != "" && h.Orchestrator != nil {
 		if inst, ok := h.Orchestrator.FindInstanceByTab(req.TabID); ok && inst != nil && inst.Browser != "" {

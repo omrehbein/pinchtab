@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/pinchtab/pinchtab/internal/bridge"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // visibleResponse answers two different questions about one element. Visible is
@@ -56,6 +57,7 @@ const elementVisibleJS = `function() {
 
 func (h *Handlers) elementRendered(ctx context.Context, nodeID int64) (bool, error) {
 	var rendered bool
+	workspace.MarkActionDispatch(ctx)
 	err := h.Bridge.CallFunctionOnNode(ctx, nodeID, elementVisibleJS, nil, &rendered)
 	return rendered, err
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/stealth"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (b *Bridge) EnableFetchWithAuth(ctx context.Context) error {
@@ -66,6 +67,7 @@ func (b *Bridge) GoBack(ctx context.Context) (bool, error) {
 			return nil
 		}
 		didNavigate = true
+		workspace.MarkActionDispatch(ctx)
 		return page.NavigateToHistoryEntry(entries[cur-1].ID).Do(ctx)
 	}))
 	return didNavigate, err
@@ -83,6 +85,7 @@ func (b *Bridge) GoForward(ctx context.Context) (bool, error) {
 			return nil
 		}
 		didNavigate = true
+		workspace.MarkActionDispatch(ctx)
 		return page.NavigateToHistoryEntry(entries[cur+1].ID).Do(ctx)
 	}))
 	return didNavigate, err
@@ -90,6 +93,7 @@ func (b *Bridge) GoForward(ctx context.Context) (bool, error) {
 
 func (b *Bridge) Reload(ctx context.Context) error {
 	return chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		workspace.MarkActionDispatch(ctx)
 		return page.Reload().Do(ctx)
 	}))
 }

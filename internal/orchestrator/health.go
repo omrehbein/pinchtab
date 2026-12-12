@@ -193,6 +193,7 @@ func (o *Orchestrator) finalizeInstanceExit(inst *InstanceInternal, p startupPro
 		return
 	}
 	o.mu.Lock()
+	inst.bridgePreferenceKey = nil
 	wasStopped := false
 	if inst.Status == "running" || inst.Status == "stopping" {
 		// A deliberate stop still owns cleanup; it must not race a replacement.

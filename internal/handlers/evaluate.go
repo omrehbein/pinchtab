@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (h *Handlers) evaluateEnabled() bool {
@@ -63,6 +64,8 @@ func (h *Handlers) HandleEvaluate(w http.ResponseWriter, r *http.Request) {
 	// falls back to the plain eval and simply gets no Promise hint. bridgeAs looks
 	// through a decorator (e.g. the ghost-chrome adapter) to the underlying bridge.
 	var err error
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	if se, ok := bridgeAs[subtypeEvaluator](h.Bridge); ok {
 		subtype, err = se.EvaluateSubtype(tCtx, req.Expression, &result, opts)
 	} else {

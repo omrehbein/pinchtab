@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -132,12 +133,21 @@ func (h *Handlers) HandleMetrics(w http.ResponseWriter, r *http.Request) {
 	result := DiagnosticsSnapshot(LayerInstance)
 
 	if h.Bridge != nil {
-		if mem, err := h.Bridge.GetAggregatedMemoryMetrics(); err == nil && mem != nil {
+		if mem, err := h.readBrowserMetrics(r.Context()); err == nil && mem != nil {
 			result["memory"] = mem
 		}
 	}
 
 	httpx.JSON(w, 200, result)
+}
+
+func (h *Handlers) readBrowserMetrics(ctx context.Context) (*bridge.MemoryMetrics, error) {
+	if reader, ok := h.Bridge.(interface {
+		GetAggregatedMemoryMetricsForDispatch(context.Context) (*bridge.MemoryMetrics, error)
+	}); ok {
+		return reader.GetAggregatedMemoryMetricsForDispatch(ctx)
+	}
+	return h.Bridge.GetAggregatedMemoryMetrics()
 }
 
 func (h *Handlers) HandleTabMetrics(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +166,7 @@ func (h *Handlers) HandleTabMetrics(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	mem, err := h.Bridge.GetAggregatedMemoryMetrics()
+	mem, err := h.readBrowserMetrics(r.Context())
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("failed to get metrics: %w", err))
 		return
@@ -183,7 +193,15 @@ func (h *Handlers) HandleTabs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	targets, err := h.Bridge.ListTargets()
+	var targets []bridge.TabTarget
+	var err error
+	if reader, ok := h.Bridge.(interface {
+		ListTargetsForDispatch(context.Context) ([]bridge.TabTarget, error)
+	}); ok {
+		targets, err = reader.ListTargetsForDispatch(r.Context())
+	} else {
+		targets, err = h.Bridge.ListTargets()
+	}
 	if err != nil {
 		httpx.Error(w, 503, err)
 		return

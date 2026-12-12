@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/selector"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 	"github.com/pinchtab/semantic"
 	"github.com/pinchtab/semantic/recovery"
 )
@@ -217,13 +218,13 @@ func (h *Handlers) recoveredNodeSubmits(ctx context.Context, req bridge.ActionRe
 	return submits
 }
 
-func (h *Handlers) executeAction(ctx context.Context, req bridge.ActionRequest, cfg *config.RuntimeConfig) (map[string]any, string, error) {
+func (h *Handlers) executeAction(ctx, dispatchContext context.Context, req bridge.ActionRequest, cfg *config.RuntimeConfig) (map[string]any, string, error) {
 	req.Kind = bridge.CanonicalActionKind(req.Kind)
 
 	if err := h.ensureBrowser(cfg); err != nil {
 		return nil, "", fmt.Errorf("browser initialization: %w", err)
 	}
-	result, err := h.Bridge.ExecuteAction(ctx, req.Kind, req)
+	result, err := h.Bridge.ExecuteAction(workspace.CarryActionDispatch(ctx, dispatchContext), req.Kind, req)
 	return result, "", err
 }
 
@@ -233,7 +234,7 @@ func (h *Handlers) executeAction(ctx context.Context, req bridge.ActionRequest, 
 // failure. Callers must handle the refMissing-without-recovery case (404 /
 // per-step failure) before calling — refMissing=true assumes h.Recovery != nil.
 // req.NodeID is mutated in place, as the inline action/batch/macro paths did.
-func (h *Handlers) executeActionResilient(ctx context.Context, req *bridge.ActionRequest, cfg *config.RuntimeConfig, resolvedTabID string, refMissing bool) (map[string]any, string, *recovery.RecoveryResult, error) {
+func (h *Handlers) executeActionResilient(ctx, dispatchContext context.Context, req *bridge.ActionRequest, cfg *config.RuntimeConfig, resolvedTabID string, refMissing bool) (map[string]any, string, *recovery.RecoveryResult, error) {
 	submitClick := bridge.IsSubmitClick(req.Kind, *req)
 	if refMissing {
 		if submitClick {
@@ -254,7 +255,7 @@ func (h *Handlers) executeActionResilient(ctx context.Context, req *bridge.Actio
 				if secErr := h.refreshActionSecondaryTargets(c, resolvedTabID, req); secErr != nil {
 					return nil, secErr
 				}
-				res, _, err := h.executeAction(c, *req, cfg)
+				res, _, err := h.executeAction(c, dispatchContext, *req, cfg)
 				return res, err
 			},
 		)
@@ -270,7 +271,7 @@ func (h *Handlers) executeActionResilient(ctx context.Context, req *bridge.Actio
 		return recRes, "", &rr, nil
 	}
 
-	result, backend, err := h.executeAction(ctx, *req, cfg)
+	result, backend, err := h.executeAction(ctx, dispatchContext, *req, cfg)
 	if err != nil && !submitClick && shouldRetryPointerAction(*req, err) {
 		if (req.Ref != "" || req.ToSelector != "") && shouldRetryStaleRef(err) {
 			recordStaleRefRetry()
@@ -286,7 +287,7 @@ func (h *Handlers) executeActionResilient(ctx context.Context, req *bridge.Actio
 			err = secErr
 		} else {
 			time.Sleep(pointerRetryDelay)
-			result, backend, err = h.executeAction(ctx, *req, cfg)
+			result, backend, err = h.executeAction(ctx, dispatchContext, *req, cfg)
 		}
 	}
 
@@ -300,7 +301,7 @@ func (h *Handlers) executeActionResilient(ctx context.Context, req *bridge.Actio
 				if secErr := h.refreshActionSecondaryTargets(c, resolvedTabID, req); secErr != nil {
 					return nil, secErr
 				}
-				res, _, e := h.executeAction(c, *req, cfg)
+				res, _, e := h.executeAction(c, dispatchContext, *req, cfg)
 				return res, e
 			},
 		)

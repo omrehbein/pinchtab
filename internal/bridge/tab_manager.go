@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/ids"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -159,17 +160,17 @@ func (tm *TabManager) trackedTabIDs() []string {
 }
 
 func (tm *TabManager) CreateTab(url string) (string, context.Context, context.CancelFunc, error) {
-	return tm.createTab(url, "")
+	return tm.createTab(context.Background(), url, "")
 }
 
 func (tm *TabManager) CreateTabInBrowserContext(url, browserContextID string) (string, context.Context, context.CancelFunc, error) {
 	if browserContextID == "" {
 		return "", nil, nil, fmt.Errorf("browser context id required")
 	}
-	return tm.createTab(url, browserContextID)
+	return tm.createTab(context.Background(), url, browserContextID)
 }
 
-func (tm *TabManager) createTab(url, browserContextID string) (string, context.Context, context.CancelFunc, error) {
+func (tm *TabManager) createTab(dispatch context.Context, url, browserContextID string) (string, context.Context, context.CancelFunc, error) {
 	if tm == nil {
 		return "", nil, nil, fmt.Errorf("tab manager not initialized")
 	}
@@ -225,6 +226,7 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 	reusedInitial := targetID != ""
 	slog.Debug("tab creation decision", "reuseInitial", reusedInitial, "targetId", targetID, "browserContextId", browserContextID)
 	if targetID == "" {
+		workspace.MarkActionDispatch(workspace.CarryActionDispatch(createCtx, dispatch))
 		targetID, err = params.Do(createCtx)
 	}
 	if err != nil {
@@ -240,6 +242,7 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 		chromedp.WithTargetID(targetID),
 	)
 	if reusedInitial {
+		workspace.MarkActionDispatch(workspace.CarryActionDispatch(ctx, dispatch))
 		// Do not let a per-tab cancellation close the allocator's initial page.
 		cancel()
 		ctx, cancel = tm.browserCtx, func() {}
@@ -331,6 +334,10 @@ func (tm *TabManager) createTab(url, browserContextID string) (string, context.C
 }
 
 func (tm *TabManager) FocusTab(tabID string) error {
+	return tm.focusTab(context.Background(), tabID)
+}
+
+func (tm *TabManager) focusTab(dispatch context.Context, tabID string) error {
 	if tm == nil {
 		return fmt.Errorf("tab manager not initialized")
 	}
@@ -340,6 +347,7 @@ func (tm *TabManager) FocusTab(tabID string) error {
 	}
 
 	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		workspace.MarkActionDispatch(workspace.CarryActionDispatch(ctx, dispatch))
 		return page.BringToFront().Do(ctx)
 	})); err != nil {
 		return fmt.Errorf("bring to front: %w", err)

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (h *Handlers) withPathTabID(w http.ResponseWriter, r *http.Request, root http.HandlerFunc) {
@@ -37,6 +38,7 @@ func callOnResolvedElement[T any](h *Handlers, ctx context.Context, tabID, sel, 
 	if err != nil {
 		return result, err
 	}
+	workspace.MarkActionDispatch(ctx)
 	if err := h.Bridge.CallFunctionOnNode(ctx, nodeID, jsFn, args, &result); err != nil {
 		var zero T
 		return zero, err
@@ -103,7 +105,7 @@ func (h *Handlers) inspectElement(w http.ResponseWriter, r *http.Request, tabID 
 	go httpx.CancelOnClientDone(r.Context(), tCancel)
 
 	vocabBefore := h.tabVocab(resolvedTabID)
-	result, err := fn(tCtx, resolvedTabID)
+	result, err := fn(workspace.CarryActionDispatch(tCtx, r.Context()), resolvedTabID)
 	h.publishVocabIfReepoched(w, resolvedTabID, vocabBefore)
 	if err != nil {
 		respondSelectorFailure(w, err)

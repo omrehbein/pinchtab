@@ -7,6 +7,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/bridge/observe"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // @Endpoint GET /timing
@@ -30,6 +31,7 @@ func (h *Handlers) HandleTiming(w http.ResponseWriter, r *http.Request) {
 	_ = h.Bridge.FocusTab(resolvedTabID)
 
 	metrics, err := observe.CollectTiming(func(expression string, result any) error {
+		workspace.MarkActionDispatch(r.Context())
 		return h.Bridge.Evaluate(tCtx, expression, result, bridge.EvalOpts{AwaitPromise: true})
 	})
 	if err != nil {

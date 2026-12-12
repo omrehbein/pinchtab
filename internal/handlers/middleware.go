@@ -127,18 +127,31 @@ func WorkspacePairMiddleware(next http.Handler) http.Handler {
 type workspacePairIngressKey struct{}
 
 type workspacePairIngress struct {
-	key     workspace.WorkspaceKey
-	present bool
-	valid   bool
+	key        workspace.WorkspaceKey
+	present    bool
+	valid      bool
+	preference []string
 }
 
 // WorkspacePairIngressMiddleware captures the pair and strips reserved headers before activity reads them.
 // It neither grants ownership nor rejects requests; compose it with RequireValidWorkspacePairMiddleware.
 func WorkspacePairIngressMiddleware(next http.Handler) http.Handler {
+	return workspacePairIngressMiddleware(false, next)
+}
+
+// BridgeWorkspacePairIngressMiddleware retains only the envelope for verification after registry validation.
+func BridgeWorkspacePairIngressMiddleware(next http.Handler) http.Handler {
+	return workspacePairIngressMiddleware(true, next)
+}
+
+func workspacePairIngressMiddleware(bridge bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, present, valid := workspacePairHeaders(r.Header)
-		stripPinchtabHeaders(r.Header)
 		pair := workspacePairIngress{key: key, present: present, valid: valid}
+		if bridge {
+			pair.preference = r.Header.Values(workspace.BridgePreferenceHeader)
+		}
+		stripPinchtabHeaders(r.Header)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), workspacePairIngressKey{}, pair)))
 	})
 }
@@ -169,6 +182,38 @@ func RequireValidWorkspacePairMiddleware(next http.Handler) http.Handler {
 // WorkspaceRouteMiddleware runs after pair validation and before dispatch.
 // Dashboard routes validate registration; bridge routes validate the bound profile.
 func WorkspaceRouteMiddleware(owns func(workspace.WorkspaceKey) bool, next http.Handler) http.Handler {
+	return workspaceRouteMiddleware(func(_ http.ResponseWriter, r *http.Request, key workspace.WorkspaceKey) (*http.Request, bool) {
+		return r, owns != nil && owns(key)
+	}, next)
+}
+
+// RegisteredWorkspaceRouteMiddleware marks the pair after front-door registry validation.
+func RegisteredWorkspaceRouteMiddleware(lookup func(workspace.WorkspaceKey) (workspace.Workspace, bool), next http.Handler) http.Handler {
+	return workspaceRouteMiddleware(func(_ http.ResponseWriter, r *http.Request, key workspace.WorkspaceKey) (*http.Request, bool) {
+		if lookup == nil {
+			return r, false
+		}
+		entry, ok := lookup(key)
+		if !ok {
+			return r, false
+		}
+		activity.MarkRegisteredWorkspace(r)
+		return workspace.WithBrowserPreference(r, entry.Browser), true
+	}, next)
+}
+
+func BridgeWorkspaceRouteMiddleware(owns func(workspace.WorkspaceKey) bool, preferenceKey *workspace.BridgePreferenceKey, next http.Handler) http.Handler {
+	return workspaceRouteMiddleware(func(w http.ResponseWriter, r *http.Request, owner workspace.WorkspaceKey) (*http.Request, bool) {
+		if owns == nil || !owns(owner) {
+			return r, false
+		}
+		pair, _ := r.Context().Value(workspacePairIngressKey{}).(workspacePairIngress)
+		browser, hop := preferenceKey.ReadEnvelope(r, owner, r.Header.Get(httpx.RequestIDHeader), pair.preference)
+		return hop.BindDispatch(workspace.WithBrowserPreference(r, browser), w.Header()), true
+	}, next)
+}
+
+func workspaceRouteMiddleware(validate func(http.ResponseWriter, *http.Request, workspace.WorkspaceKey) (*http.Request, bool), next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		key, owned := workspace.WorkspaceKeyFromRequest(r)
 		if IsGlobalWorkspaceRoute(r.Method, r.URL.Path) {
@@ -183,7 +228,8 @@ func WorkspaceRouteMiddleware(owns func(workspace.WorkspaceKey) bool, next http.
 			httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
 			return
 		}
-		if owns == nil || !owns(key) {
+		r, owned = validate(w, r, key)
+		if !owned {
 			httpx.ErrorCode(w, http.StatusNotFound, "workspace_not_found", "workspace not found", false, nil)
 			return
 		}

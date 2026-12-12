@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleStorage dispatches to the appropriate storage operation based on HTTP method.
@@ -58,6 +59,8 @@ func (h *Handlers) runStorageOp(w http.ResponseWriter, r *http.Request, tabID, s
 	defer tCancel()
 
 	var resultJSON string
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	if err := h.evalJS(tCtx, script, &resultJSON); err != nil {
 		httpx.Error(w, 500, fmt.Errorf("evaluate storage %s: %w", opLabel, err))
 		return

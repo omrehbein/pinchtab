@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type headersRequest struct {
@@ -56,6 +57,8 @@ func (h *Handlers) setHeaders(w http.ResponseWriter, r *http.Request, req header
 	tCtx, tCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer tCancel()
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	if err := h.Bridge.SetExtraHTTPHeaders(tCtx, req.Headers); err != nil {
 		httpx.Error(w, 500, fmt.Errorf("CDP set extra HTTP headers: %w", err))
 		return

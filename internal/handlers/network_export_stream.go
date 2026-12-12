@@ -13,6 +13,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge/observe"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/sanitize"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleNetworkExportStream streams network entries to a file as they arrive.
@@ -68,6 +69,7 @@ func (h *Handlers) HandleNetworkExportStream(w http.ResponseWriter, r *http.Requ
 // running entry count. Its methods split the controller into setup (startExportStream),
 // per-entry encode/emit (exportEntry), and finalization (finalize/sendDone).
 type exportStreamSession struct {
+	dispatch      context.Context
 	w             http.ResponseWriter
 	flusher       http.Flusher
 	enc           observe.ExportEncoder
@@ -137,6 +139,7 @@ func (h *Handlers) startExportStream(w http.ResponseWriter, r *http.Request, ec 
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 
 	return &exportStreamSession{
+		dispatch:        r.Context(),
 		w:               w,
 		flusher:         flusher,
 		enc:             enc,
@@ -189,6 +192,7 @@ func (s *exportStreamSession) run(r *http.Request) {
 			}
 			s.finalize()
 			data, _ := json.Marshal(map[string]any{"entries": s.count, "reason": "max_duration_reached"})
+			s.markDispatch()
 			_, _ = fmt.Fprintf(s.w, "event: timeout\ndata: %s\n\n", data)
 			s.sendDone()
 			return
@@ -248,6 +252,7 @@ func (s *exportStreamSession) run(r *http.Request) {
 			}
 
 		case <-keepalive.C:
+			s.markDispatch()
 			_, _ = fmt.Fprintf(s.w, ": keepalive\n\n")
 			s.flusher.Flush()
 		}
@@ -275,6 +280,7 @@ func (s *exportStreamSession) exportEntry(entry bridge.NetworkEntry) (stop bool)
 	}
 	s.count++
 	data, _ := json.Marshal(map[string]any{"entries": s.count, "url": sanitize.TruncateUTF8BytesWithEllipsis(entry.URL, maxProgressURLBytes)})
+	s.markDispatch()
 	_, _ = fmt.Fprintf(s.w, "event: export\ndata: %s\n\n", data)
 	s.flusher.Flush()
 	return false
@@ -318,6 +324,13 @@ func (s *exportStreamSession) finalize() {
 	})
 }
 
+func (s *exportStreamSession) markDispatch() {
+	if s.dispatch != nil {
+		workspace.MarkActionDispatch(s.dispatch)
+		s.dispatch = nil
+	}
+}
+
 // sendDone emits the final SSE event with the resulting path (empty when no file
 // was written).
 func (s *exportStreamSession) sendDone() {
@@ -326,6 +339,7 @@ func (s *exportStreamSession) sendDone() {
 		result["path"] = s.absPath
 	}
 	data, _ := json.Marshal(result)
+	s.markDispatch()
 	_, _ = fmt.Fprintf(s.w, "event: done\ndata: %s\n\n", data)
 	s.flusher.Flush()
 }

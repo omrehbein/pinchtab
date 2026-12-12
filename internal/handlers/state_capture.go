@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/state"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type currentBrowserStateResponse struct {
@@ -43,7 +44,7 @@ func (h *Handlers) HandleStateCurrent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	captured, err := h.captureBrowserState(ctx, resolvedTabID, nil)
+	captured, err := h.captureBrowserState(workspace.CarryActionDispatch(ctx, r.Context()), resolvedTabID, nil)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("capture state: %w", err))
 		return
@@ -127,8 +128,10 @@ func (h *Handlers) HandleStateLoad(w http.ResponseWriter, r *http.Request) {
 	tCtx, tCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer tCancel()
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 	cookiesRestored := 0
 	for _, c := range sf.Cookies {
+		workspace.MarkActionDispatch(tCtx)
 		if err := h.Bridge.SetRawCookie(tCtx, bridge.RawSetCookieParams{
 			Name:     c.Name,
 			Value:    c.Value,
@@ -180,6 +183,7 @@ func (h *Handlers) restoreOriginStorage(ctx context.Context, originStorage state
 	})()`, string(localJSON), string(sessionJSON))
 
 	var n int
+	workspace.MarkActionDispatch(ctx)
 	if err := h.Bridge.Evaluate(ctx, script, &n, bridge.EvalOpts{}); err != nil {
 		return 0, err
 	}
@@ -190,6 +194,7 @@ func (h *Handlers) captureBrowserState(ctx context.Context, resolvedTabID string
 	tCtx, tCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer tCancel()
 
+	workspace.MarkActionDispatch(tCtx)
 	cookies, err := h.Bridge.GetRawCookies(tCtx)
 	if err != nil {
 		return nil, fmt.Errorf("get cookies: %w", err)

@@ -9,6 +9,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type screenshotRequest struct {
@@ -84,6 +85,7 @@ func (h *Handlers) HandleScreenshot(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 	if req.annotate {
 		h.serveAnnotatedScreenshot(w, tCtx, resolvedTabID, req)
 		return
@@ -112,6 +114,7 @@ func (h *Handlers) HandleScreenshot(w http.ResponseWriter, r *http.Request) {
 	if req.format == "png" {
 		cdpFormat = bridge.ScreenshotFormatPng
 	}
+	workspace.MarkActionDispatch(tCtx)
 	buf, captureErr := bridge.CaptureScreenshot(tCtx, bridge.ScreenshotOpts{
 		Format:            cdpFormat,
 		Quality:           req.quality,

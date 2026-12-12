@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/dashboard"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/remedy"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type tabHandoffController interface {
@@ -97,6 +99,10 @@ func (h *Handlers) handoffPausedActionResult(index int, tabID string, err error)
 // a dashboard event. source identifies what triggered the handoff
 // (e.g. "autosolver", "manual"). Returns the applied reason.
 func (h *Handlers) pauseTabForHandoff(tabID, reason, source string, timeout time.Duration) (string, error) {
+	return h.pauseTabForDispatch(context.Background(), tabID, reason, source, timeout)
+}
+
+func (h *Handlers) pauseTabForDispatch(dispatch context.Context, tabID, reason, source string, timeout time.Duration) (string, error) {
 	ctrl, ok := h.handoffController()
 	if !ok {
 		return "", fmt.Errorf("bridge does not support handoff state")
@@ -105,6 +111,7 @@ func (h *Handlers) pauseTabForHandoff(tabID, reason, source string, timeout time
 	if reason == "" {
 		reason = "manual_handoff"
 	}
+	workspace.MarkActionDispatch(dispatch)
 	if err := ctrl.SetTabHandoff(tabID, reason, timeout); err != nil {
 		return reason, err
 	}
@@ -165,7 +172,7 @@ func (h *Handlers) HandleTabHandoff(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	timeout := time.Duration(req.TimeoutMs) * time.Millisecond
-	reason, err := h.pauseTabForHandoff(resolvedTabID, req.Reason, "manual", timeout)
+	reason, err := h.pauseTabForDispatch(r.Context(), resolvedTabID, req.Reason, "manual", timeout)
 	if err != nil {
 		httpx.ErrorCode(w, 500, "handoff_failed", err.Error(), false, nil)
 		return
@@ -222,6 +229,7 @@ func (h *Handlers) HandleTabResume(w http.ResponseWriter, r *http.Request) {
 		httpx.ErrorCode(w, 501, "handoff_not_supported", "bridge does not support handoff state", false, nil)
 		return
 	}
+	workspace.MarkActionDispatch(r.Context())
 	if err := ctrl.ResumeTabHandoff(resolvedTabID); err != nil {
 		httpx.ErrorCode(w, 500, "resume_failed", err.Error(), false, nil)
 		return
@@ -265,6 +273,7 @@ func (h *Handlers) HandleTabHandoffStatus(w http.ResponseWriter, r *http.Request
 		httpx.ErrorCode(w, 501, "handoff_not_supported", "bridge does not support handoff state", false, nil)
 		return
 	}
+	workspace.MarkActionDispatch(r.Context())
 	if state, ok := ctrl.TabHandoffState(resolvedTabID); ok {
 		resp := map[string]any{
 			"tabId":         resolvedTabID,

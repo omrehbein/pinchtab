@@ -7,6 +7,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleCacheClear clears the browser's HTTP disk cache.
@@ -82,7 +83,7 @@ func (h *Handlers) browserOperationContext(r *http.Request) (context.Context, co
 		cancelRequest()
 		return nil, nil, err
 	}
-	return ctx, func() {
+	return workspace.CarryActionDispatch(ctx, r.Context()), func() {
 		stop()
 		cancel()
 		cancelRequest()

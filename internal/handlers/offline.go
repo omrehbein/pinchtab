@@ -9,6 +9,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type offlineRequest struct {
@@ -63,6 +64,8 @@ func (h *Handlers) setOffline(w http.ResponseWriter, r *http.Request, req offlin
 	tCtx, tCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer tCancel()
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	if err := h.Bridge.SetNetworkConditions(tCtx, bridge.NetworkConditions{
 		Offline:            req.Offline,
 		Latency:            req.Latency,

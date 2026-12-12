@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/cdptk"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // collectScreenshotAnnotations builds the candidate annotation set from the
@@ -202,6 +203,7 @@ func (h *Handlers) captureAnnotatedScreenshot(
 		clip = &cdptk.ScreenshotClip{X: 0, Y: 0, Width: docW, Height: docH, Scale: 1}
 	}
 
+	workspace.MarkActionDispatch(ctx)
 	img, err = h.Bridge.CaptureScreenshot(ctx, outFormat, quality, clip)
 	if err != nil {
 		return nil, nil, "", fmt.Errorf("capture: %w", err)

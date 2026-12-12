@@ -60,7 +60,14 @@ func (h *Handlers) HandleGetConsoleLogs(w http.ResponseWriter, r *http.Request) 
 
 	limit := parseLogLimit(r.URL.Query().Get("limit"))
 
-	logs := h.Bridge.GetConsoleLogs(tabID, limit)
+	var logs []bridge.LogEntry
+	if op, ok := h.Bridge.(interface {
+		GetConsoleLogsForDispatch(context.Context, string, int) []bridge.LogEntry
+	}); ok {
+		logs = op.GetConsoleLogsForDispatch(r.Context(), tabID, limit)
+	} else {
+		logs = h.Bridge.GetConsoleLogs(tabID, limit)
+	}
 	if logs == nil {
 		logs = make([]bridge.LogEntry, 0)
 	}
@@ -80,7 +87,11 @@ func (h *Handlers) HandleClearConsoleLogs(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	h.Bridge.ClearConsoleLogs(tabID)
+	if op, ok := h.Bridge.(interface{ ClearConsoleLogsForDispatch(context.Context, string) }); ok {
+		op.ClearConsoleLogsForDispatch(r.Context(), tabID)
+	} else {
+		h.Bridge.ClearConsoleLogs(tabID)
+	}
 
 	h.recordActivity(r, activity.Update{Action: "console.clear", TabID: tabID})
 
@@ -102,7 +113,14 @@ func (h *Handlers) HandleGetErrorLogs(w http.ResponseWriter, r *http.Request) {
 
 	limit := parseLogLimit(r.URL.Query().Get("limit"))
 
-	errors := h.Bridge.GetErrorLogs(tabID, limit)
+	var errors []bridge.ErrorEntry
+	if op, ok := h.Bridge.(interface {
+		GetErrorLogsForDispatch(context.Context, string, int) []bridge.ErrorEntry
+	}); ok {
+		errors = op.GetErrorLogsForDispatch(r.Context(), tabID, limit)
+	} else {
+		errors = h.Bridge.GetErrorLogs(tabID, limit)
+	}
 	if errors == nil {
 		errors = make([]bridge.ErrorEntry, 0)
 	}
@@ -122,7 +140,11 @@ func (h *Handlers) HandleClearErrorLogs(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	h.Bridge.ClearErrorLogs(tabID)
+	if op, ok := h.Bridge.(interface{ ClearErrorLogsForDispatch(context.Context, string) }); ok {
+		op.ClearErrorLogsForDispatch(r.Context(), tabID)
+	} else {
+		h.Bridge.ClearErrorLogs(tabID)
+	}
 
 	h.recordActivity(r, activity.Update{Action: "errors.clear", TabID: tabID})
 

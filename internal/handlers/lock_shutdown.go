@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"time"
 
+	"context"
+
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/bridge"
@@ -33,7 +35,15 @@ func (h *Handlers) HandleTabLock(w http.ResponseWriter, r *http.Request) {
 		timeout = time.Duration(req.TimeoutSec) * time.Second
 	}
 
-	if err := h.Bridge.Lock(req.TabID, req.Owner, timeout); err != nil {
+	var err error
+	if op, ok := h.Bridge.(interface {
+		LockForDispatch(context.Context, string, string, time.Duration) error
+	}); ok {
+		err = op.LockForDispatch(r.Context(), req.TabID, req.Owner, timeout)
+	} else {
+		err = h.Bridge.Lock(req.TabID, req.Owner, timeout)
+	}
+	if err != nil {
 		httpx.Error(w, 409, err)
 		return
 	}
@@ -62,7 +72,15 @@ func (h *Handlers) HandleTabUnlock(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.Bridge.Unlock(req.TabID, req.Owner); err != nil {
+	var err error
+	if op, ok := h.Bridge.(interface {
+		UnlockForDispatch(context.Context, string, string) error
+	}); ok {
+		err = op.UnlockForDispatch(r.Context(), req.TabID, req.Owner)
+	} else {
+		err = h.Bridge.Unlock(req.TabID, req.Owner)
+	}
+	if err != nil {
 		httpx.Error(w, 409, err)
 		return
 	}

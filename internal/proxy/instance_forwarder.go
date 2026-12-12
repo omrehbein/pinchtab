@@ -19,11 +19,12 @@ import (
 )
 
 type InstanceForwardOptions struct {
-	Transport         http.RoundTripper
-	AllowedURL        func(*url.URL) bool
-	RequestHeaders    http.Header // Legacy ForwardToInstance only.
-	OnResponseHeaders func(*http.Request, *http.Response)
-	OnResponseBody    func(*http.Request, []byte) []byte
+	Transport           http.RoundTripper
+	AllowedURL          func(*url.URL) bool
+	RequestHeaders      http.Header // Legacy ForwardToInstance only.
+	BridgePreferenceKey func() *workspace.BridgePreferenceKey
+	OnResponseHeaders   func(*http.Request, *http.Response)
+	OnResponseBody      func(*http.Request, []byte) []byte
 }
 
 // ForwardToInstance keeps legacy headers until both ends of the hop switch together.
@@ -102,6 +103,7 @@ func forwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 	}
 	// Forward only the ID resolved by the front door, never a raw client-supplied fallback.
 	resolvedID := request.Header.Get(httpx.RequestIDHeader)
+	var hop workspace.BridgeHop
 	proxy := &httputil.ReverseProxy{
 		Transport:     options.Transport,
 		FlushInterval: -1,
@@ -135,11 +137,14 @@ func forwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 			if pair != nil {
 				pr.Out.Header.Set(activity.HeaderPTProfileID, pair.ProfileID)
 				pr.Out.Header.Set(activity.HeaderWorkspaceID, pair.WorkspaceID)
+				if options.BridgePreferenceKey != nil {
+					hop = options.BridgePreferenceKey().SetHeader(pr.Out, *pair, resolvedID, workspace.BrowserPreferenceFromRequest(request))
+				}
 				return
 			}
 			// Legacy RequestHeaders originate from the orchestrator, never the inbound request.
 			for name, values := range options.RequestHeaders {
-				if httpx.IsHopByHopHeader(name) || strings.EqualFold(name, "Cookie") ||
+				if httpx.IsHopByHopHeader(name) || strings.EqualFold(name, workspace.BridgePreferenceHeader) || strings.EqualFold(name, "Cookie") ||
 					strings.EqualFold(name, "Forwarded") || strings.HasPrefix(strings.ToLower(name), "X-Forwarded-") ||
 					strings.EqualFold(name, "X-Real-Ip") || strings.EqualFold(name, httpx.RequestIDHeader) {
 					continue
@@ -148,6 +153,11 @@ func forwardToInstance(w http.ResponseWriter, request *http.Request, targetURL *
 			}
 		},
 		ModifyResponse: func(response *http.Response) error {
+			attestation := response.Header.Values(workspace.BridgePreferenceHeader)
+			response.Header.Del(workspace.BridgePreferenceHeader)
+			if pair != nil && options.BridgePreferenceKey != nil && hop.VerifyDispatch(options.BridgePreferenceKey(), attestation) {
+				activity.MarkWorkspaceActionDispatched(request)
+			}
 			recordInstanceFailureReason(w, response)
 			enrichInstanceActivity(request, response.Header)
 			if options.OnResponseHeaders != nil {

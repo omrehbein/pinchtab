@@ -15,6 +15,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/authn"
 	"github.com/pinchtab/pinchtab/internal/browserops"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -236,6 +237,36 @@ func agentIDFor(r *http.Request) string {
 
 func remoteAddrFor(r *http.Request) string {
 	return authn.ClientIP(r)
+}
+
+// MarkRegisteredWorkspace stamps only live attribution, separate from log metadata.
+// Call only after the exact request pair was verified against the front-door registry.
+func MarkRegisteredWorkspace(r *http.Request) {
+	key, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		return
+	}
+	state, ok := r.Context().Value(requestStateKey{}).(*requestState)
+	if !ok {
+		return
+	}
+	state.mu.Lock()
+	state.event.registeredWorkspace = key
+	state.mu.Unlock()
+}
+
+// MarkWorkspaceActionDispatched consumes a verified bridge attestation for the registered pair.
+func MarkWorkspaceActionDispatched(r *http.Request) {
+	key, owned := workspace.WorkspaceKeyFromRequest(r)
+	state, ok := r.Context().Value(requestStateKey{}).(*requestState)
+	if !owned || !ok {
+		return
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.event.registeredWorkspace == key {
+		state.event.workspaceActionDispatched = true
+	}
 }
 
 func (s *requestState) snapshot() Event {

@@ -11,6 +11,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 	"github.com/pinchtab/semantic"
 	"github.com/pinchtab/semantic/recovery"
 )
@@ -95,6 +96,8 @@ func (h *Handlers) HandleFind(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	result, err := h.Matcher.Find(tCtx, req.Query, descs, semantic.FindOptions{
 		Threshold:       req.Threshold,
 		TopK:            req.TopK,

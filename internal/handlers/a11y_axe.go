@@ -11,7 +11,9 @@ import (
 	"github.com/pinchtab/pinchtab/internal/audit"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/bridge/observe"
+	"github.com/pinchtab/pinchtab/internal/cdptk"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // runAxeAudit runs vendored axe-core in the isolated world, shapes the result
@@ -37,7 +39,7 @@ func (h *Handlers) runAxeAudit(w http.ResponseWriter, r *http.Request, tCtx cont
 	injectAxeIntoAllFrames(tCtx)
 
 	var raw audit.AxeRawResult
-	if err := bridge.EvaluateInIsolatedWorld(tCtx, "", axeRunSnippet(config, selector), &raw); err != nil {
+	if err := cdptk.EvaluateInIsolatedWorldForDispatch(workspace.CarryActionDispatch(tCtx, r.Context()), "", axeRunSnippet(config, selector), &raw); err != nil {
 		httpx.Error(w, http.StatusInternalServerError, fmt.Errorf("run axe: %w", err))
 		return
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/navguard"
 	"github.com/pinchtab/pinchtab/internal/urls"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -142,7 +143,7 @@ func (h *Handlers) auditPage(clientCtx context.Context, url string, opts audit.P
 		return audit.NewPageAuditError(url, fmt.Errorf("navigation guard: %w", err))
 	}
 
-	if _, navErr := h.Bridge.Navigate(navCtx, url, bridge.NavigateParams{MaxRedirects: cfg.MaxRedirects}); navErr != nil {
+	if _, navErr := h.Bridge.Navigate(workspace.CarryActionDispatch(navCtx, clientCtx), url, bridge.NavigateParams{MaxRedirects: cfg.MaxRedirects}); navErr != nil {
 		if navGuard != nil {
 			if blockedErr := navGuard.blocked(); blockedErr != nil {
 				navErr = blockedErr

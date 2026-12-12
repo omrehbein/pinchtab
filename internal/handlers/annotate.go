@@ -6,6 +6,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/cdptk"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // @Endpoint GET /annotate
@@ -31,8 +32,10 @@ func (h *Handlers) HandleAnnotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer cancel()
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 
 	if clear {
+		workspace.MarkActionDispatch(tCtx)
 		if err := cdptk.RemoveInteractiveOverlay(tCtx); err != nil {
 			httpx.Error(w, 500, fmt.Errorf("annotate clear: %w", err))
 			return
@@ -60,6 +63,7 @@ func (h *Handlers) HandleAnnotate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.publishTabVocab(w, resolvedTabID)
+	workspace.MarkActionDispatch(tCtx)
 	if err := cdptk.InjectInteractiveOverlay(tCtx, items); err != nil {
 		httpx.Error(w, 500, fmt.Errorf("annotate inject: %w", err))
 		return

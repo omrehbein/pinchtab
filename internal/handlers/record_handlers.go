@@ -84,7 +84,7 @@ func (h *Handlers) HandleRecordStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.recorder.start(ctx, resolvedTabID, owner, req.Format, req.FPS, req.Quality, req.Scale); err != nil {
+	if err := h.recorder.startForDispatch(r.Context(), ctx, resolvedTabID, owner, req.Format, req.FPS, req.Quality, req.Scale); err != nil {
 		httpx.ErrorCode(w, 409, "recording_error", err.Error(), false, nil)
 		return
 	}
@@ -132,7 +132,7 @@ func (h *Handlers) HandleRecordStop(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	result, err := h.recorder.stop(owner, reserveOutput)
+	result, err := h.recorder.stopForDispatch(r.Context(), owner, reserveOutput)
 	if err != nil {
 		status := http.StatusBadRequest
 		if outputErr != nil {
@@ -189,7 +189,7 @@ func (h *Handlers) HandleRecordStatus(w http.ResponseWriter, r *http.Request) {
 		httpx.ErrorCode(w, http.StatusNotFound, "workspace_not_found", "workspace not found", false, nil)
 		return
 	}
-	status, err := h.recorder.statusForOwner(owner)
+	status, err := h.recorder.statusForDispatch(r.Context(), owner)
 	if err != nil {
 		httpx.ErrorCode(w, http.StatusNotFound, "recording_not_found", "recording not found", false, nil)
 		return

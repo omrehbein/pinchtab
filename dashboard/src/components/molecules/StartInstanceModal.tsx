@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
 import { Button, Input, Modal } from "../atoms";
-import { useAppStore } from "../../stores/useAppStore";
 import * as api from "../../services/api";
 import type { LaunchInstanceRequest, Profile } from "../../generated/types";
 import type { Workspace } from "../../services/api/workspaces";
@@ -9,6 +8,7 @@ interface Props {
   open: boolean;
   profile: Profile | null;
   onClose: () => void;
+  initialMode?: "headed" | "headless";
 }
 
 const PORT_VALIDATION_ERROR =
@@ -39,8 +39,7 @@ function normalizeLaunchPort(rawPort: string): {
   return { port: String(numericPort) };
 }
 
-export default function StartInstanceModal({ open, profile, onClose }: Props) {
-  const { setInstances } = useAppStore();
+export default function StartInstanceModal({ open, profile, onClose, initialMode }: Props) {
   const [port, setPort] = useState("");
   const [headless, setHeadless] = useState(false);
   const [browser, setBrowser] = useState<string>("");
@@ -60,6 +59,7 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
 
   useEffect(() => {
     if (open) {
+      setHeadless(initialMode === "headless");
       setLaunchError("");
       setCopyFeedback("");
       return;
@@ -71,7 +71,7 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
     setLaunchError("");
     setLaunchLoading(false);
     setCopyFeedback("");
-  }, [open, profile?.id, profile?.name]);
+  }, [open, profile?.id, profile?.name, initialMode]);
 
   useEffect(() => {
     let active = true;
@@ -128,8 +128,6 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
       };
 
       await api.launchInstance(payload, { profileId: profile.id, workspaceId: selectedWorkspace.workspaceId });
-      const updated = await api.fetchInstances();
-      setInstances(updated);
       onClose();
     } catch (e) {
       console.error("Launch failed:", e);
@@ -181,6 +179,9 @@ export default function StartInstanceModal({ open, profile, onClose }: Props) {
       }
     >
       <div className="flex flex-col gap-4">
+        {!profile && (
+          <p role="alert" className="text-sm text-destructive">Profile unavailable.</p>
+        )}
         {launchError && (
           <div className="rounded border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {launchError}

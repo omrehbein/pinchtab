@@ -17,6 +17,7 @@ export function useMonitoringController() {
     selectedMonitoringInstanceId,
     setSelectedMonitoringInstanceId,
     setInstances,
+    setProfiles,
     handoffNotifications,
   } = useAppStore();
 
@@ -33,13 +34,24 @@ export function useMonitoringController() {
     "headed" | undefined
   >(undefined);
   const [startupRetryCount, setStartupRetryCount] = useState(0);
-  const [startingDefaultInstance, setStartingDefaultInstance] = useState(false);
-  const [startingDefaultMode, setStartingDefaultMode] = useState<
-    "headed" | "headless" | null
-  >(null);
+  const startingDefaultInstance = false;
+  const startingDefaultMode: "headed" | "headless" | null = null;
   const [showDefaultModeModal, setShowDefaultModeModal] = useState(false);
+  const [launchMode, setLaunchMode] = useState<"headed" | "headless" | null>(null);
   const [launchError, setLaunchError] = useState("");
+  const [profilesError, setProfilesError] = useState("");
   const memoryEnabled = settings.monitoring?.memoryMetrics ?? false;
+
+  useEffect(() => {
+    let cancelled = false;
+    api.fetchProfiles().then(
+      (profiles) => { if (!cancelled) setProfiles(profiles); },
+      (error: unknown) => {
+        if (!cancelled) setProfilesError(error instanceof Error ? error.message : "Failed to load profiles");
+      },
+    );
+    return () => { cancelled = true; };
+  }, [setProfiles]);
 
   // Fetch backend strategy once
   useEffect(() => {
@@ -142,32 +154,9 @@ export function useMonitoringController() {
     }
   };
 
-  const handleStartDefaultInstance = async (mode: "headed" | "headless") => {
-    if (startingDefaultInstance) {
-      return;
-    }
-
-    setLaunchError("");
-    setStartingDefaultInstance(true);
-    setStartingDefaultMode(mode);
-
-    try {
-      await api.launchInstance({
-        profileId: defaultProfileId,
-        mode: mode === "headed" ? "headed" : undefined,
-      });
-      await refreshInstances();
-      setStartupRetryCount(0);
-      setShowDefaultModeModal(false);
-    } catch (error) {
-      console.error("Failed to start default instance", error);
-      setLaunchError(
-        error instanceof Error ? error.message : "Failed to start instance",
-      );
-    } finally {
-      setStartingDefaultMode(null);
-      setStartingDefaultInstance(false);
-    }
+  const handleStartDefaultInstance = (mode: "headed" | "headless") => {
+    setShowDefaultModeModal(false);
+    setLaunchMode(mode);
   };
 
   const startupRetriesRemaining = Math.max(
@@ -204,7 +193,10 @@ export function useMonitoringController() {
     setShowDefaultModeModal,
     launchError,
     setLaunchError,
+    profilesError,
     handleStop,
     handleStartDefaultInstance,
+    launchMode,
+    setLaunchMode,
   };
 }

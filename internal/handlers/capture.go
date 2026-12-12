@@ -10,6 +10,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/browsers"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleCapture returns a screenshot and an accessibility snapshot from the
@@ -152,7 +153,7 @@ func (h *Handlers) HandleCapture(w http.ResponseWriter, r *http.Request) {
 		opts.Image.Clip = clip
 	}
 
-	result, err := bridge.PairedCapture(tCtx, opts)
+	result, err := bridge.PairedCapture(workspace.CarryActionDispatch(tCtx, r.Context()), opts)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("capture: %w", err))
 		return

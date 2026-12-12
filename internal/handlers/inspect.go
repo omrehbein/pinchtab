@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type inspectResponse struct {
@@ -91,7 +92,7 @@ func (h *Handlers) handleInspect(w http.ResponseWriter, r *http.Request, kind in
 	targetFrameID := h.resolveTargetFrameID(r, resolvedTabID)
 
 	vocabBefore := h.tabVocab(resolvedTabID)
-	payload, err := h.inspectPayload(tCtx, resolvedTabID, targetFrameID, r.URL.Query().Get("selector"), r.URL.Query().Get("ref"), kind)
+	payload, err := h.inspectPayload(workspace.CarryActionDispatch(tCtx, r.Context()), resolvedTabID, targetFrameID, r.URL.Query().Get("selector"), r.URL.Query().Get("ref"), kind)
 	h.publishVocabIfReepoched(w, resolvedTabID, vocabBefore)
 	if err != nil {
 		respondSelectorFailure(w, err)
@@ -148,6 +149,7 @@ func (h *Handlers) inspectPayload(ctx context.Context, tabID, frameID, rawSelect
 func (h *Handlers) inspectDocument(ctx context.Context, frameID string, kind inspectKind) (inspectPayload, error) {
 	metaExpr := inspectDocumentExpression(kind)
 	var payload inspectPayload
+	workspace.MarkActionDispatch(ctx)
 	if err := h.evalInspectExpression(ctx, frameID, metaExpr, &payload); err != nil {
 		return inspectPayload{}, fmt.Errorf("inspect %s: %w", kind, err)
 	}
@@ -222,6 +224,7 @@ func (h *Handlers) inspectByBackendNodeID(ctx context.Context, nodeID int64, kin
 	}
 
 	functionDeclaration := inspectFunctionDeclaration(kind)
+	workspace.MarkActionDispatch(ctx)
 	if err := h.Bridge.CallFunctionOnNode(ctx, nodeID, functionDeclaration, nil, &payload); err != nil {
 		return inspectPayload{}, fmt.Errorf("inspect %s: %w", kind, err)
 	}

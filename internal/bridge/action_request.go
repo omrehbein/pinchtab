@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	bridgecdpops "github.com/pinchtab/pinchtab/internal/bridge/cdpops"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type ActionFunc func(ctx context.Context, req ActionRequest) (map[string]any, error)
@@ -340,6 +341,7 @@ func (b *Bridge) ExecuteAction(ctx context.Context, kind string, req ActionReque
 		beforeURL = u
 	}
 
+	workspace.MarkActionDispatch(ctx)
 	res, err := fn(ctx, req)
 	if err != nil {
 		return nil, classifyActionError(err)

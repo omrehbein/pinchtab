@@ -115,10 +115,11 @@ func (o *Orchestrator) EmitEvent(eventType string, inst *bridge.Instance) {
 
 type InstanceInternal struct {
 	bridge.Instance
-	workspaceOwner workspace.WorkspaceKey
-	cohortReaped   bool // set only after the monitor confirms the workspace cohort exited
-	URL            string
-	Error          string
+	workspaceOwner      workspace.WorkspaceKey
+	bridgePreferenceKey *workspace.BridgePreferenceKey
+	cohortReaped        bool // set only after the monitor confirms the workspace cohort exited
+	URL                 string
+	Error               string
 
 	cdpPort       int
 	cmd           Cmd

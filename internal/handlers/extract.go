@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/extract"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type extractRequest struct {
@@ -72,7 +73,7 @@ func (h *Handlers) HandleExtract(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	go httpx.CancelOnClientDone(r.Context(), cancel)
 
-	nodes, vocab, serr := h.acquireExtractNodes(w, tCtx, resolvedTabID)
+	nodes, vocab, serr := h.acquireExtractNodes(w, workspace.CarryActionDispatch(tCtx, r.Context()), resolvedTabID)
 	if serr != nil {
 		httpx.Error(w, serr.status, serr.err)
 		return
@@ -93,6 +94,7 @@ func (h *Handlers) HandleExtract(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) acquireExtractNodes(w http.ResponseWriter, ctx context.Context, tabID string) ([]bridge.A11yNode, string, *statusError) {
+	workspace.MarkActionDispatch(ctx)
 	result, err := h.Bridge.Snapshot(ctx, tabID, "", bridge.ContentParams{})
 	if err != nil {
 		return nil, "", &statusError{500, fmt.Errorf("snapshot: %w", err)}

@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type tabLoadState struct {
@@ -52,6 +53,7 @@ func (h *Handlers) HandleTabState(w http.ResponseWriter, r *http.Request) {
 		Actionability: "ready",
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	if targets, err := h.Bridge.ListTargets(); err == nil {
 		for _, t := range targets {
 			if t.TargetID == resolvedTabID {

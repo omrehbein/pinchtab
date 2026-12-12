@@ -10,6 +10,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/selector"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 	"github.com/pinchtab/semantic"
 )
 
@@ -101,6 +102,7 @@ func (h *Handlers) countElements(ctx context.Context, tabID, raw string) (int, e
 // countSingleNode resolves a selector that inherently targets one element and
 // returns 0 (not found) or 1 (found). A genuine "no match" is not an error here.
 func (h *Handlers) countSingleNode(ctx context.Context, tabID string, sel selector.Selector) (int, error) {
+	workspace.MarkActionDispatch(ctx)
 	nodeID, err := h.resolveSelectorNodeID(ctx, tabID, sel.String())
 	if err != nil {
 		if errors.Is(err, bridge.ErrSelectorNoMatch) {
@@ -134,6 +136,7 @@ func (h *Handlers) countSemantic(ctx context.Context, tabID string, sel selector
 		return 0, err
 	}
 
+	workspace.MarkActionDispatch(ctx)
 	result, err := h.Matcher.Find(ctx, query, descs, semantic.FindOptions{
 		Threshold: 0.3,
 		TopK:      len(descs),
@@ -202,11 +205,13 @@ func (h *Handlers) countViaJS(ctx context.Context, tabID, expr string) (int, err
 func (h *Handlers) evaluateCount(ctx context.Context, tabID, expr string, out any) error {
 	frameID := h.selectorFrameID(tabID)
 	if frameID == "" {
+		workspace.MarkActionDispatch(ctx)
 		return h.evalRuntime(ctx, expr, out, bridge.EvalOpts{})
 	}
 	evaluator, ok := bridgeAs[frameCountEvaluator](h.Bridge)
 	if !ok {
 		return fmt.Errorf("frame-scoped count unavailable")
 	}
+	workspace.MarkActionDispatch(ctx)
 	return evaluator.EvaluateInFrame(ctx, frameID, expr, out, bridge.EvalOpts{})
 }

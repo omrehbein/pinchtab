@@ -10,6 +10,7 @@ import (
 	coreautosolver "github.com/pinchtab/pinchtab/internal/autosolver"
 	"github.com/pinchtab/pinchtab/internal/autosolver/adapters"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleSolve attempts to solve a browser challenge on the current page.
@@ -117,6 +118,8 @@ func (h *Handlers) HandleSolve(w http.ResponseWriter, r *http.Request) {
 	defer tCancel()
 	go httpx.CancelOnClientDone(r.Context(), tCancel)
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	result, err := as.Solve(tCtx, page, executor)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("solve: %w", err))
@@ -179,6 +182,7 @@ func (h *Handlers) HandleTabSolve(w http.ResponseWriter, r *http.Request) {
 // @Description List available challenge solvers
 // @Response 200 application/json Returns {solvers: ["cloudflare", ...]}
 func (h *Handlers) HandleListSolvers(w http.ResponseWriter, r *http.Request) {
+	workspace.MarkActionDispatch(r.Context())
 	httpx.JSON(w, 200, map[string]any{
 		"solvers": h.availableAutoSolverNames(),
 	})
@@ -190,6 +194,7 @@ func (h *Handlers) HandleListSolvers(w http.ResponseWriter, r *http.Request) {
 // @Description Return effective autosolver configuration and available solver names
 // @Response 200 application/json Returns autosolver runtime config
 func (h *Handlers) HandleAutoSolverConfig(w http.ResponseWriter, r *http.Request) {
+	workspace.MarkActionDispatch(r.Context())
 	cfg := h.normalizedAutoSolverConfig()
 
 	autoTrigger := true

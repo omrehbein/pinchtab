@@ -4,6 +4,8 @@ package types
 
 import (
 	"time"
+
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // Matches internal/bridge/api.go ProfileInfo
@@ -90,6 +92,8 @@ type AgentDetail struct {
 }
 
 type ActivityEvent struct {
+	WorkspaceOwner workspace.WorkspaceKey `json:"-"` // server-side live and replay attribution
+
 	ID        string                 `json:"id"`
 	AgentID   string                 `json:"agentId"`
 	Channel   string                 `json:"channel"` // "tool_call" or "progress"

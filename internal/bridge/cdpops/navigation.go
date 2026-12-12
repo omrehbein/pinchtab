@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const TargetTypePage = "page"
@@ -136,6 +137,7 @@ func shouldReplaceInitialBlankNavigation(ctx context.Context) (bool, error) {
 
 func startNavigation(ctx context.Context, url string, replaceInitialBlank bool) error {
 	if !replaceInitialBlank {
+		workspace.MarkActionDispatch(ctx)
 		_, _, _, _, err := page.Navigate(url).Do(ctx)
 		return err
 	}
@@ -145,6 +147,7 @@ func startNavigation(ctx context.Context, url string, replaceInitialBlank bool) 
 		return fmt.Errorf("encode navigation url: %w", err)
 	}
 
+	workspace.MarkActionDispatch(ctx)
 	return chromedp.Evaluate("window.location.replace("+string(encodedURL)+")", nil).Do(ctx)
 }
 

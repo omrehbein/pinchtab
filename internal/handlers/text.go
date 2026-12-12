@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/pinchtab/pinchtab/internal/assets"
 	"github.com/pinchtab/pinchtab/internal/bridge"
@@ -19,7 +20,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/scrape"
 	"github.com/pinchtab/pinchtab/internal/selector"
-	"unicode/utf8"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // @Endpoint GET /text
@@ -54,6 +55,7 @@ func (h *Handlers) HandleText(w http.ResponseWriter, r *http.Request) {
 	}
 	defer h.armIdleLifecycle(resolvedTabID)
 	defer cancel()
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 
 	targetFrameID := h.resolveTargetFrameID(r, resolvedTabID)
 
@@ -81,10 +83,12 @@ func (h *Handlers) HandleText(w http.ResponseWriter, r *http.Request) {
 		if selectorParam != "" || refParam != "" {
 			text, err = h.extractElementText(tCtx, resolvedTabID, selectorParam, refParam, modalNodeID)
 		} else if modalOpen {
+			workspace.MarkActionDispatch(tCtx)
 			err = h.Bridge.CallFunctionOnNode(tCtx, modalNodeID,
 				`function() { return this.innerText || this.textContent || ''; }`, nil, &text)
 			extraction = textExtraction{Text: text, Mode: extractionRaw, RawLength: utf8.RuneCountInString(text), RawKnown: true}
 		} else {
+			workspace.MarkActionDispatch(tCtx)
 			extraction, err = h.extractDocumentText(tCtx, mode, targetFrameID)
 		}
 
@@ -514,6 +518,7 @@ func (h *Handlers) extractElementText(ctx context.Context, tabID, selectorValue,
 		if err != nil {
 			return "", err
 		}
+		workspace.MarkActionDispatch(ctx)
 		if err := h.Bridge.CallFunctionOnNode(ctx, nodeID,
 			`function() { return this.innerText || this.textContent || ''; }`, nil, &text); err != nil {
 			return "", err
@@ -532,6 +537,7 @@ func (h *Handlers) extractElementText(ctx context.Context, tabID, selectorValue,
 		}
 		nodeID := target.BackendNodeID
 
+		workspace.MarkActionDispatch(ctx)
 		err := h.Bridge.CallFunctionOnNode(ctx, nodeID,
 			`function() { return this.innerText || this.textContent || ''; }`,
 			nil, &text)
@@ -558,6 +564,7 @@ func (h *Handlers) extractElementText(ctx context.Context, tabID, selectorValue,
 		script = fmt.Sprintf(`(function(){var n=document.querySelector(%q);return n?(n.innerText||n.textContent||''):null})()`, selectorValue)
 	}
 
+	workspace.MarkActionDispatch(ctx)
 	if err := h.Bridge.Evaluate(ctx, script, &text, bridge.EvalOpts{}); err != nil {
 		return "", err
 	}

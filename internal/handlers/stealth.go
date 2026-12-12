@@ -14,6 +14,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/stealth"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type fingerprintRequest struct {
@@ -53,12 +54,15 @@ func (h *Handlers) HandleFingerprintRotate(w http.ResponseWriter, r *http.Reques
 	// The locale override goes first because it is the one that fails: Chrome answers
 	// "Another locale override is already in effect" often enough to matter, and applying
 	// the UA before it left the tab wearing half a new identity with no way back.
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 	if fp.Language != "" {
+		workspace.MarkActionDispatch(tCtx)
 		if err := h.Bridge.SetLocaleOverride(tCtx, fp.Language); err != nil {
 			httpx.Error(w, 500, fmt.Errorf("setLocaleOverride: %w", err))
 			return
 		}
 	}
+	workspace.MarkActionDispatch(tCtx)
 	if err := h.Bridge.SetUserAgentOverride(tCtx, bridge.UserAgentOverrideParams{
 		UserAgent:      fp.UserAgent,
 		Platform:       fp.Platform,

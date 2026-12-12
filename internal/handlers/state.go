@@ -12,6 +12,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/state"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (h *Handlers) stateExportEnabled() bool {
@@ -24,6 +25,7 @@ func (h *Handlers) HandleStateList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	entries, err := state.List(h.Config.StateDir)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("list states: %w", err))
@@ -49,6 +51,7 @@ func (h *Handlers) HandleStateShow(w http.ResponseWriter, r *http.Request) {
 
 	encryptionKey := h.stateEncryptionKey()
 	path := state.ResolvePath(h.Config.StateDir, name)
+	workspace.MarkActionDispatch(r.Context())
 	sf, err := state.Load(path, encryptionKey)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("load state: %w", err))
@@ -106,7 +109,7 @@ func (h *Handlers) HandleStateSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	captured, err := h.captureBrowserState(ctx, resolvedTabID, req.Metadata)
+	captured, err := h.captureBrowserState(workspace.CarryActionDispatch(ctx, r.Context()), resolvedTabID, req.Metadata)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("capture state: %w", err))
 		return
@@ -150,6 +153,7 @@ func (h *Handlers) HandleStateDelete(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, 400, fmt.Errorf("name query parameter is required"))
 		return
 	}
+	workspace.MarkActionDispatch(r.Context())
 	if err := state.Delete(h.Config.StateDir, name); err != nil {
 		httpx.Error(w, 500, fmt.Errorf("delete state: %w", err))
 		return
@@ -175,6 +179,7 @@ func (h *Handlers) HandleStateClean(w http.ResponseWriter, r *http.Request) {
 		req.OlderThanHours = 24
 	}
 	duration := time.Duration(req.OlderThanHours) * time.Hour
+	workspace.MarkActionDispatch(r.Context())
 	removed, err := state.Clean(h.Config.StateDir, duration)
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("clean states: %w", err))

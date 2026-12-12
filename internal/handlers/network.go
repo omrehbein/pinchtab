@@ -13,6 +13,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge/observe"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -235,6 +236,7 @@ func (h *Handlers) HandleNetwork(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	entries := buf.List(filter)
 
 	if filter.Limit > 0 && len(entries) > filter.Limit {
@@ -301,6 +303,7 @@ func (h *Handlers) HandleNetworkByID(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	entry, ok := buf.Get(requestID)
 	if !ok {
 		httpx.Error(w, 404, fmt.Errorf("request %s not found", requestID))
@@ -376,9 +379,11 @@ func (h *Handlers) HandleNetworkClear(w http.ResponseWriter, r *http.Request) {
 			WriteTabContextError(w, err, 404)
 			return
 		}
+		workspace.MarkActionDispatch(r.Context())
 		nm.ClearTab(resolvedTabID)
 		httpx.JSON(w, 200, map[string]any{"cleared": true, "tabId": resolvedTabID})
 	} else {
+		workspace.MarkActionDispatch(r.Context())
 		nm.ClearAll()
 		httpx.JSON(w, 200, map[string]any{"cleared": true, "all": true})
 	}
@@ -442,6 +447,7 @@ func (h *Handlers) HandleNetworkStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.Header().Set("X-Accel-Buffering", "no")
+	workspace.MarkActionDispatch(r.Context())
 	flusher.Flush()
 
 	keepalive := time.NewTicker(15 * time.Second)

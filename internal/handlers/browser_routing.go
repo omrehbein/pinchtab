@@ -30,10 +30,7 @@ type browserRouting struct {
 // immediately when ok is false.
 func (h *Handlers) resolveBrowserForRequest(w http.ResponseWriter, r *http.Request, tabID, requestBrowser string,
 	intent browsers.RequestIntent) (browserRouting, bool) {
-	var sessionBrowser string
-	if sess, ok := workspace.FromRequest(r); ok && sess != nil {
-		sessionBrowser = sess.Browser
-	}
+	sessionBrowser := workspace.BrowserPreferenceFromRequest(r)
 	if h.rejectBrowserConflictWithRunning(w, requestBrowser, sessionBrowser) {
 		return browserRouting{}, false
 	}

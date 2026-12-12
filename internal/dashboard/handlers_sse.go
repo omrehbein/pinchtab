@@ -9,12 +9,28 @@ import (
 
 	apiTypes "github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
-func (d *Dashboard) handleAgentSSE(w http.ResponseWriter, _ *http.Request) {
-	// Live and replayed activity do not carry a trusted workspace pair.
-	// Do not expose the aggregate stream through this private route.
-	httpx.ErrorCode(w, http.StatusNotFound, "resource_not_found", "resource not found", false, nil)
+func (d *Dashboard) handleAgentSSE(w http.ResponseWriter, r *http.Request) {
+	d.streamRegisteredAgentEvents(w, r)
+}
+
+func (d *Dashboard) streamRegisteredAgentEvents(w http.ResponseWriter, r *http.Request) {
+	owner, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
+		return
+	}
+	if r.URL.Query().Has("agentId") {
+		httpx.ErrorCode(w, http.StatusBadRequest, "agent_filter_not_supported", "use the agent ID from the route", false, nil)
+		return
+	}
+	agentID := agentIDOrAnonymous(r.PathValue("id"))
+	d.streamEvents(w, r, func(evt apiTypes.ActivityEvent) bool {
+		// The route label narrows the result; only the validated pair authorizes delivery.
+		return evt.WorkspaceOwner == owner && evt.AgentID == agentID
+	})
 }
 
 func (d *Dashboard) handleSSE(w http.ResponseWriter, r *http.Request) {
@@ -23,6 +39,12 @@ func (d *Dashboard) handleSSE(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	d.streamEvents(w, r, nil)
+}
+
+// A filter is mandatory for a private stream. Only the aggregate stream
+// subscribes to system events or emits global snapshots.
+func (d *Dashboard) streamEvents(w http.ResponseWriter, r *http.Request, filter func(apiTypes.ActivityEvent) bool) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		httpx.Problem(w, http.StatusInternalServerError, "streaming_not_supported", "streaming not supported", false, nil)
@@ -52,10 +74,13 @@ func (d *Dashboard) handleSSE(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Accel-Buffering", "no")
 
 	activityCh := make(chan apiTypes.ActivityEvent, d.cfg.SSEBufferSize)
-	sysCh := make(chan SystemEvent, d.cfg.SSEBufferSize)
+	var sysCh chan SystemEvent
 	d.mu.Lock()
 	d.activityConns[activityCh] = struct{}{}
-	d.sysConns[sysCh] = struct{}{}
+	if filter == nil {
+		sysCh = make(chan SystemEvent, d.cfg.SSEBufferSize)
+		d.sysConns[sysCh] = struct{}{}
+	}
 	d.mu.Unlock()
 
 	defer func() {
@@ -66,32 +91,40 @@ func (d *Dashboard) handleSSE(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	includeMemory := r.URL.Query().Get("memory") == "1"
-	emitSSE(w, flusher, "init", d.Agents())
-
-	for _, evt := range d.RecentEvents() {
-		if !matchesMode(mode, evt.Channel) {
-			continue
+	if filter == nil {
+		emitSSE(w, flusher, "init", d.Agents())
+	} else {
+		// Open the stream even when this workspace has no replayable events.
+		w.WriteHeader(http.StatusOK)
+		flusher.Flush()
+	}
+	emit := func(evt apiTypes.ActivityEvent) {
+		if matchesMode(mode, evt.Channel) && (filter == nil || filter(evt)) {
+			d.emitActivityEvent(w, flusher, evt)
 		}
-		d.emitActivityEvent(w, flusher, evt)
+	}
+	for _, evt := range d.RecentEvents() {
+		emit(evt)
 	}
 
-	d.emitMonitoring(w, flusher, includeMemory)
-
 	keepalive := time.NewTicker(30 * time.Second)
-	monitoring := time.NewTicker(5 * time.Second)
 	defer keepalive.Stop()
-	defer monitoring.Stop()
+	var monitoring <-chan time.Time
+	if filter == nil {
+		d.emitMonitoring(w, flusher, includeMemory)
+		ticker := time.NewTicker(5 * time.Second)
+		defer ticker.Stop()
+		monitoring = ticker.C
+	}
 
 	for {
 		select {
 		case evt := <-activityCh:
-			if matchesMode(mode, evt.Channel) {
-				d.emitActivityEvent(w, flusher, evt)
-			}
+			emit(evt)
 		case evt := <-sysCh:
 			emitSSE(w, flusher, "system", evt)
 			d.emitMonitoring(w, flusher, includeMemory)
-		case <-monitoring.C:
+		case <-monitoring:
 			d.emitMonitoring(w, flusher, includeMemory)
 		case <-keepalive.C:
 			_, _ = fmt.Fprintf(w, ": keepalive\n\n")

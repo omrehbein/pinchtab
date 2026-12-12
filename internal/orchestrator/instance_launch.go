@@ -16,7 +16,21 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/profiles"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
+
+func forgetBridgePreferenceBootstrap(runner HostRunner, env []string) {
+	if _, local := runner.(*LocalRunner); !local {
+		return
+	}
+	// LocalRunner aliases this slice in exec.Cmd.Env and finishes Start before returning.
+	for i, entry := range env {
+		if strings.HasPrefix(entry, workspace.BridgePreferenceEnv+"=") {
+			env[i] = ""
+			return
+		}
+	}
+}
 
 // logLaunchBinaryFailure records what the exec actually tried, unredacted. The error
 // the caller gets back crosses the HTTP boundary, where the absolute path is rewritten
@@ -342,12 +356,15 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 		return nil, fmt.Errorf("write child config: %w", err)
 	}
 
+	preferenceKey := workspace.NewBridgePreferenceKey()
 	envOverrides := map[string]string{
+		workspace.BridgePreferenceEnv:  preferenceKey.BootstrapValue(),
 		"PINCHTAB_PORT":                port,
 		"PINCHTAB_CONFIG":              childConfigPath,
 		"PINCHTAB_WORKSPACE_STATE_DIR": o.workspaceStateDir,
 	}
 	env := mergeEnvWithOverrides(filterEnvWithPrefixes(os.Environ(), "PINCHTAB_"), envOverrides)
+	delete(envOverrides, workspace.BridgePreferenceEnv)
 
 	if opts.Browser != "" {
 		var configured []string
@@ -363,6 +380,7 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 	slog.Info("starting instance process", "id", instanceID, "profile", name, "port", port)
 
 	cmd, err := o.runner.Run(context.Background(), o.binary, []string{"bridge", "--port", port}, env, logBuf, logBuf)
+	forgetBridgePreferenceBootstrap(o.runner, env)
 	if err != nil {
 		if cmd != nil && errors.Is(err, ErrOwnedCohortUnreaped) {
 			// The child exited, but its job still owns the profile. Retain its
@@ -402,11 +420,12 @@ func (o *Orchestrator) LaunchWithOptions(name, port string, headless bool, opts 
 			SecurityPolicy: effectivePolicy,
 			Browser:        browser,
 		},
-		workspaceOwner: opts.workspaceOwner,
-		URL:            o.childInstanceBaseURL(port),
-		cdpPort:        cdpPort,
-		cmd:            cmd,
-		logBuf:         logBuf,
+		workspaceOwner:      opts.workspaceOwner,
+		bridgePreferenceKey: preferenceKey,
+		URL:                 o.childInstanceBaseURL(port),
+		cdpPort:             cdpPort,
+		cmd:                 cmd,
+		logBuf:              logBuf,
 
 		requestedSecurityPolicy: requestedPolicy,
 		requestedProvider:       opts.RequestedProvider,

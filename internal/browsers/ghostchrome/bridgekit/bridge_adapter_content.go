@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/browserops"
 	"github.com/pinchtab/pinchtab/internal/browsers/ghostchrome"
 	"github.com/pinchtab/pinchtab/internal/browsers/ghostchrome/staticfetch"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // StaticFirstNavigate reports whether this bridge can attempt a navigate on
@@ -73,6 +74,7 @@ func (a *BridgeAdapter) Navigate(ctx context.Context, url string, params bridge.
 	if staticBrowser != nil {
 		// Attach network policy so the static browser enforces SSRF/redirect protections.
 		ctx = staticfetch.WithNavigateNetworkPolicy(ctx, navigateParamsToPolicy(&params))
+		workspace.MarkActionDispatch(ctx)
 		navResult, err := staticBrowser.Navigate(ctx, url)
 		if err == nil {
 			textResult, textErr := staticBrowser.Text(ctx, navResult.TabID)

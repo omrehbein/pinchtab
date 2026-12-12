@@ -4,9 +4,13 @@ import InstanceTabsPanel from "../tabs/InstanceTabsPanel";
 import { useMonitoringController } from "./monitoring/useMonitoringController";
 import MonitoringEmptyState from "./monitoring/MonitoringEmptyState";
 import DefaultInstanceModal from "./monitoring/DefaultInstanceModal";
+import StartInstanceModal from "../components/molecules/StartInstanceModal";
+import { useAppStore } from "../stores/useAppStore";
 
 export default function MonitoringPage() {
   const m = useMonitoringController();
+  const profiles = useAppStore((state) => state.profiles);
+  const defaultProfile = profiles.find((profile) => profile.id === m.defaultProfileId) ?? null;
 
   const emptyState = (
     <MonitoringEmptyState
@@ -31,6 +35,11 @@ export default function MonitoringPage() {
     <ErrorBoundary>
       <>
         <div className="flex h-full flex-col overflow-hidden">
+          {m.profilesError && (
+            <p role="alert" className="p-3 text-sm text-destructive">
+              Failed to load profiles: {m.profilesError}
+            </p>
+          )}
           {m.instances.length === 0 && (
             <div className="flex flex-1 items-center justify-center">
               {emptyState}
@@ -118,6 +127,12 @@ export default function MonitoringPage() {
           )}
         </div>
 
+        <StartInstanceModal
+          open={m.launchMode !== null}
+          profile={defaultProfile}
+          initialMode={m.launchMode ?? undefined}
+          onClose={() => m.setLaunchMode(null)}
+        />
         <DefaultInstanceModal
           open={m.showDefaultModeModal}
           startingDefaultInstance={m.startingDefaultInstance}

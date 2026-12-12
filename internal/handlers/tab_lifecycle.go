@@ -51,7 +51,15 @@ func (h *Handlers) HandleTab(w http.ResponseWriter, r *http.Request) {
 		if !h.ensureBrowserOrRespond(w, h.Config) {
 			return
 		}
-		if err := h.Bridge.FocusTab(req.TabID); err != nil {
+		var err error
+		if focuser, ok := h.Bridge.(interface {
+			FocusTabForDispatch(context.Context, string) error
+		}); ok {
+			err = focuser.FocusTabForDispatch(r.Context(), req.TabID)
+		} else {
+			err = h.Bridge.FocusTab(req.TabID)
+		}
+		if err != nil {
 			WriteTabContextError(w, err, 404)
 			return
 		}
@@ -80,8 +88,15 @@ func (h *Handlers) createBlankTab(w http.ResponseWriter, r *http.Request, browse
 		ctx      context.Context
 		err      error
 	)
+	dispatchCreator, canDispatch := h.Bridge.(interface {
+		CreateTabForDispatch(context.Context, string) (string, context.Context, context.CancelFunc, error)
+	})
 	if browserContextID == "" {
-		newTabID, ctx, _, err = h.Bridge.CreateTab("")
+		if canDispatch {
+			newTabID, ctx, _, err = dispatchCreator.CreateTabForDispatch(r.Context(), "")
+		} else {
+			newTabID, ctx, _, err = h.Bridge.CreateTab("")
+		}
 	} else {
 		contextExists := false
 		targets, listErr := h.Bridge.ListTargets()
@@ -100,11 +115,15 @@ func (h *Handlers) createBlankTab(w http.ResponseWriter, r *http.Request, browse
 			return
 		}
 		creator, ok := bridgeAs[browserContextTabCreator](h.Bridge)
-		if !ok {
+		if !ok && !canDispatch {
 			httpx.Error(w, 501, fmt.Errorf("browser-context tab creation is unavailable"))
 			return
 		}
-		newTabID, ctx, _, err = creator.CreateTabInBrowserContext("", browserContextID)
+		if canDispatch {
+			newTabID, ctx, _, err = dispatchCreator.CreateTabForDispatch(r.Context(), browserContextID)
+		} else {
+			newTabID, ctx, _, err = creator.CreateTabInBrowserContext("", browserContextID)
+		}
 	}
 	if err != nil {
 		httpx.Error(w, 500, err)
@@ -179,7 +198,11 @@ func (h *Handlers) closeTab(w http.ResponseWriter, r *http.Request, tabID string
 
 	replacementID := ""
 	var closeErr error
-	if closer, ok := bridgeAs[interface{ CloseTabWithReplacement(string) (string, error) }](h.Bridge); ok {
+	if closer, ok := h.Bridge.(interface {
+		CloseTabWithReplacementForDispatch(context.Context, string) (string, error)
+	}); ok {
+		replacementID, closeErr = closer.CloseTabWithReplacementForDispatch(r.Context(), tabID)
+	} else if closer, ok := bridgeAs[interface{ CloseTabWithReplacement(string) (string, error) }](h.Bridge); ok {
 		replacementID, closeErr = closer.CloseTabWithReplacement(tabID)
 	} else {
 		closeErr = h.Bridge.CloseTab(tabID)

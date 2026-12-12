@@ -9,6 +9,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleDialog handles the current JavaScript dialog (accept/dismiss).
@@ -66,7 +67,7 @@ func (h *Handlers) handleDialogAction(w http.ResponseWriter, r *http.Request, ct
 	defer tCancel()
 	go httpx.CancelOnClientDone(r.Context(), tCancel)
 
-	result, err := bridge.HandlePendingDialog(tCtx, tabID, dm, accept, promptText)
+	result, err := bridge.HandlePendingDialog(workspace.CarryActionDispatch(tCtx, r.Context()), tabID, dm, accept, promptText)
 	if err != nil {
 		httpx.Error(w, 400, err)
 		return

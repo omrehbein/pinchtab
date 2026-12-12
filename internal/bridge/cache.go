@@ -7,6 +7,7 @@ import (
 	"time"
 
 	bridgeruntime "github.com/pinchtab/pinchtab/internal/bridge/runtime"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 
 	"github.com/chromedp/cdproto/browser"
 	"github.com/chromedp/cdproto/cdp"
@@ -18,7 +19,10 @@ import (
 // ClearCache clears the browser's HTTP disk cache.
 // This affects all origins and does not require an active tab.
 func (b *Bridge) ClearCache(ctx context.Context) error {
-	return b.withBrowserSession(ctx, network.ClearBrowserCache())
+	return b.withBrowserSession(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		workspace.MarkActionDispatch(ctx)
+		return network.ClearBrowserCache().Do(ctx)
+	}))
 }
 
 // withBrowserSession owns a temporary hidden target independently of user tabs.
@@ -78,6 +82,7 @@ func (b *Bridge) CanClearCache(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	// The pinned Chromium protocol supports clearBrowserCache; transport errors never report capability.
+	workspace.MarkActionDispatch(execCtx)
 	_, _, _, _, _, err = browser.GetVersion().Do(execCtx)
 	return err == nil, err
 }

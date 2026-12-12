@@ -203,6 +203,19 @@ func (o *Orchestrator) proxyToSelectedInstance(w http.ResponseWriter, r *http.Re
 	}
 	options := iproxy.InstanceForwardOptions{
 		Transport: o.client.Transport,
+		BridgePreferenceKey: func() *workspace.BridgePreferenceKey {
+			if targetInst.bridgePreferenceKey == nil {
+				return nil
+			}
+			o.mu.RLock()
+			defer o.mu.RUnlock()
+			current := o.instances[targetInst.ID]
+			if current == nil || current.bridgePreferenceKey != targetInst.bridgePreferenceKey ||
+				current.Status != "running" || current.cmd == nil || !instanceIsActive(current) {
+				return nil
+			}
+			return current.bridgePreferenceKey
+		},
 		AllowedURL: func(u *url.URL) bool {
 			o.mu.RLock()
 			defer o.mu.RUnlock()
@@ -268,6 +281,8 @@ func (o *Orchestrator) sessionOwnedTabs(r *http.Request, instanceID string, fres
 	if !ok || o.bindings == nil {
 		return []bridge.InstanceTab{}, true
 	}
+	// The front door executes this inventory read locally; the child lookup below only enriches it.
+	activity.MarkWorkspaceActionDispatched(r)
 	bindings := o.bindings.OwnedTabs(principal)
 	inventory := make(map[string][]bridge.InstanceTab)
 	result := make([]bridge.InstanceTab, 0, len(bindings))

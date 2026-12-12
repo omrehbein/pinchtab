@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/browserops"
 	"github.com/pinchtab/pinchtab/internal/browsers/ghostchrome/staticfetch"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // ChromeBridge is the subset of bridge.BridgeAPI that BridgeProxy needs
@@ -121,6 +122,7 @@ func (p *BridgeProxy) ExecuteAction(ctx context.Context, kind string, req Action
 	if p.canHandleStaticAction(kind, req.Ref, req.TabID) {
 		switch kind {
 		case ActionClick:
+			workspace.MarkActionDispatch(ctx)
 			if err := p.lite.Click(ctx, req.TabID, req.Ref); err != nil {
 				return nil, err
 			}
@@ -131,6 +133,7 @@ func (p *BridgeProxy) ExecuteAction(ctx context.Context, kind string, req Action
 			if kind == ActionFill && text == "" {
 				text = req.Value
 			}
+			workspace.MarkActionDispatch(ctx)
 			if err := p.lite.Type(ctx, req.TabID, req.Ref, text); err != nil {
 				return nil, err
 			}

@@ -17,6 +17,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/profiles"
 	internalurls "github.com/pinchtab/pinchtab/internal/urls"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // attachExternalInstance registers an external instance or updates an existing
@@ -189,12 +190,15 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 		return nil, fmt.Errorf("write attach child config: %w", err)
 	}
 
+	preferenceKey := workspace.NewBridgePreferenceKey()
 	envOverrides := map[string]string{
+		workspace.BridgePreferenceEnv:  preferenceKey.BootstrapValue(),
 		"PINCHTAB_PORT":                portStr,
 		"PINCHTAB_CONFIG":              childConfigPath,
 		"PINCHTAB_WORKSPACE_STATE_DIR": o.workspaceStateDir,
 	}
 	env := mergeEnvWithOverrides(filterEnvWithPrefixes(os.Environ(), "PINCHTAB_"), envOverrides)
+	delete(envOverrides, workspace.BridgePreferenceEnv)
 
 	logBuf := newRingBuffer(256 * 1024)
 	args := []string{
@@ -209,6 +213,7 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 		"cdpUrl", internalurls.RedactForLog(cdpURL),
 	)
 	cmd, err := o.runner.Run(context.Background(), o.binary, args, env, logBuf, logBuf)
+	forgetBridgePreferenceBootstrap(o.runner, env)
 	if err != nil {
 		if cmd != nil && errors.Is(err, ErrOwnedCohortUnreaped) {
 			// The bridge child exited, but the owned job remains. Preserve the
@@ -244,9 +249,10 @@ func (o *Orchestrator) AttachWithOptions(name, cdpURL string, opts AttachOptions
 			CdpURL:      cdpURL,
 			Browser:     resolved.Browser,
 		},
-		URL:    baseURL,
-		cmd:    cmd,
-		logBuf: logBuf,
+		URL:                 baseURL,
+		bridgePreferenceKey: preferenceKey,
+		cmd:                 cmd,
+		logBuf:              logBuf,
 
 		browser: resolved.Browser,
 	}

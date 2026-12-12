@@ -8,6 +8,7 @@ import (
 
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 
 	"github.com/pinchtab/pinchtab/internal/cdptk"
 )
@@ -114,6 +115,7 @@ func PairedCapture(ctx context.Context, opts CaptureOpts) (*PairedResult, error)
 
 	// Image first. Order matters only when BeyondViewport is true (P3 concern);
 	// at viewport scale either order is equivalent.
+	workspace.MarkActionDispatch(ctx)
 	imgBytes, err := CaptureScreenshot(ctx, captureImageOpts(opts.Image, res.Viewport))
 	if err != nil {
 		return nil, err

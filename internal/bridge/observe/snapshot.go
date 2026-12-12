@@ -14,6 +14,7 @@ import (
 	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/chromedp"
 	"github.com/pinchtab/pinchtab/internal/cdptk"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // MaskedValue stands in for a sensitive field's content in snapshots. Its width
@@ -337,6 +338,7 @@ func fetchAXTreeForFrame(ctx context.Context, frameID string) ([]RawAXNode, erro
 	}
 	var rawResult json.RawMessage
 	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		workspace.MarkActionDispatch(ctx)
 		return chromedp.FromContext(ctx).Target.Execute(ctx, "Accessibility.getFullAXTree", params, &rawResult)
 	})); err != nil {
 		return nil, err

@@ -12,6 +12,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/ids"
 	"github.com/pinchtab/pinchtab/internal/stealth"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type Bridge struct {
@@ -288,6 +289,19 @@ func (b *Bridge) CreateTabInBrowserContext(url, browserContextID string) (string
 	return tabID, ctx, cancel, err
 }
 
+// CreateTabForDispatch carries attribution without changing the tab lifetime.
+func (b *Bridge) CreateTabForDispatch(dispatch context.Context, browserContextID string) (string, context.Context, context.CancelFunc, error) {
+	tm, err := b.tabManager()
+	if err != nil {
+		return "", nil, nil, err
+	}
+	tabID, ctx, cancel, err := tm.createTab(dispatch, "", browserContextID)
+	if err == nil {
+		go b.SaveState()
+	}
+	return tabID, ctx, cancel, err
+}
+
 func (b *Bridge) TabContext(tabID string) (*TabHandle, string, error) {
 	tm, err := b.tabManager()
 	if err != nil {
@@ -301,11 +315,15 @@ func (b *Bridge) TabContext(tabID string) (*TabHandle, string, error) {
 }
 
 func (b *Bridge) ListTargets() ([]TabTarget, error) {
+	return b.ListTargetsForDispatch(context.Background())
+}
+
+func (b *Bridge) ListTargetsForDispatch(dispatch context.Context) ([]TabTarget, error) {
 	tm, err := b.tabManager()
 	if err != nil {
 		return nil, err
 	}
-	infos, err := tm.ListTargets()
+	infos, err := tm.listTargetsForDispatch(dispatch)
 	if err != nil {
 		return nil, err
 	}
@@ -347,6 +365,25 @@ func (b *Bridge) FocusTab(tabID string) error {
 	return tm.FocusTab(tabID)
 }
 
+// CloseTabWithReplacementForDispatch attests the existing replacement-aware close.
+func (b *Bridge) CloseTabWithReplacementForDispatch(dispatch context.Context, tabID string) (string, error) {
+	tm, err := b.tabManager()
+	if err != nil {
+		return "", err
+	}
+	tm.createMu.Lock()
+	defer tm.createMu.Unlock()
+	return tm.closeRequestedTarget(dispatch, tabID, true)
+}
+
+func (b *Bridge) FocusTabForDispatch(dispatch context.Context, tabID string) error {
+	tm, err := b.tabManager()
+	if err != nil {
+		return err
+	}
+	return tm.focusTab(dispatch, tabID)
+}
+
 func (b *Bridge) ScheduleIdleLifecycle(tabID string) {
 	tm, err := b.tabManager()
 	if err != nil {
@@ -367,8 +404,16 @@ func (b *Bridge) Lock(tabID, owner string, ttl time.Duration) error {
 	return b.Locks.TryLock(tabID, owner, ttl)
 }
 
+func (b *Bridge) LockForDispatch(dispatch context.Context, tabID, owner string, ttl time.Duration) error {
+	return b.Locks.TryLockForDispatch(dispatch, tabID, owner, ttl)
+}
+
 func (b *Bridge) Unlock(tabID, owner string) error {
 	return b.Locks.Unlock(tabID, owner)
+}
+
+func (b *Bridge) UnlockForDispatch(dispatch context.Context, tabID, owner string) error {
+	return b.Locks.UnlockForDispatch(dispatch, tabID, owner)
 }
 
 func (b *Bridge) TabLockInfo(tabID string) *LockInfo {
@@ -376,33 +421,53 @@ func (b *Bridge) TabLockInfo(tabID string) *LockInfo {
 }
 
 func (b *Bridge) GetConsoleLogs(tabID string, limit int) []LogEntry {
+	return b.GetConsoleLogsForDispatch(context.Background(), tabID, limit)
+}
+
+func (b *Bridge) GetConsoleLogsForDispatch(dispatch context.Context, tabID string, limit int) []LogEntry {
 	if b.LogStore == nil {
 		return nil
 	}
 	if b.TabManager != nil {
 		b.EnsureConsoleCapture(tabID)
 	}
+	workspace.MarkActionDispatch(dispatch)
 	return b.LogStore.GetConsoleLogs(tabID, limit)
 }
 
 func (b *Bridge) ClearConsoleLogs(tabID string) {
+	b.ClearConsoleLogsForDispatch(context.Background(), tabID)
+}
+
+func (b *Bridge) ClearConsoleLogsForDispatch(dispatch context.Context, tabID string) {
 	if b.LogStore != nil {
+		workspace.MarkActionDispatch(dispatch)
 		b.LogStore.ClearConsoleLogs(tabID)
 	}
 }
 
 func (b *Bridge) GetErrorLogs(tabID string, limit int) []ErrorEntry {
+	return b.GetErrorLogsForDispatch(context.Background(), tabID, limit)
+}
+
+func (b *Bridge) GetErrorLogsForDispatch(dispatch context.Context, tabID string, limit int) []ErrorEntry {
 	if b.LogStore == nil {
 		return nil
 	}
 	if b.TabManager != nil {
 		b.EnsureConsoleCapture(tabID)
 	}
+	workspace.MarkActionDispatch(dispatch)
 	return b.LogStore.GetErrorLogs(tabID, limit)
 }
 
 func (b *Bridge) ClearErrorLogs(tabID string) {
+	b.ClearErrorLogsForDispatch(context.Background(), tabID)
+}
+
+func (b *Bridge) ClearErrorLogsForDispatch(dispatch context.Context, tabID string) {
 	if b.LogStore != nil {
+		workspace.MarkActionDispatch(dispatch)
 		b.LogStore.ClearErrorLogs(tabID)
 	}
 }
@@ -532,6 +597,10 @@ func (b *Bridge) NetworkMonitor() *NetworkMonitor {
 // Replaces an existing rule with the same Pattern. The first call for a tab
 // enables CDP Fetch interception.
 func (b *Bridge) AddRouteRule(tabID string, rule RouteRule) error {
+	return b.AddRouteRuleForDispatch(context.Background(), tabID, rule)
+}
+
+func (b *Bridge) AddRouteRuleForDispatch(dispatch context.Context, tabID string, rule RouteRule) error {
 	if b.routeMgr == nil {
 		return fmt.Errorf("route manager not initialized")
 	}
@@ -539,11 +608,15 @@ func (b *Bridge) AddRouteRule(tabID string, rule RouteRule) error {
 	if err != nil {
 		return err
 	}
-	return b.routeMgr.AddRule(tabHandle, resolvedID, rule)
+	return b.routeMgr.AddRuleForDispatch(dispatch, tabHandle, resolvedID, rule)
 }
 
 // Removes all rules when pattern is empty. Returns the count removed.
 func (b *Bridge) RemoveRouteRule(tabID, pattern string) (int, error) {
+	return b.RemoveRouteRuleForDispatch(context.Background(), tabID, pattern)
+}
+
+func (b *Bridge) RemoveRouteRuleForDispatch(dispatch context.Context, tabID, pattern string) (int, error) {
 	if b.routeMgr == nil {
 		return 0, fmt.Errorf("route manager not initialized")
 	}
@@ -551,10 +624,14 @@ func (b *Bridge) RemoveRouteRule(tabID, pattern string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	return b.routeMgr.Remove(tabHandle, resolvedID, pattern)
+	return b.routeMgr.RemoveForDispatch(dispatch, tabHandle, resolvedID, pattern)
 }
 
 func (b *Bridge) ListRouteRules(tabID string) ([]RouteRule, error) {
+	return b.ListRouteRulesForDispatch(context.Background(), tabID)
+}
+
+func (b *Bridge) ListRouteRulesForDispatch(dispatch context.Context, tabID string) ([]RouteRule, error) {
 	if b.routeMgr == nil {
 		return nil, fmt.Errorf("route manager not initialized")
 	}
@@ -562,6 +639,7 @@ func (b *Bridge) ListRouteRules(tabID string) ([]RouteRule, error) {
 	if err != nil {
 		return nil, err
 	}
+	workspace.MarkActionDispatch(dispatch)
 	return b.routeMgr.List(resolvedID), nil
 }
 

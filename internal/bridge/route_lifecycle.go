@@ -9,6 +9,7 @@ import (
 
 	"github.com/chromedp/cdproto/fetch"
 	"github.com/chromedp/chromedp"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // RouteManager tracks active per-tab interception rules. It enables CDP fetch
@@ -85,6 +86,10 @@ var ErrTooManyRules = errors.New("too many interception rules on this tab")
 
 // AddRule installs (or replaces, by Pattern) a rule for the given tab.
 func (rm *RouteManager) AddRule(ctx context.Context, tabID string, rule RouteRule) error {
+	return rm.AddRuleForDispatch(context.Background(), ctx, tabID, rule)
+}
+
+func (rm *RouteManager) AddRuleForDispatch(dispatch, ctx context.Context, tabID string, rule RouteRule) error {
 	if rm == nil {
 		return fmt.Errorf("route manager not initialized")
 	}
@@ -155,6 +160,7 @@ func (rm *RouteManager) AddRule(ctx context.Context, tabID string, rule RouteRul
 	replaced := false
 	for i, r := range state.rules {
 		if r.Pattern == rule.Pattern {
+			workspace.MarkActionDispatch(dispatch)
 			state.rules[i] = rule
 			replaced = true
 			break
@@ -168,6 +174,7 @@ func (rm *RouteManager) AddRule(ctx context.Context, tabID string, rule RouteRul
 			rm.mu.Unlock()
 			return fmt.Errorf("%w: cap is %d", ErrTooManyRules, MaxRulesPerTab)
 		}
+		workspace.MarkActionDispatch(dispatch)
 		state.rules = append(state.rules, rule)
 	}
 
@@ -243,6 +250,10 @@ func (rm *RouteManager) rollbackAddRule(tabID string, isNewState, registeredList
 // the tab. Returns the number of rules removed. When the last rule is removed,
 // the listener context is cancelled and CDP fetch interception is disabled.
 func (rm *RouteManager) Remove(ctx context.Context, tabID string, pattern string) (int, error) {
+	return rm.RemoveForDispatch(context.Background(), ctx, tabID, pattern)
+}
+
+func (rm *RouteManager) RemoveForDispatch(dispatch, ctx context.Context, tabID string, pattern string) (int, error) {
 	if rm == nil {
 		return 0, fmt.Errorf("route manager not initialized")
 	}
@@ -250,10 +261,12 @@ func (rm *RouteManager) Remove(ctx context.Context, tabID string, pattern string
 	rm.mu.Lock()
 	state := rm.perTab[tabID]
 	if state == nil {
+		workspace.MarkActionDispatch(dispatch)
 		rm.mu.Unlock()
 		return 0, nil
 	}
 
+	workspace.MarkActionDispatch(dispatch)
 	removed := 0
 	if pattern == "" {
 		removed = len(state.rules)

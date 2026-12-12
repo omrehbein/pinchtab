@@ -165,7 +165,15 @@ func (h *Handlers) handleNetworkRouteFor(w http.ResponseWriter, r *http.Request,
 		ResourceType: req.ResourceType,
 		Method:       req.Method,
 	}
-	if err := h.Bridge.AddRouteRule(resolvedID, rule); err != nil {
+	var err error
+	if op, ok := h.Bridge.(interface {
+		AddRouteRuleForDispatch(context.Context, string, bridge.RouteRule) error
+	}); ok {
+		err = op.AddRouteRuleForDispatch(r.Context(), resolvedID, rule)
+	} else {
+		err = h.Bridge.AddRouteRule(resolvedID, rule)
+	}
+	if err != nil {
 		httpx.Error(w, 400, err)
 		return
 	}
@@ -198,7 +206,15 @@ func (h *Handlers) handleNetworkUnrouteFor(w http.ResponseWriter, r *http.Reques
 		pattern = body.Pattern
 	}
 
-	removed, err := h.Bridge.RemoveRouteRule(resolvedID, pattern)
+	var removed int
+	var err error
+	if op, ok := h.Bridge.(interface {
+		RemoveRouteRuleForDispatch(context.Context, string, string) (int, error)
+	}); ok {
+		removed, err = op.RemoveRouteRuleForDispatch(r.Context(), resolvedID, pattern)
+	} else {
+		removed, err = h.Bridge.RemoveRouteRule(resolvedID, pattern)
+	}
 	if err != nil {
 		httpx.Error(w, 500, err)
 		return
@@ -217,7 +233,15 @@ func (h *Handlers) handleNetworkRouteListFor(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	rules, err := h.Bridge.ListRouteRules(resolvedID)
+	var rules []bridge.RouteRule
+	var err error
+	if op, ok := h.Bridge.(interface {
+		ListRouteRulesForDispatch(context.Context, string) ([]bridge.RouteRule, error)
+	}); ok {
+		rules, err = op.ListRouteRulesForDispatch(r.Context(), resolvedID)
+	} else {
+		rules, err = h.Bridge.ListRouteRules(resolvedID)
+	}
 	if err != nil {
 		httpx.Error(w, 500, err)
 		return

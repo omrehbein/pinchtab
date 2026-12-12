@@ -10,6 +10,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/selector"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type frameScopeAPI interface {
@@ -420,6 +421,7 @@ func (h *Handlers) HandleFrame(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodGet {
+		workspace.MarkActionDispatch(r.Context())
 		scope, ok := scopes.GetFrameScope(resolvedTabID)
 		writeFrameScope(w, resolvedTabID, scope, ok)
 		return
@@ -441,6 +443,7 @@ func (h *Handlers) HandleFrame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if resetToMain || !scope.Active() {
+		workspace.MarkActionDispatch(r.Context())
 		scopes.ClearFrameScope(resolvedTabID)
 		writeFrameScope(w, resolvedTabID, bridge.FrameScope{}, false)
 		return
@@ -449,6 +452,7 @@ func (h *Handlers) HandleFrame(w http.ResponseWriter, r *http.Request) {
 	if scope.OwnerRef == "" {
 		scope.OwnerRef = ownerRefForFrame(h.Bridge.GetRefCache(resolvedTabID), scope.FrameID)
 	}
+	workspace.MarkActionDispatch(r.Context())
 	scopes.SetFrameScope(resolvedTabID, scope)
 	writeFrameScope(w, resolvedTabID, scope, true)
 }

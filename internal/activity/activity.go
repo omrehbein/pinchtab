@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/pinchtab/pinchtab/internal/browserops"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -39,6 +40,9 @@ type EventSourceConfig struct {
 }
 
 type Event struct {
+	registeredWorkspace       workspace.WorkspaceKey // validated live attribution; never serialized
+	workspaceActionDispatched bool
+
 	Timestamp   time.Time                 `json:"timestamp"`
 	Source      string                    `json:"source"`
 	RequestID   string                    `json:"requestId,omitempty"`
@@ -65,6 +69,16 @@ type Event struct {
 	// answers 200 whatever happened inside it. The zeros inside are meaningful,
 	// so the whole block is a pointer rather than three omitempty ints.
 	Steps *StepCounts `json:"steps,omitempty"`
+}
+
+// RegisteredWorkspace returns the owner stamped by the registered front-door route.
+func (e Event) RegisteredWorkspace() workspace.WorkspaceKey {
+	return e.registeredWorkspace
+}
+
+// IsDispatchedWorkspaceAction reports in-memory dispatch proof, never a disk-derived record.
+func (e Event) IsDispatchedWorkspaceAction() bool {
+	return e.Source == SourceServer && e.workspaceActionDispatched
 }
 
 // StepCounts is how a multi-step run reports itself to the activity feed: the

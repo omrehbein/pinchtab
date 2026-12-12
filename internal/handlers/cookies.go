@@ -11,6 +11,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (h *Handlers) ensureCookiesEnabled(w http.ResponseWriter) bool {
@@ -46,6 +47,8 @@ func (h *Handlers) HandleGetCookies(w http.ResponseWriter, r *http.Request) {
 		url, _ = h.Bridge.CurrentURL(tCtx)
 	}
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	cookies, err := h.Bridge.GetCookies(tCtx, []string{url})
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("get cookies: %w", err))
@@ -221,7 +224,9 @@ func (h *Handlers) HandleSetCookies(w http.ResponseWriter, r *http.Request) {
 	// caller that only learns the count cannot tell a malformed request from a retryable
 	// one. Reported per index so a multi-cookie request says WHICH.
 	failures := []map[string]any{}
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 	for i, cookie := range req.Cookies {
+		workspace.MarkActionDispatch(tCtx)
 		err := h.Bridge.SetCookie(tCtx, bridge.SetCookieParams{
 			Name:     cookie.Name,
 			Value:    cookie.Value,

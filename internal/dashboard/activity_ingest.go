@@ -51,7 +51,7 @@ func activityEventToLiveEvent(evt activity.Event) apiTypes.ActivityEvent {
 		details["action"] = evt.Action
 	}
 
-	return apiTypes.ActivityEvent{
+	projected := apiTypes.ActivityEvent{
 		// Identity comes from the activity store's composite key, not RequestID:
 		// requestIDFor returns the X-Request-Id header or empty and never
 		// generates one, so keying on it would give most events a fresh random id
@@ -66,6 +66,10 @@ func activityEventToLiveEvent(evt activity.Event) apiTypes.ActivityEvent {
 		Timestamp: evt.Timestamp,
 		Details:   details,
 	}
+	if evt.IsDispatchedWorkspaceAction() {
+		projected.WorkspaceOwner = evt.RegisteredWorkspace()
+	}
+	return projected
 }
 
 // RecordEvent records an activity event, updates the live agent summary, and broadcasts to SSE subscribers.

@@ -6,6 +6,8 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
+
 	"github.com/chromedp/cdproto/target"
 )
 
@@ -179,6 +181,10 @@ func (tm *TabManager) ResolveTabByIndex(index int) (string, string, string, erro
 }
 
 func (tm *TabManager) ListTargets() ([]*target.Info, error) {
+	return tm.listTargetsForDispatch(context.Background())
+}
+
+func (tm *TabManager) listTargetsForDispatch(dispatch context.Context) ([]*target.Info, error) {
 	if tm == nil {
 		return nil, fmt.Errorf("tab manager not initialized")
 	}
@@ -194,6 +200,7 @@ func (tm *TabManager) ListTargets() ([]*target.Info, error) {
 	ctx, cancel := context.WithTimeout(execCtx, 5*time.Second)
 	defer cancel()
 
+	workspace.MarkActionDispatch(dispatch)
 	targets, err := target.GetTargets().Do(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("get targets: %w", err)

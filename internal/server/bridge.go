@@ -26,6 +26,9 @@ import (
 )
 
 func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
+	bootstrap := os.Getenv(workspace.BridgePreferenceEnv)
+	_ = os.Unsetenv(workspace.BridgePreferenceEnv)
+	preferenceKey := workspace.ParseBridgePreferenceKey(bootstrap)
 	listenAddr := cfg.ListenAddr()
 	cli.PrintStartupBanner(cfg, cli.StartupBannerOptions{
 		Mode:         "bridge",
@@ -97,7 +100,7 @@ func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
 	if registryDir == "" {
 		registryDir = cfg.StateDir
 	}
-	ownedRoutes := handlers.WorkspaceRouteMiddleware(func(key workspace.WorkspaceKey) bool {
+	ownedRoutes := handlers.BridgeWorkspaceRouteMiddleware(func(key workspace.WorkspaceKey) bool {
 		if key.ProfileID != filepath.Base(filepath.Clean(cfg.ProfileDir)) {
 			return false
 		}
@@ -107,11 +110,11 @@ func RunBridgeServer(cfg *config.RuntimeConfig, version string) {
 		}
 		_, ok := store.GetWorkspace(key.ProfileID, key.WorkspaceID)
 		return ok
-	}, guardExplicitBridgeLifecycle(mux, notFoundEnvelope(mux)))
+	}, preferenceKey, guardExplicitBridgeLifecycle(mux, notFoundEnvelope(mux)))
 
 	server = &http.Server{
 		Addr: listenAddr,
-		Handler: handlers.WorkspacePairIngressMiddleware(
+		Handler: handlers.BridgeWorkspacePairIngressMiddleware(
 			handlers.RequestIDMiddleware(
 				handlers.ClientIPMiddleware(live, activity.Middleware(
 					actStore,

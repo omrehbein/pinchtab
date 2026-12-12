@@ -8,6 +8,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type geolocationRequest struct {
@@ -72,6 +73,8 @@ func (h *Handlers) setGeolocation(w http.ResponseWriter, r *http.Request, req ge
 	tCtx, tCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer tCancel()
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
+	workspace.MarkActionDispatch(tCtx)
 	if err := h.Bridge.SetGeolocation(tCtx, req.Latitude, req.Longitude, req.Accuracy); err != nil {
 		httpx.Error(w, 500, fmt.Errorf("CDP geolocation override: %w", err))
 		return

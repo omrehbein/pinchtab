@@ -13,6 +13,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/config"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/scrape"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -163,7 +164,7 @@ func (h *Handlers) renderPageHTML(clientCtx context.Context, url string, cfg *co
 		return "", fmt.Errorf("navigation guard: %w", err)
 	}
 
-	if _, navErr := h.Bridge.Navigate(navCtx, url, bridge.NavigateParams{MaxRedirects: cfg.MaxRedirects}); navErr != nil {
+	if _, navErr := h.Bridge.Navigate(workspace.CarryActionDispatch(navCtx, clientCtx), url, bridge.NavigateParams{MaxRedirects: cfg.MaxRedirects}); navErr != nil {
 		if navGuard != nil {
 			if blockedErr := navGuard.blocked(); blockedErr != nil {
 				navErr = blockedErr

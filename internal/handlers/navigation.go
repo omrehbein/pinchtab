@@ -19,6 +19,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/navguard"
 	"github.com/pinchtab/pinchtab/internal/remedy"
 	"github.com/pinchtab/pinchtab/internal/urls"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // HandleNavigate navigates a tab to a URL or creates a new tab.
@@ -503,7 +504,7 @@ func (h *Handlers) runNavigate(w http.ResponseWriter, r *http.Request, ex navExe
 		_ = bridge.SetResourceBlocking(ex.ctx, nil)
 	}
 
-	navResult, navErr := h.Bridge.Navigate(ex.ctx, ex.url, bridge.NavigateParams{
+	navResult, navErr := h.Bridge.Navigate(workspace.CarryActionDispatch(ex.ctx, r.Context()), ex.url, bridge.NavigateParams{
 		MaxRedirects: ex.maxRedirects,
 		SkipStatic:   ex.skipStatic,
 		DispatchOnly: ex.dispatchOnly,

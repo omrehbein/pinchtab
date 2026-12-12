@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/chromedp/chromedp"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // isolatedWorldName is the ONE name every PinchTab isolated world that yields an
@@ -168,6 +169,14 @@ func IsolatedContextID(ctx context.Context, frameID string) (int64, error) {
 // awaits a returned promise, so a script whose last expression is a thenable
 // (axe.run) resolves before the value is read.
 func EvaluateInIsolatedWorld(ctx context.Context, frameID, expression string, result any) error {
+	return evaluateInIsolatedWorld(ctx, context.Background(), frameID, expression, result)
+}
+
+func EvaluateInIsolatedWorldForDispatch(ctx context.Context, frameID, expression string, result any) error {
+	return evaluateInIsolatedWorld(ctx, ctx, frameID, expression, result)
+}
+
+func evaluateInIsolatedWorld(ctx, dispatch context.Context, frameID, expression string, result any) error {
 	execID, err := IsolatedContextID(ctx, frameID)
 	if err != nil {
 		return err
@@ -175,6 +184,7 @@ func EvaluateInIsolatedWorld(ctx context.Context, frameID, expression string, re
 
 	var raw json.RawMessage
 	if err := chromedp.Run(ctx, chromedp.ActionFunc(func(ctx context.Context) error {
+		workspace.MarkActionDispatch(dispatch)
 		return chromedp.FromContext(ctx).Target.Execute(ctx, "Runtime.evaluate", map[string]any{
 			"expression":    expression,
 			"contextId":     execID,

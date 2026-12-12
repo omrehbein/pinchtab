@@ -7,6 +7,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/audit"
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // @Endpoint GET /a11y/audit
@@ -38,7 +39,7 @@ func (h *Handlers) HandleA11yAudit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rawNodes, err := bridge.FetchAXTree(tCtx)
+	rawNodes, err := bridge.FetchAXTree(workspace.CarryActionDispatch(tCtx, r.Context()))
 	if err != nil {
 		httpx.Error(w, 500, fmt.Errorf("fetch accessibility tree: %w", err))
 		return

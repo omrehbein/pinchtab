@@ -10,6 +10,7 @@ import (
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 type clipboardRequest struct {
@@ -74,6 +75,7 @@ func (h *Handlers) HandleClipboardRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	text := h.clipboard.Read()
 
 	h.recordActivity(r, activity.Update{Action: "clipboard.read"})
@@ -114,6 +116,7 @@ func (h *Handlers) HandleClipboardWrite(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	h.clipboard.Write(*req.Text)
 
 	h.recordActivity(r, activity.Update{Action: "clipboard.write"})

@@ -1,11 +1,14 @@
 package audit
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // DefaultConcurrency is the number of pages audited in parallel when the
@@ -18,6 +21,7 @@ const (
 
 // RunOptions configures a multi-page audit run.
 type RunOptions struct {
+	Dispatch context.Context
 	// SampleSize caps how many pages each template group contributes
 	// (see SamplePages), 0 = no cap.
 	SampleSize int
@@ -138,6 +142,9 @@ func RunAudit(input AuditInput, seaportalPages []SeaportalPage, opts RunOptions,
 	exec := func(i int) {
 		p := plans[i]
 		if !p.enrich {
+			if opts.Dispatch != nil {
+				workspace.MarkActionDispatch(opts.Dispatch)
+			}
 			results[i] = seaportalOnlyResult(p)
 			return
 		}

@@ -31,7 +31,7 @@ func (r dashboardActivityRecorder) Record(evt activity.Event) error {
 	if r.base != nil && r.base.Enabled() {
 		err = r.base.Record(evt)
 	}
-	if r.dash != nil && activity.IsDashboardAgentActivity(evt) {
+	if r.dash != nil && (activity.IsDashboardAgentActivity(evt) || evt.IsDispatchedWorkspaceAction()) {
 		r.dash.RecordActivityEvent(evt)
 	}
 	return err

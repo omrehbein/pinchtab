@@ -1,9 +1,12 @@
 package tabs
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
+
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const DefaultLockTimeout = 10 * time.Minute
@@ -30,6 +33,10 @@ func NewLockManager() *LockManager {
 }
 
 func (m *LockManager) TryLock(tabID, owner string, ttl time.Duration) error {
+	return m.TryLockForDispatch(context.Background(), tabID, owner, ttl)
+}
+
+func (m *LockManager) TryLockForDispatch(dispatch context.Context, tabID, owner string, ttl time.Duration) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -38,6 +45,7 @@ func (m *LockManager) TryLock(tabID, owner string, ttl time.Duration) error {
 		return fmt.Errorf("tab %s is locked by %s for another %v", tabID, l.owner, time.Until(l.expires).Round(time.Second))
 	}
 
+	workspace.MarkActionDispatch(dispatch)
 	m.locks[tabID] = lockEntry{
 		owner:   owner,
 		expires: time.Now().Add(ttl),
@@ -46,11 +54,16 @@ func (m *LockManager) TryLock(tabID, owner string, ttl time.Duration) error {
 }
 
 func (m *LockManager) Unlock(tabID, owner string) error {
+	return m.UnlockForDispatch(context.Background(), tabID, owner)
+}
+
+func (m *LockManager) UnlockForDispatch(dispatch context.Context, tabID, owner string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	l, ok := m.locks[tabID]
 	if !ok || time.Now().After(l.expires) {
+		workspace.MarkActionDispatch(dispatch)
 		delete(m.locks, tabID)
 		return nil
 	}
@@ -59,6 +72,7 @@ func (m *LockManager) Unlock(tabID, owner string) error {
 		return fmt.Errorf("cannot unlock: tab %s is locked by %s", tabID, l.owner)
 	}
 
+	workspace.MarkActionDispatch(dispatch)
 	delete(m.locks, tabID)
 	return nil
 }

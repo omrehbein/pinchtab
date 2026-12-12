@@ -7,6 +7,7 @@ import (
 
 	apiTypes "github.com/pinchtab/pinchtab/internal/api/types"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 func (d *Dashboard) handleAgents(w http.ResponseWriter, _ *http.Request) {
@@ -37,6 +38,11 @@ func (d *Dashboard) handleAgent(w http.ResponseWriter, r *http.Request) {
 }
 
 func (d *Dashboard) handleAgentEventsByID(w http.ResponseWriter, r *http.Request) {
+	owner, ok := workspace.WorkspaceKeyFromRequest(r)
+	if !ok {
+		httpx.ErrorCode(w, http.StatusBadRequest, "workspace_pair_required", "profileId and workspaceId are required", false, nil)
+		return
+	}
 	pathAgentID := agentIDOrAnonymous(r.PathValue("id"))
 	evt, ok := d.decodeProgressEvent(w, r, pathAgentID)
 	if !ok {
@@ -47,6 +53,7 @@ func (d *Dashboard) handleAgentEventsByID(w http.ResponseWriter, r *http.Request
 		return
 	}
 	evt.AgentID = pathAgentID
+	evt.WorkspaceOwner = owner
 	d.RecordEvent(evt)
 	httpx.JSON(w, http.StatusCreated, map[string]string{"status": "ok", "id": evt.ID})
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge/observe"
 	"github.com/pinchtab/pinchtab/internal/fileout"
 	"github.com/pinchtab/pinchtab/internal/httpx"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 // maxExportBodyBytes caps the size of a single response body included in an export.
@@ -132,6 +133,7 @@ func (h *Handlers) HandleNetworkExport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", enc.ContentType())
+	workspace.MarkActionDispatch(r.Context())
 	if err := enc.Start(w); err != nil {
 		return
 	}
@@ -352,6 +354,7 @@ func (h *Handlers) writeExportFile(
 		_ = os.Remove(tmpPath)
 	}
 
+	workspace.MarkActionDispatch(r.Context())
 	if err := enc.Start(f); err != nil {
 		cleanup()
 		return err

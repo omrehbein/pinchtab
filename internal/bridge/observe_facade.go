@@ -131,9 +131,13 @@ func GetResponseBody(ctx context.Context, requestID string) (string, bool, error
 }
 
 func (b *Bridge) GetAggregatedMemoryMetrics() (*MemoryMetrics, error) {
+	return b.GetAggregatedMemoryMetricsForDispatch(context.Background())
+}
+
+func (b *Bridge) GetAggregatedMemoryMetricsForDispatch(dispatch context.Context) (*MemoryMetrics, error) {
 	var targets map[string]context.Context
 	if tm, err := b.tabManager(); err == nil {
 		targets = tm.LiveTabContexts()
 	}
-	return bridgeobserve.GetAggregatedMemoryMetrics(b.BrowserCtx, targets)
+	return bridgeobserve.GetAggregatedMemoryMetricsForDispatch(dispatch, b.BrowserCtx, targets)
 }

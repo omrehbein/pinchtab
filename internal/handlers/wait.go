@@ -14,6 +14,7 @@ import (
 	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
+	"github.com/pinchtab/pinchtab/internal/workspace"
 )
 
 const (
@@ -158,6 +159,7 @@ func (h *Handlers) handleWaitCore(w http.ResponseWriter, r *http.Request, req wa
 		if ms > maxFixedWaitMS {
 			ms = maxFixedWaitMS
 		}
+		workspace.MarkActionDispatch(r.Context())
 		select {
 		case <-time.After(time.Duration(ms) * time.Millisecond):
 			httpx.JSON(w, 200, waitResponse{
@@ -185,6 +187,7 @@ func (h *Handlers) handleWaitCore(w http.ResponseWriter, r *http.Request, req wa
 	defer tCancel()
 	go httpx.CancelOnClientDone(r.Context(), tCancel)
 
+	tCtx = workspace.CarryActionDispatch(tCtx, r.Context())
 	var js string
 	var matchLabel string
 
@@ -221,6 +224,7 @@ func (h *Handlers) handleWaitCore(w http.ResponseWriter, r *http.Request, req wa
 	}
 
 	err := pollUntil(tCtx, pollInterval, func() (bool, error) {
+		workspace.MarkActionDispatch(tCtx)
 		if mode == "url" {
 			var href string
 			if evalErr := h.Bridge.Evaluate(tCtx, "window.location.href", &href, bridge.EvalOpts{}); evalErr != nil {
@@ -294,6 +298,7 @@ func (h *Handlers) waitNetworkIdle(ctx context.Context, tabID string, idleFor ti
 	}
 
 	err = pollUntil(ctx, networkIdlePoll, func() (bool, error) {
+		workspace.MarkActionDispatch(ctx)
 		count, lastChange := buf.InflightStatus()
 		inflight = count
 		return count == 0 && time.Since(lastChange) >= idleFor, nil

@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/pinchtab/pinchtab/internal/workspace"
 	seaportal "github.com/pinchtab/seaportal"
 )
 
@@ -108,6 +109,7 @@ func SiteCrawler(input Input, timeout time.Duration, guard CrawlGuard) Crawler {
 			Timeout:         timeout,
 			Security:        guard.Policy(),
 		}
+		workspace.MarkActionDispatch(ctx)
 		return seaportal.ScrapeSite(ctx, opts)
 	}
 }
@@ -126,6 +128,7 @@ func URLListCrawler(urls []string, timeout time.Duration, guard CrawlGuard) Craw
 		}
 		policy := guard.Policy()
 		pages := make([]seaportal.PageObject, 0, len(clean))
+		workspace.MarkActionDispatch(ctx)
 		for _, u := range clean {
 			pages = append(pages, fetchOne(ctx, u, timeout, policy))
 		}
