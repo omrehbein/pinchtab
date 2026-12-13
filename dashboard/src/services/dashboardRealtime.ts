@@ -1,5 +1,9 @@
 import { useAppStore } from "../stores/useAppStore";
-import { isClientActivityEvent, subscribeToEvents } from "./api";
+import {
+  isClientActivityEvent,
+  isScopedServerActivityEvent,
+  subscribeToEvents,
+} from "./api";
 import {
   handoffFromSystemEvent,
   mergeAgents,
@@ -40,13 +44,14 @@ function startDashboardRealtime(includeMemory: boolean) {
         }
       },
       onActivity: (event) => {
-        if (!isClientActivityEvent(event)) {
-          return;
-        }
         const state = useAppStore.getState();
-        state.upsertAgentFromEvent(event);
-        state.appendAgentEvent(event);
-        state.addEvent(event);
+        if (isClientActivityEvent(event)) {
+          state.upsertAgentFromEvent(event);
+          state.appendAgentEvent(event);
+          state.addEvent(event);
+        } else if (isScopedServerActivityEvent(event)) {
+          state.addEvent(event);
+        }
       },
       onMonitoring: (snapshot) => {
         useAppStore

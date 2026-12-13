@@ -112,18 +112,35 @@ export function useActivityDerivation({
     [handoffEventPool, handoffTabs],
   );
 
+  const scopedLiveEvents = useMemo(() => {
+    const { profileId, workspaceId } = filters;
+    if (!profileId || !workspaceId) return [];
+    return liveEvents
+      .filter(api.isScopedServerActivityEvent)
+      .map(toDashboardActivityEvent)
+      .filter(
+        (event) =>
+          event.profileId === profileId && event.workspaceId === workspaceId,
+      );
+  }, [filters.profileId, filters.workspaceId, liveEvents]);
+
+  const catalogBaseEvents = useMemo(
+    () => mergeDashboardActivityEvents(scopedLiveEvents, catalogEvents),
+    [catalogEvents, scopedLiveEvents],
+  );
+
   // One pass partitions catalogEvents into the three nested sets that were
   // previously three separate filterMatchingEvents scans.
   const { visibleEvents, sessionCatalogEvents, agentCatalogEvents } = useMemo(
     () =>
       partitionCatalogEvents(
-        catalogEvents,
+        catalogBaseEvents,
         filters,
         normalizedHiddenSources,
         requireAgentIdentity && sidebarTab === "agents",
       ),
     [
-      catalogEvents,
+      catalogBaseEvents,
       filters,
       normalizedHiddenSources,
       requireAgentIdentity,
@@ -132,11 +149,21 @@ export function useActivityDerivation({
   );
 
   const agentThreadBaseEvents = useMemo(() => {
-    const liveEvents = (
+    if (filters.profileId && filters.workspaceId) {
+      return mergeDashboardActivityEvents(scopedLiveEvents, threadEvents);
+    }
+    if (filters.profileId || filters.workspaceId) return [];
+    return (
       agentEventsById[parseActivityAgentKey(filters.agentId).agentId] ?? []
     ).map(toDashboardActivityEvent);
-    return mergeDashboardActivityEvents(threadEvents, liveEvents);
-  }, [agentEventsById, filters.agentId, threadEvents]);
+  }, [
+    agentEventsById,
+    filters.agentId,
+    filters.profileId,
+    filters.workspaceId,
+    scopedLiveEvents,
+    threadEvents,
+  ]);
 
   // One pass partitions the thread base events into the two sets that were
   // previously two separate filterAgentThreadEvents scans.

@@ -42,7 +42,9 @@ export function toDashboardActivityEvent(
     total: event.total,
     timestamp: event.timestamp,
     source: detailString(details, "source"),
-    requestId: detailString(details, "requestId") || event.id,
+    requestId:
+      detailString(details, "requestId") ||
+      (detailString(details, "source") === "server" ? "" : event.id),
     sessionId: detailString(details, "sessionId"),
     agentId: event.agentId || "",
     method: event.method,
@@ -89,7 +91,11 @@ export function matchesVisibleEvent(
 ): boolean {
   const source = (event.source || "").trim().toLowerCase();
   const identity = eventIdentity(event);
-  if (source !== "client") {
+  const scoped = !!filters.profileId && !!filters.workspaceId;
+  if (
+    source !== (scoped ? "server" : "client") ||
+    (!scoped && (filters.profileId || filters.workspaceId))
+  ) {
     return false;
   }
   if (hiddenSources.includes(source)) {
@@ -140,13 +146,21 @@ export function mergeDashboardActivityEvents(
 ): DashboardActivityEvent[] {
   const merged = new Map<string, DashboardActivityEvent>();
 
-  for (const event of first) {
-    const key = event.requestId || `${event.timestamp}:${event.path}`;
-    merged.set(key, event);
-  }
-  for (const event of second) {
-    const key = event.requestId || `${event.timestamp}:${event.path}`;
-    merged.set(key, event);
+  for (const events of [first, second]) {
+    for (const event of events) {
+      const key = JSON.stringify([
+        event.timestamp,
+        event.source,
+        event.requestId || "",
+        event.method,
+        event.path,
+        event.status ?? 0,
+        event.tabId || "",
+        event.profileId || "",
+        event.workspaceId || "",
+      ]);
+      merged.set(key, event);
+    }
   }
 
   return [...merged.values()].sort(

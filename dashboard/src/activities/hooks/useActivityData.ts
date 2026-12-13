@@ -5,8 +5,6 @@ import { fetchActivity } from "../api";
 import { buildActivityQuery, parseActivityAgentKey } from "../helpers";
 import {
   normalizeDashboardActivityEvent,
-  toDashboardActivityEvent,
-  mergeDashboardActivityEvents,
   withClearedSessionFilter,
 } from "../selectors";
 import type { ActivityFilters, DashboardActivityEvent } from "../types";
@@ -70,7 +68,7 @@ export function useActivityData({
       if (!deferredFilters.workspaceId) delete q.profileId;
       delete q.sessionId;
     }
-    q.source = "client";
+    q.source = "server";
     return q;
   }, [deferredFilters, usesAgentThreadView]);
   const catalogReady =
@@ -82,7 +80,7 @@ export function useActivityData({
       return null;
     }
     const q = buildActivityQuery(withClearedSessionFilter(deferredFilters));
-    q.source = "client";
+    q.source = "server";
     return q;
   }, [deferredFilters, threadAgentId, usesAgentThreadView]);
   const parsedAgent = useMemo(
@@ -161,16 +159,10 @@ export function useActivityData({
     }
     let cancelled = false;
     setThread({ key: threadKey, events: [], loading: true, error: "" });
-    void Promise.all([
-      api.fetchAgent(parsedAgent.agentId, identity),
-      fetchActivity(identity, threadQuery),
-    ])
-      .then(([detail, response]) => {
+    void fetchActivity(identity, threadQuery)
+      .then((response) => {
         if (cancelled) return;
-        const events = mergeDashboardActivityEvents(
-          response.events.map(normalizeDashboardActivityEvent),
-          detail.events.map(toDashboardActivityEvent),
-        );
+        const events = response.events.map(normalizeDashboardActivityEvent);
         setThread({ key: threadKey, events, loading: false, error: "" });
       })
       .catch((err: unknown) => {
@@ -188,14 +180,7 @@ export function useActivityData({
     return () => {
       cancelled = true;
     };
-  }, [
-    identity,
-    parsedAgent,
-    refreshNonce,
-    threadKey,
-    threadQuery,
-    threadReady,
-  ]);
+  }, [identity, refreshNonce, threadKey, threadQuery, threadReady]);
 
   const refresh = () => setRefreshNonce((current) => current + 1);
 

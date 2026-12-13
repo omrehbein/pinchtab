@@ -65,11 +65,9 @@ export default function ActivityExplorer({
   );
   const query = useMemo(() => {
     const q = buildActivityQuery(effectiveFilters);
-    if (embedded) {
-      q.source = "client";
-    }
+    q.source = "server";
     return q;
-  }, [effectiveFilters, embedded]);
+  }, [effectiveFilters]);
   const queryKey = JSON.stringify(query);
   const ready =
     !!profileId?.trim() &&

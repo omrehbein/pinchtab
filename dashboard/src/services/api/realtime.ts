@@ -37,6 +37,18 @@ export function isClientActivityEvent(event: ActivityEvent): boolean {
   return activityEventSource(event) === "client";
 }
 
+export function isScopedServerActivityEvent(event: ActivityEvent): boolean {
+  const { source, profileId, workspaceId } = event.details ?? {};
+  return (
+    source === "server" &&
+    event.channel === "tool_call" &&
+    typeof profileId === "string" &&
+    profileId.trim() !== "" &&
+    typeof workspaceId === "string" &&
+    workspaceId.trim() !== ""
+  );
+}
+
 export type EventHandler = {
   onSystem?: (event: SystemEvent) => void;
   onActivity?: (event: ActivityEvent) => void;
