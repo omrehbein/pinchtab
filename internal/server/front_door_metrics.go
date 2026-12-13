@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/pinchtab/pinchtab/internal/activity"
 	"github.com/pinchtab/pinchtab/internal/config"
@@ -31,17 +32,44 @@ func FrontDoorHandler(
 	ownedRoutes := handlers.RegisteredWorkspaceRouteMiddleware(func(key workspace.WorkspaceKey) (workspace.Workspace, bool) {
 		return store.GetWorkspace(key.ProfileID, key.WorkspaceID)
 	}, mux)
+	pairValidated := handlers.RequireValidWorkspacePairMiddleware(ownedRoutes)
+	originGuarded := handlers.BrowserOriginMiddleware(live, pairValidated)
+	browserRequests := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isDirectDashboardActivityNavigation(r) {
+			pairValidated.ServeHTTP(w, r)
+			return
+		}
+		originGuarded.ServeHTTP(w, r)
+	})
 	return handlers.WorkspacePairIngressMiddleware(
 		handlers.RequestIDMiddleware(
 			handlers.ClientIPMiddleware(live, activity.Middleware(
 				recorder,
 				"server",
 				handlers.SecurityHeadersMiddleware(live,
-					handlers.LoggingMiddleware(handlers.RateLimitMiddleware(handlers.CorsMiddleware(live, handlers.BrowserOriginMiddleware(live, handlers.RequireValidWorkspacePairMiddleware(ownedRoutes))))),
+					handlers.LoggingMiddleware(handlers.RateLimitMiddleware(handlers.CorsMiddleware(live, browserRequests))),
 				),
 			)),
 		),
 	)
+}
+
+// isDirectDashboardActivityNavigation recognizes address-bar navigation to the
+// static shell only. The APIs and streams still use the ordinary origin guard.
+func isDirectDashboardActivityNavigation(r *http.Request) bool {
+	if r.Method != http.MethodGet || r.URL.Path != "/dashboard/activity" || r.URL.EscapedPath() != "/dashboard/activity" {
+		return false
+	}
+	for key := range r.Header {
+		if strings.EqualFold(key, "Origin") || strings.EqualFold(key, "Referer") || strings.EqualFold(key, "Upgrade") {
+			return false
+		}
+	}
+	exact := func(key, value string) bool {
+		values := r.Header.Values(key)
+		return len(values) == 1 && values[0] == value
+	}
+	return exact("Sec-Fetch-Site", "none") && exact("Sec-Fetch-Mode", "navigate") && exact("Sec-Fetch-Dest", "document")
 }
 
 // registerFrontDoorMetrics serves the front door's own counters at /metrics,

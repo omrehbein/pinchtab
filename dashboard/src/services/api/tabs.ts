@@ -1,5 +1,6 @@
 import type { InstanceTab } from "../../generated/types";
 import { request, requestBlob } from "./client";
+import { workspaceRequestOptions, type WorkspaceIdentity } from "./workspaces";
 
 export async function fetchTabScreenshot(
   tabId: string,
@@ -98,6 +99,11 @@ export async function sendAction(
   });
 }
 
-export async function fetchAllTabs(): Promise<InstanceTab[]> {
-  return request<InstanceTab[]>("/instances/tabs");
+export async function fetchAllTabs(
+  identity: WorkspaceIdentity,
+): Promise<InstanceTab[]> {
+  return request<InstanceTab[]>(
+    "/instances/tabs",
+    workspaceRequestOptions(identity),
+  );
 }

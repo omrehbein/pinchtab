@@ -6,6 +6,19 @@ export interface WorkspaceIdentity {
   workspaceId: string;
 }
 
+export function workspaceRequestOptions(
+  identity: WorkspaceIdentity,
+  options?: RequestInit,
+): RequestInit {
+  if (!identity.profileId.trim() || !identity.workspaceId.trim()) {
+    throw new Error("profileId and workspaceId are required");
+  }
+  const headers = new Headers(options?.headers);
+  headers.set("X-PinchTab-Profile-Id", identity.profileId);
+  headers.set("X-Browser-Workspace-Id", identity.workspaceId);
+  return { ...options, headers };
+}
+
 export interface Workspace extends WorkspaceIdentity {
   label?: string;
   browser?: string;

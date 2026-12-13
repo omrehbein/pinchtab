@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import * as api from "../../services/api";
-import type { ActivityEvent, InstanceTab } from "../../types";
+import type { InstanceTab } from "../../types";
 import { fetchActivity } from "../api";
 import { buildActivityQuery, parseActivityAgentKey } from "../helpers";
 import {
   normalizeDashboardActivityEvent,
+  toDashboardActivityEvent,
+  mergeDashboardActivityEvents,
   withClearedSessionFilter,
 } from "../selectors";
 import type { ActivityFilters, DashboardActivityEvent } from "../types";
@@ -14,7 +16,8 @@ interface UseActivityDataOptions {
   deferredFilters: ActivityFilters;
   usesAgentThreadView: boolean;
   threadAgentId: string;
-  hydrateAgentEvents: (agentId: string, events: ActivityEvent[]) => void;
+  profileId?: string;
+  workspaceId?: string;
 }
 
 export interface UseActivityDataResult {
@@ -34,22 +37,30 @@ export function useActivityData({
   deferredFilters,
   usesAgentThreadView,
   threadAgentId,
-  hydrateAgentEvents,
+  profileId,
+  workspaceId,
 }: UseActivityDataOptions): UseActivityDataResult {
-  const [catalogEvents, setCatalogEvents] = useState<DashboardActivityEvent[]>(
-    [],
+  const identity = useMemo(
+    () =>
+      profileId?.trim() && workspaceId?.trim()
+        ? { profileId, workspaceId }
+        : null,
+    [profileId, workspaceId],
   );
-  const [threadEvents, setThreadEvents] = useState<DashboardActivityEvent[]>(
-    [],
-  );
-  const [activityLoading, setActivityLoading] = useState(false);
-  const [agentLoading, setAgentLoading] = useState(false);
+  const pairKey = identity ? api.workspaceKey(identity) : "";
+  type ActivityResult = {
+    key: string;
+    events: DashboardActivityEvent[];
+    loading: boolean;
+    error: string;
+  };
+  const [catalog, setCatalog] = useState<ActivityResult>();
+  const [thread, setThread] = useState<ActivityResult>();
   const [profileWorkspaces, setProfileWorkspaces] = useState<api.Workspace[]>(
     [],
   );
   const [workspaceLoading, setWorkspaceLoading] = useState(false);
   const [workspaceError, setWorkspaceError] = useState("");
-  const [error, setError] = useState("");
   const [refreshNonce, setRefreshNonce] = useState(0);
 
   const catalogQuery = useMemo(() => {
@@ -62,7 +73,10 @@ export function useActivityData({
     q.source = "client";
     return q;
   }, [deferredFilters, usesAgentThreadView]);
-  const catalogQueryKey = JSON.stringify(catalogQuery);
+  const catalogReady =
+    identity !== null &&
+    catalogQuery.profileId === identity.profileId &&
+    catalogQuery.workspaceId === identity.workspaceId;
   const threadQuery = useMemo(() => {
     if (!usesAgentThreadView || !threadAgentId) {
       return null;
@@ -71,7 +85,17 @@ export function useActivityData({
     q.source = "client";
     return q;
   }, [deferredFilters, threadAgentId, usesAgentThreadView]);
-  const threadQueryKey = JSON.stringify(threadQuery);
+  const parsedAgent = useMemo(
+    () => parseActivityAgentKey(threadAgentId),
+    [threadAgentId],
+  );
+  const threadReady =
+    identity !== null &&
+    threadQuery !== null &&
+    threadQuery.profileId === identity.profileId &&
+    threadQuery.workspaceId === identity.workspaceId &&
+    (!parsedAgent.profileId || parsedAgent.profileId === identity.profileId);
+  const threadKey = JSON.stringify([pairKey, threadAgentId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -96,103 +120,99 @@ export function useActivityData({
     };
   }, [refreshNonce]);
 
-  // Keyed on refreshNonce so tab filters refresh alongside sessions/activity
-  // (previously mount-only, which left tab filters stale after refresh/churn).
-  const tabs = useAllTabs(refreshNonce);
+  const tabs = useAllTabs(profileId, workspaceId, refreshNonce);
 
   useEffect(() => {
+    if (!catalogReady || !identity) {
+      setCatalog(undefined);
+      return;
+    }
     let cancelled = false;
-    const load = async () => {
-      setActivityLoading(true);
-      setError("");
-      try {
-        const response = await fetchActivity(catalogQuery);
-        if (cancelled) {
-          return;
-        }
-        setCatalogEvents(response.events.map(normalizeDashboardActivityEvent));
-      } catch (err) {
-        if (cancelled) {
-          return;
-        }
-        setError(
-          err instanceof Error ? err.message : "Failed to load activity",
-        );
-      } finally {
-        if (!cancelled) {
-          setActivityLoading(false);
-        }
-      }
-    };
-
-    void load();
+    setCatalog({ key: pairKey, events: [], loading: true, error: "" });
+    void fetchActivity(identity, catalogQuery)
+      .then((response) => {
+        if (!cancelled)
+          setCatalog({
+            key: pairKey,
+            events: response.events.map(normalizeDashboardActivityEvent),
+            loading: false,
+            error: "",
+          });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled)
+          setCatalog({
+            key: pairKey,
+            events: [],
+            loading: false,
+            error:
+              err instanceof Error ? err.message : "Failed to load activity",
+          });
+      });
     return () => {
       cancelled = true;
     };
-  }, [catalogQuery, catalogQueryKey, refreshNonce]);
+  }, [catalogQuery, catalogReady, identity, pairKey, refreshNonce]);
 
   useEffect(() => {
-    if (!usesAgentThreadView || !threadAgentId) {
-      setThreadEvents([]);
-      setAgentLoading(false);
+    if (!threadReady || !identity || !threadQuery) {
+      setThread(undefined);
       return;
     }
-
     let cancelled = false;
-    const load = async () => {
-      setAgentLoading(true);
-      setError("");
-      try {
-        const [detail, response] = await Promise.all([
-          api.fetchAgent(parseActivityAgentKey(threadAgentId).agentId),
-          threadQuery
-            ? fetchActivity(threadQuery)
-            : Promise.resolve({ count: 0, events: [] }),
-        ]);
-        if (cancelled) {
-          return;
-        }
-        hydrateAgentEvents(detail.agent.id, detail.events);
-        setThreadEvents(response.events.map(normalizeDashboardActivityEvent));
-      } catch (err) {
-        if (cancelled) {
-          return;
-        }
-        setError(
-          err instanceof Error ? err.message : "Failed to load agent activity",
+    setThread({ key: threadKey, events: [], loading: true, error: "" });
+    void Promise.all([
+      api.fetchAgent(parsedAgent.agentId, identity),
+      fetchActivity(identity, threadQuery),
+    ])
+      .then(([detail, response]) => {
+        if (cancelled) return;
+        const events = mergeDashboardActivityEvents(
+          response.events.map(normalizeDashboardActivityEvent),
+          detail.events.map(toDashboardActivityEvent),
         );
-      } finally {
-        if (!cancelled) {
-          setAgentLoading(false);
-        }
-      }
-    };
-
-    void load();
+        setThread({ key: threadKey, events, loading: false, error: "" });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled)
+          setThread({
+            key: threadKey,
+            events: [],
+            loading: false,
+            error:
+              err instanceof Error
+                ? err.message
+                : "Failed to load agent activity",
+          });
+      });
     return () => {
       cancelled = true;
     };
   }, [
-    hydrateAgentEvents,
+    identity,
+    parsedAgent,
     refreshNonce,
-    threadAgentId,
+    threadKey,
     threadQuery,
-    threadQueryKey,
-    usesAgentThreadView,
+    threadReady,
   ]);
 
   const refresh = () => setRefreshNonce((current) => current + 1);
 
   return {
-    catalogEvents,
-    threadEvents,
+    catalogEvents:
+      catalogReady && catalog?.key === pairKey ? catalog.events : [],
+    threadEvents: threadReady && thread?.key === threadKey ? thread.events : [],
     tabs,
     profileWorkspaces,
     workspaceLoading,
     workspaceError,
-    activityLoading,
-    agentLoading,
-    error,
+    activityLoading:
+      catalogReady && catalog?.key === pairKey && catalog.loading,
+    agentLoading: threadReady && thread?.key === threadKey && thread.loading,
+    error:
+      (threadReady && thread?.key === threadKey ? thread.error : "") ||
+      (catalogReady && catalog?.key === pairKey ? catalog.error : ""),
     refresh,
   };
 }

@@ -12,9 +12,7 @@ type ServerReadiness = "checking" | "ready" | "unreachable";
 const READINESS_RETRY_DELAYS_MS = [1000, 2000, 4000, 8000, 15000] as const;
 
 function AppContent() {
-  const setInstances = useAppStore((state) => state.setInstances);
   const setProfiles = useAppStore((state) => state.setProfiles);
-  const setAgents = useAppStore((state) => state.setAgents);
   const setServerInfo = useAppStore((state) => state.setServerInfo);
   const memoryMetricsEnabled = useAppStore(
     (state) => state.settings.monitoring?.memoryMetrics ?? false,
@@ -90,20 +88,13 @@ function AppContent() {
     }
     const load = async () => {
       try {
-        const [instances, profiles, agents] = await Promise.all([
-          api.fetchInstances(),
-          api.fetchProfiles(),
-          api.fetchAgents(),
-        ]);
-        setInstances(instances);
-        setProfiles(profiles);
-        setAgents(agents);
+        setProfiles(await api.fetchProfiles());
       } catch (e) {
         console.error("Failed to load initial data", e);
       }
     };
     void load();
-  }, [dashboardAccessible, setAgents, setInstances, setProfiles]);
+  }, [dashboardAccessible, setProfiles]);
 
   useEffect(() => {
     if (!dashboardAccessible) {

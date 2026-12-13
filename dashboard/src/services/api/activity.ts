@@ -3,10 +3,19 @@ import type {
   DashboardActivityResponse,
 } from "../../activities/types";
 import { request } from "./client";
+import { workspaceRequestOptions, type WorkspaceIdentity } from "./workspaces";
 
 export async function fetchActivity(
-  query?: ActivityQuery,
+  identity: WorkspaceIdentity,
+  query: ActivityQuery,
 ): Promise<DashboardActivityResponse> {
+  if (
+    query.profileId !== identity.profileId ||
+    query.workspaceId !== identity.workspaceId
+  ) {
+    throw new Error("Activity query must match the selected workspace pair");
+  }
+  const options = workspaceRequestOptions(identity);
   const params = new URLSearchParams();
   if (query) {
     for (const [key, value] of Object.entries(query)) {
@@ -17,5 +26,5 @@ export async function fetchActivity(
     }
   }
   const suffix = params.size > 0 ? `?${params.toString()}` : "";
-  return request<DashboardActivityResponse>(`/api/activity${suffix}`);
+  return request<DashboardActivityResponse>(`/api/activity${suffix}`, options);
 }

@@ -67,7 +67,11 @@ func activityEventToLiveEvent(evt activity.Event) apiTypes.ActivityEvent {
 		Details:   details,
 	}
 	if evt.IsDispatchedWorkspaceAction() {
-		projected.WorkspaceOwner = evt.RegisteredWorkspace()
+		owner := evt.RegisteredWorkspace()
+		projected.WorkspaceOwner = owner
+		if owner.ProfileID != "" && owner.WorkspaceID != "" {
+			details["workspaceId"] = owner.WorkspaceID
+		}
 	}
 	return projected
 }

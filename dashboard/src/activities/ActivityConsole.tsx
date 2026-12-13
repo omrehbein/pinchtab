@@ -40,7 +40,6 @@ export default function ActivityConsole({
     profiles,
     agents,
     agentEventsById,
-    hydrateAgentEvents,
     events: liveEvents,
   } = useAppStore();
   const normalizedHiddenSources = useMemo(
@@ -89,9 +88,10 @@ export default function ActivityConsole({
     refresh,
   } = useActivityData({
     deferredFilters,
+    profileId: filters.profileId,
+    workspaceId: filters.workspaceId,
     usesAgentThreadView,
     threadAgentId,
-    hydrateAgentEvents,
   });
 
   const {

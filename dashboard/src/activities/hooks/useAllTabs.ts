@@ -2,30 +2,37 @@ import { useEffect, useState } from "react";
 import * as api from "../../services/api";
 import type { InstanceTab } from "../../types";
 
-// Shared tabs loader for the activity surfaces: fetches all tabs and re-fetches
-// when refreshKey changes. Pass a refresh nonce to keep tab filters fresh after a
-// refresh / instance churn; omit it for mount-only loading.
-export function useAllTabs(refreshKey?: number): InstanceTab[] {
-  const [tabs, setTabs] = useState<InstanceTab[]>([]);
+export function useAllTabs(
+  profileId?: string,
+  workspaceId?: string,
+  refreshKey?: number,
+): InstanceTab[] {
+  const key =
+    profileId?.trim() && workspaceId?.trim()
+      ? api.workspaceKey({ profileId, workspaceId })
+      : "";
+  const [result, setResult] = useState<{ key: string; tabs: InstanceTab[] }>();
 
   useEffect(() => {
+    if (!key || !profileId || !workspaceId) return;
     let cancelled = false;
+    setResult(undefined);
     void api
-      .fetchAllTabs()
+      .fetchAllTabs({ profileId, workspaceId })
       .then((response) => {
         if (!cancelled) {
-          setTabs(response);
+          setResult({ key, tabs: response });
         }
       })
       .catch(() => {
         if (!cancelled) {
-          setTabs([]);
+          setResult(undefined);
         }
       });
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [key, profileId, workspaceId, refreshKey]);
 
-  return tabs;
+  return result?.key === key ? result.tabs : [];
 }

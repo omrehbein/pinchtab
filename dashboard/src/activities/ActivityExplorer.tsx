@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { Select } from "../components/atoms";
 import { SidebarPanel, SidebarPanelHeader } from "../components/molecules";
 import { useAppStore } from "../stores/useAppStore";
@@ -48,11 +48,15 @@ export default function ActivityExplorer({
     ...initialFilters,
     ...lockedFilters,
   });
-  const [events, setEvents] = useState<DashboardActivityEvent[]>([]);
-  const tabs = useAllTabs();
-  const [count, setCount] = useState(0);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const profileId = filters.profileId;
+  const workspaceId = filters.workspaceId;
+  const tabs = useAllTabs(profileId, workspaceId);
+  const [result, setResult] = useState<{
+    key: string;
+    events: DashboardActivityEvent[];
+    count: number;
+    error: string;
+  }>();
 
   const deferredFilters = useDeferredValue(filters);
   const effectiveFilters = useMemo(
@@ -67,8 +71,16 @@ export default function ActivityExplorer({
     return q;
   }, [effectiveFilters, embedded]);
   const queryKey = JSON.stringify(query);
-  const stableQuery = useRef(query);
-  stableQuery.current = query;
+  const ready =
+    !!profileId?.trim() &&
+    !!workspaceId?.trim() &&
+    query.profileId === profileId &&
+    query.workspaceId === workspaceId;
+  const current = ready && result?.key === queryKey ? result : undefined;
+  const events = current?.events ?? [];
+  const count = current?.count ?? 0;
+  const error = current?.error ?? "";
+  const loading = ready && !current;
 
   useEffect(() => {
     setFilters((current) => {
@@ -82,31 +94,35 @@ export default function ActivityExplorer({
   }, [initialFilters, lockedFilters]);
 
   useEffect(() => {
+    if (!ready || !profileId || !workspaceId) {
+      setResult(undefined);
+      return;
+    }
     let cancelled = false;
-    const load = async () => {
-      setLoading(true);
-      setError("");
-      try {
-        const response = await fetchActivity(stableQuery.current);
-        if (cancelled) return;
-        setEvents(response.events.map(normalizeDashboardActivityEvent));
-        setCount(response.count);
-      } catch (err) {
-        if (cancelled) return;
-        setError(
-          err instanceof Error ? err.message : "Failed to load activity",
-        );
-      } finally {
-        if (!cancelled) {
-          setLoading(false);
-        }
-      }
-    };
-    void load();
+    void fetchActivity({ profileId, workspaceId }, query)
+      .then((response) => {
+        if (!cancelled)
+          setResult({
+            key: queryKey,
+            events: response.events.map(normalizeDashboardActivityEvent),
+            count: response.count,
+            error: "",
+          });
+      })
+      .catch((err: unknown) => {
+        if (!cancelled)
+          setResult({
+            key: queryKey,
+            events: [],
+            count: 0,
+            error:
+              err instanceof Error ? err.message : "Failed to load activity",
+          });
+      });
     return () => {
       cancelled = true;
     };
-  }, [queryKey]);
+  }, [profileId, query, queryKey, ready, workspaceId]);
 
   const stats = useMemo(() => {
     const agents = new Set(events.map(eventIdentity).filter(Boolean));
