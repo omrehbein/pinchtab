@@ -23,9 +23,8 @@ All development commands run via `./dev`:
 | `./dev run` | Run the application |
 | `./dev check` | All checks (Go + Dashboard + Plugin) |
 | `./dev check go` | Go checks only |
-| `./dev check dashboard` | Dashboard checks only |
+| `./dev check dashboard` | Verify the embedded Monitor distribution |
 | `./dev test unit` | Go unit tests |
-| `./dev test dashboard` | Dashboard unit tests |
 | `./dev e2e basic` | Basic suite (api + cli + infra) |
 | `./dev e2e extended` | Extended suite (all extended) |
 | `./dev e2e smoke` | Smoke suite |
@@ -47,7 +46,6 @@ internal/
   config/         Configuration
   routes/         API route catalogue
   assets/         Embedded assets (stealth.js)
-dashboard/        React dashboard source (Vite + TypeScript)
 tests/e2e/        E2E runner, fixtures, scenarios/{api,cli,infra,plugin}/
 ```
 
@@ -108,7 +106,7 @@ tests/e2e/        E2E runner, fixtures, scenarios/{api,cli,infra,plugin}/
 | `internal/assets/stealth.js` | Bot detection evasion (light/medium/full levels) |
 | `internal/bridge/bridge.go` | Chrome CDP bridge |
 | `internal/handlers/*.go` | HTTP API endpoints |
-| `dashboard/src/` | React dashboard source |
+| `../navstick-monitor/dashboard/src/` | React dashboard source |
 | `internal/routes/routes.go` | API route catalogue |
 | `tests/e2e/scenarios/api/` | API E2E tests |
 | `tests/e2e/scenarios/cli/` | CLI E2E tests |
@@ -160,10 +158,9 @@ Notes:
 - Logs stream to the terminal by default (unlike full suites which hide logs); helpful for debugging.
 - Implemented by `scripts/dev-e2e.sh` → `go run ./tests/tools/runner e2e --suite … --filter <stem> --test "<name>"`, which passes `E2E_TEST_FILTER` to `tests/e2e/run.sh`.
 
-### Dashboard Tests
+### Verify the embedded dashboard
 ```bash
-./dev test dashboard  # Vitest
-cd dashboard && npm test
+./scripts/build-dashboard.sh
 ```
 
 ## Dashboard Development
@@ -189,7 +186,7 @@ This runs:
    ./dev dashboard
    ```
 
-2. **Make changes** to files in `dashboard/src/`
+2. **Make changes** to files in `../navstick-monitor/dashboard/src/`
 
 3. **Verify with pinchtab** — use the pinchtab skill to inspect the dashboard:
    ```bash
@@ -278,5 +275,5 @@ Configure in `~/.pinchtab/config.json`:
 
 ### Update dashboard
 1. Run `./dev dashboard` for hot-reload
-2. Edit files in `dashboard/src/`
-3. Run `./dev check dashboard` before commit
+2. Edit the React/TypeScript source in the sibling `navstick-monitor/dashboard/src/`.
+3. Build Monitor with `bun run --cwd ../navstick-monitor/dashboard build` and import the result with `./scripts/build-dashboard.sh --monitor-dist ../navstick-monitor/dashboard/dist`.

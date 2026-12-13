@@ -4,16 +4,18 @@ on:
   push:
     branches: [main]
     paths:
-      - 'dashboard/**'
+      - 'internal/dashboard/dashboard/**'
       - 'internal/api/types/**'
       - 'scripts/build-dashboard.sh'
+      - 'scripts/build-all-platforms/main.go'
       - '.github/workflows/ci-dashboard.yml'
       - '.github/workflows/reusable-dashboard.yml'
   pull_request:
     paths:
-      - 'dashboard/**'
+      - 'internal/dashboard/dashboard/**'
       - 'internal/api/types/**'
       - 'scripts/build-dashboard.sh'
+      - 'scripts/build-all-platforms/main.go'
       - '.github/workflows/ci-dashboard.yml'
       - '.github/workflows/reusable-dashboard.yml'
   workflow_dispatch:

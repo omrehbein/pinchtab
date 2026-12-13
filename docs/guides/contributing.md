@@ -15,8 +15,7 @@ Functional test Runs follow the [shared configuration contract](../../tests/e2e/
 | Chrome/Chromium | Latest | Browser automation |
 | macOS, Linux, or WSL2 | Current | OS support |
 
-For dashboard work, use Bun 1.2+.
-Older Bun releases fail on the checked-in `dashboard/bun.lock` during clean installs with `--frozen-lockfile`.
+The React/TypeScript dashboard is developed in the sibling `navstick-monitor` repository. PinchTab embeds its compiled distribution; Bun is not required to build the Go server. To update the snapshot after a Monitor build, run `./scripts/build-dashboard.sh --monitor-dist ../navstick-monitor/dashboard/dist` from PinchTab.
 
 ### Recommended Setup
 
@@ -57,12 +56,8 @@ Go Backend
   ✓ Git hooks
   ✓ Go dependencies
 
-Dashboard (React/TypeScript)
-  ✓ Node.js 22.15.1
-  · Bun not found
-    Optional — used for fast dashboard builds.
-    Install Bun? [y/N] n
-    curl -fsSL https://bun.sh/install | bash
+Navstick Monitor distribution
+  ✓ Embedded Monitor distribution
 
 Summary
 
@@ -288,7 +283,6 @@ All dev scripts are accessible through `./dev`:
 | `format dashboard` | Run Prettier on dashboard sources |
 | `test` | Run all tests |
 | `test unit` | Unit tests only |
-| `test dashboard` | Dashboard tests only |
 | `e2e` | Run the default extended E2E suite |
 | `e2e basic` | Run the PR E2E suite (`api` + `cli` + `infra` basic tests) |
 | `e2e smoke` | Run smoke scenarios plus host Docker smoke checks |

@@ -19,7 +19,7 @@ func main() {
 			fail(fmt.Errorf("required tool %s: %w", tool, err))
 		}
 	}
-	for _, path := range []string{"go.mod", "dashboard/bun.lock", "plugins/openclaw/package-lock.json"} {
+	for _, path := range []string{"go.mod", "internal/dashboard/dashboard/dashboard.html", "plugins/openclaw/package-lock.json"} {
 		if _, err := os.Stat(path); err != nil {
 			fail(fmt.Errorf("run from the project root; required input %s: %w", path, err))
 		}
@@ -48,9 +48,6 @@ func main() {
 	install.Env = append(install.Env, "GOBIN="+bin)
 	run(install)
 	run(exec.Command("go", "mod", "download"))
-	dashboard := exec.Command("bun", "install", "--frozen-lockfile")
-	dashboard.Dir = "dashboard"
-	run(dashboard)
 	openclaw := exec.Command("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")
 	if runtime.GOOS == "windows" {
 		openclaw = exec.Command("cmd.exe", "/d", "/c", "npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund")

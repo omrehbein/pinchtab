@@ -147,8 +147,9 @@ start_backend() {
 }
 
 start_vite() {
+  local backend_root="$PWD"
   echo "  ${MUTED}Starting Vite dev server on :5173...${NC}"
-  cd dashboard
+  cd "${NAVSTICK_MONITOR_DIR:-../navstick-monitor}/dashboard" || return 1
 
   if command -v bun >/dev/null 2>&1; then
     PINCHTAB_DEV_PORT="${DEV_PORT}" PINCHTAB_TOKEN="${DEV_TOKEN}" bun run dev &
@@ -157,7 +158,7 @@ start_vite() {
   fi
   VITE_PID=$!
 
-  cd ..
+  cd "$backend_root"
 }
 
 monitor_backend_changes() {

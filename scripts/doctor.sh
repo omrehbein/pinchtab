@@ -14,7 +14,6 @@ NC='\033[0m'
 
 CRITICAL=0
 WARNINGS=0
-BUN_MIN_VERSION="1.2.0"
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS_BIN="$ROOT_DIR/.tools/bin"
 
@@ -34,33 +33,6 @@ confirm() {
 section() {
   echo ""
   echo -e "${ACCENT}${BOLD}$1${NC}"
-}
-
-version_ge() {
-  local current="${1#v}"
-  local minimum="${2#v}"
-  local current_major current_minor current_patch
-  local minimum_major minimum_minor minimum_patch
-
-  IFS='.' read -r current_major current_minor current_patch <<< "${current}"
-  IFS='.' read -r minimum_major minimum_minor minimum_patch <<< "${minimum}"
-
-  current_minor=${current_minor:-0}
-  current_patch=${current_patch:-0}
-  minimum_minor=${minimum_minor:-0}
-  minimum_patch=${minimum_patch:-0}
-
-  if [ "$current_major" -ne "$minimum_major" ]; then
-    [ "$current_major" -gt "$minimum_major" ]
-    return
-  fi
-
-  if [ "$current_minor" -ne "$minimum_minor" ]; then
-    [ "$current_minor" -gt "$minimum_minor" ]
-    return
-  fi
-
-  [ "$current_patch" -ge "$minimum_patch" ]
 }
 
 # ── Detect package manager ───────────────────────────────────────────
@@ -190,113 +162,28 @@ if [ -f "go.mod" ]; then
   fi
 fi
 
-section "Dashboard (React/TypeScript)"
+section "Navstick Monitor distribution"
 
-if [ -d "dashboard" ]; then
-
-  # ── Node.js ──────────────────────────────────────────────────────
-
-  if command -v node &>/dev/null; then
-    NODE_VERSION=$(node -v | sed 's/v//')
-    NODE_MAJOR=$(echo "$NODE_VERSION" | cut -d. -f1)
-
-    if [ "$NODE_MAJOR" -ge 18 ]; then
-      ok "Node.js $NODE_VERSION"
-    else
-      warn "Node.js $NODE_VERSION — 18+ recommended"
-      if $HAS_BREW && confirm "Install latest Node.js via brew?"; then
-        brew install node && ok "Node.js installed" && WARNINGS=$((WARNINGS - 1))
-      else
-        hint "Install from https://nodejs.org"
-      fi
-    fi
-  else
-    warn "Node.js not found" "Optional — needed for dashboard."
-    if $HAS_BREW && confirm "Install Node.js via brew?"; then
-      brew install node && ok "Node.js installed" && WARNINGS=$((WARNINGS - 1))
-    else
-      hint "Install from https://nodejs.org"
-    fi
-  fi
-
-  # ── Bun ────────────────────────────────────────────────────────
-
-  HAS_SUPPORTED_BUN=false
-  if command -v bun &>/dev/null; then
-    BUN_VERSION=$(bun -v)
-    if version_ge "$BUN_VERSION" "$BUN_MIN_VERSION"; then
-      ok "Bun $BUN_VERSION"
-      HAS_SUPPORTED_BUN=true
-    else
-      warn "Bun $BUN_VERSION — requires $BUN_MIN_VERSION+ for dashboard installs" "Older Bun versions try to rewrite dashboard/bun.lock and fail with --frozen-lockfile on clean clones."
-      if confirm "Upgrade Bun now?"; then
-        curl -fsSL https://bun.sh/install | bash && ok "Bun updated (restart shell to use)" && WARNINGS=$((WARNINGS - 1)) && HAS_SUPPORTED_BUN=true
-      else
-        hint "curl -fsSL https://bun.sh/install | bash"
-      fi
-    fi
-  else
-    warn "Bun not found" "Optional — used for fast dashboard builds."
-    if confirm "Install Bun?"; then
-      curl -fsSL https://bun.sh/install | bash && ok "Bun installed (restart shell to use)" && WARNINGS=$((WARNINGS - 1)) && HAS_SUPPORTED_BUN=true
-    else
-      hint "curl -fsSL https://bun.sh/install | bash"
-    fi
-  fi
-
-  # ── tygo ───────────────────────────────────────────────────────
-
-  TYGO="${GOPATH:-$HOME/go}/bin/tygo"
-  if [ -x "$TYGO" ] || command -v tygo &>/dev/null; then
-    ok "tygo"
-  else
-    warn "tygo not found" "Types in the dashboard might fall out of sync with Go structs."
-    if command -v go &>/dev/null && confirm "Install tygo via go install?"; then
-      go install github.com/gzuidhof/tygo@latest && ok "tygo installed" && WARNINGS=$((WARNINGS - 1))
-    else
-      hint "go install github.com/gzuidhof/tygo@latest"
-    fi
-  fi
-
-  # ── gum ────────────────────────────────────────────────────────
-
-  if command -v gum &>/dev/null; then
-    ok "gum"
-  else
-    warn "gum not found" "Optional — used by ./dev for the interactive picker UI."
-    if $HAS_BREW && confirm "Install gum via brew?"; then
-      brew install gum && ok "gum installed" && WARNINGS=$((WARNINGS - 1))
-    elif command -v go &>/dev/null && confirm "Install gum via go install?"; then
-      go install github.com/charmbracelet/gum@latest && ok "gum installed" && WARNINGS=$((WARNINGS - 1))
-    else
-      hint "brew install gum"
-      hint "go install github.com/charmbracelet/gum@latest"
-    fi
-  fi
-
-  # ── Dashboard deps ─────────────────────────────────────────────
-
-  if [ -d "dashboard/node_modules" ]; then
-    ok "Dashboard dependencies"
-  else
-    warn "Dashboard dependencies not installed"
-    if $HAS_SUPPORTED_BUN; then
-      if confirm "Install dashboard dependencies via bun?"; then
-        (cd dashboard && bun install) && ok "Dashboard dependencies installed" && WARNINGS=$((WARNINGS - 1))
-      fi
-    elif command -v bun &>/dev/null; then
-      hint "Upgrade Bun to $BUN_MIN_VERSION+ before installing dashboard dependencies"
-    elif command -v npm &>/dev/null; then
-      if confirm "Install dashboard dependencies via npm?"; then
-        (cd dashboard && npm install) && ok "Dashboard dependencies installed" && WARNINGS=$((WARNINGS - 1))
-      fi
-    else
-      hint "cd dashboard && bun install"
-    fi
-  fi
-
+if [ -s internal/dashboard/dashboard/dashboard.html ]; then
+  ok "Embedded Monitor distribution"
 else
-  echo -e "  ${MUTED}Dashboard directory not found (optional)${NC}"
+  warn "Embedded Monitor distribution missing"
+fi
+
+# ── gum ────────────────────────────────────────────────────────
+
+if command -v gum &>/dev/null; then
+  ok "gum"
+else
+  warn "gum not found" "Optional — used by ./dev for the interactive picker UI."
+  if $HAS_BREW && confirm "Install gum via brew?"; then
+    brew install gum && ok "gum installed" && WARNINGS=$((WARNINGS - 1))
+  elif command -v go &>/dev/null && confirm "Install gum via go install?"; then
+    go install github.com/charmbracelet/gum@latest && ok "gum installed" && WARNINGS=$((WARNINGS - 1))
+  else
+    hint "brew install gum"
+    hint "go install github.com/charmbracelet/gum@latest"
+  fi
 fi
 
 # ── Summary ──────────────────────────────────────────────────────────

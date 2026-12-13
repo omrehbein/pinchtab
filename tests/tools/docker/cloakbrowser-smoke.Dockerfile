@@ -5,23 +5,13 @@
 # Do not publish images built from this Dockerfile unless the CloakBrowser
 # binary license explicitly permits redistribution for your use case.
 
-# Stage 1: Build the React dashboard with Bun.
-FROM oven/bun:1 AS dashboard
-WORKDIR /build
-COPY dashboard/package.json dashboard/bun.lock ./
-RUN bun install --frozen-lockfile
-COPY dashboard/ .
-RUN bun run build
-
-# Stage 2: Compile the Go binary.
-FROM golang:1.26-alpine AS builder
+# Compile the Go binary with the checked-in Monitor distribution.
+FROM golang:1.27.4-alpine AS builder
 RUN apk add --no-cache git
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-COPY --from=dashboard /build/dist/ internal/dashboard/dashboard/
-RUN mv internal/dashboard/dashboard/index.html internal/dashboard/dashboard/dashboard.html
 RUN --mount=type=cache,target=/root/.cache/go-build go build -ldflags="-s -w" -o pinchtab ./cmd/pinchtab
 
 # Stage 3: Download CloakBrowser through its official Python package.

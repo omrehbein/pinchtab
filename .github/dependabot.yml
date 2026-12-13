@@ -55,22 +55,6 @@ updates:
           - version-update:semver-major
 
   - package-ecosystem: npm
-    directory: /dashboard
-    schedule:
-      interval: weekly
-    commit-message:
-      prefix: "chore(deps)"
-    groups:
-      dashboard:
-        patterns:
-          - "*"
-    # @types/node majors follow the runtime pinned in .nvmrc, not Dependabot.
-    ignore:
-      - dependency-name: "@types/node"
-        update-types:
-          - version-update:semver-major
-
-  - package-ecosystem: npm
     directory: /plugins/openclaw
     schedule:
       interval: weekly

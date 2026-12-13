@@ -391,13 +391,6 @@ if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "unit" ]; then
   ok "test:🔬:go unit"
 fi
 
-# ── Dashboard ────────────────────────────────────────────────────────
-
-if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "dashboard" ]; then
-  section "test:🔬:dashboard"
-  ./scripts/test-dashboard.sh
-fi
-
 # ── Plugin ───────────────────────────────────────────────────────────
 
 if [ "$SCOPE" = "all" ] || [ "$SCOPE" = "plugin" ]; then

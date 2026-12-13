@@ -9,7 +9,7 @@ Development and CI scripts for PinchTab.
 | Script | Purpose |
 |--------|---------|
 | `check.sh` | Go checks (format, vet, build, lint) |
-| `check-dashboard.sh` | Dashboard checks (typecheck, eslint, prettier) |
+| `check-dashboard.sh` | Verify the embedded Navstick Monitor distribution |
 | `check-npm.sh` | npm package checks (lint, format, typecheck, tests, pack validation) |
 | `check-gosec.sh` | Security scan with gosec (reproduces CI security job) |
 | `check-docs-json.sh` | Validate `docs/index.json` structure |
@@ -25,7 +25,7 @@ Development and CI scripts for PinchTab.
 | `build.sh` | Full build (dashboard + Go) without starting the server |
 | `install.sh` | Full build + install to `~/.local/bin/pinchtab` (override with `PINCHTAB_INSTALL_DIR`); re-signs ad-hoc on macOS |
 | `binary.sh` | Release-style stripped binary build into `dist/` for the current platform, or the full matrix with `all` |
-| `build-dashboard.sh` | Generate TS types (tygo) + build React dashboard + copy to Go embed |
+| `build-dashboard.sh` | Verify the embedded Monitor distribution; accepts `--monitor-dist <path>` to update it |
 | `autosolver-realworld-smoke.sh` | Smoke-test real-world autosolver flow against an external detection page |
 | `dev.sh` | Full build (dashboard + Go) and run |
 | `dev-e2e.sh` | Lookup wrapper for `./dev e2e test`; delegates execution to the Go E2E runner |

@@ -27,7 +27,6 @@ COMMANDS=(
   "e2e-browsers:🐳:e2e extended across all 3 browsers"
   "smoke-browsers:💨:e2e smoke across all 3 browsers (browser-sensitive only for cloak/ghost-chrome)"
   "test unit:🔬:Go unit tests"
-  "test dashboard:🔬:Dashboard unit tests"
   "test plugin:🔬:OpenClaw plugin unit tests"
   "e2e:🐳:E2E suites (add --browser=chrome|cloak|ghost-chrome to swap browser; default chrome)"
   "  basic:🐳:Basic suite (api + cli + infra)"
@@ -303,7 +302,7 @@ run_command() {
     "format dashboard")
       echo "  ${ACCENT}${BOLD}🎨 Dashboard formatting${NC}"
       echo ""
-      exec bash -lc 'cd dashboard && if command -v bun >/dev/null 2>&1; then bun run format; else npx prettier --write '"'"'src/**/*.{ts,tsx,css}'"'"'; fi'
+      exec bun run --cwd "${NAVSTICK_MONITOR_DIR:-../navstick-monitor}/dashboard" format
       ;;
     "test")
       echo "  ${ACCENT}${BOLD}🔬 All tests${NC}"
@@ -314,11 +313,6 @@ run_command() {
       echo "  ${ACCENT}${BOLD}🔬 Go unit tests${NC}"
       echo ""
       exec bash scripts/test.sh unit
-      ;;
-    "test dashboard")
-      echo "  ${ACCENT}${BOLD}🔬 Dashboard tests${NC}"
-      echo ""
-      exec bash scripts/test.sh dashboard
       ;;
     "test plugin")
       echo "  ${ACCENT}${BOLD}🔬 Plugin tests${NC}"
