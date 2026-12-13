@@ -39,6 +39,33 @@ func workspaceInstanceView(inst *InstanceInternal) bridge.Instance {
 	return view
 }
 
+// Workspace readiness discovers a compatible running profile without lending lifecycle authority.
+type workspaceReadinessView struct {
+	ID             string `json:"id"`
+	ProfileID      string `json:"profileId"`
+	ProfileName    string `json:"profileName"`
+	Mode           string `json:"mode"`
+	Headless       bool   `json:"headless"`
+	Status         string `json:"status"`
+	LifecycleOwner bool   `json:"lifecycleOwner"`
+	startTime      time.Time
+}
+
+func workspaceInstanceReadiness(owner workspace.WorkspaceKey, inst *InstanceInternal) (workspaceReadinessView, bool) {
+	if inst == nil || owner.ProfileID == "" || owner.WorkspaceID == "" || inst.ProfileID != owner.ProfileID {
+		return workspaceReadinessView{}, false
+	}
+	ownsLifecycle := workspaceOwnsInstance(owner, inst)
+	if !ownsLifecycle && (inst.Status != "running" || !instanceIsActive(inst)) {
+		return workspaceReadinessView{}, false
+	}
+	view := workspaceInstanceView(inst)
+	return workspaceReadinessView{
+		ID: view.ID, ProfileID: view.ProfileID, ProfileName: view.ProfileName,
+		Mode: view.Mode, Headless: view.Headless, Status: view.Status,
+		LifecycleOwner: ownsLifecycle, startTime: view.StartTime,
+	}, true
+}
 func (o *Orchestrator) handleGetInstance(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	o.mu.RLock()
@@ -50,12 +77,12 @@ func (o *Orchestrator) handleGetInstance(w http.ResponseWriter, r *http.Request)
 	}
 
 	if owner, owned := workspace.WorkspaceKeyFromRequest(r); owned {
-		if !workspaceOwnsInstance(owner, inst) {
+		view, ok := workspaceInstanceReadiness(owner, inst)
+		if !ok {
 			o.mu.RUnlock()
 			writeSessionResourceNotFound(w)
 			return
 		}
-		view := workspaceInstanceView(inst)
 		o.mu.RUnlock()
 		httpx.JSON(w, http.StatusOK, view)
 		return

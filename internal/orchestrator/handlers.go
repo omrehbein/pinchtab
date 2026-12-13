@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/pinchtab/pinchtab/internal/bridge"
 	"github.com/pinchtab/pinchtab/internal/httpx"
 	"github.com/pinchtab/pinchtab/internal/routes"
 	"github.com/pinchtab/pinchtab/internal/workspace"
@@ -134,17 +133,17 @@ func (o *Orchestrator) handleList(w http.ResponseWriter, r *http.Request) {
 		httpx.JSON(w, http.StatusOK, o.List())
 		return
 	}
-	instances := make([]bridge.Instance, 0)
+	instances := make([]workspaceReadinessView, 0)
 	o.mu.RLock()
 	for _, inst := range o.instances {
-		if workspaceOwnsInstance(owner, inst) {
-			instances = append(instances, workspaceInstanceView(inst))
+		if view, ok := workspaceInstanceReadiness(owner, inst); ok {
+			instances = append(instances, view)
 		}
 	}
 	o.mu.RUnlock()
 	sort.Slice(instances, func(i, j int) bool {
-		if !instances[i].StartTime.Equal(instances[j].StartTime) {
-			return instances[i].StartTime.Before(instances[j].StartTime)
+		if !instances[i].startTime.Equal(instances[j].startTime) {
+			return instances[i].startTime.Before(instances[j].startTime)
 		}
 		return instances[i].ID < instances[j].ID
 	})
