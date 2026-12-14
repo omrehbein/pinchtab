@@ -1,5 +1,5 @@
 self.addEventListener('install', (event) => {
-  event.waitUntil(self.skipWaiting());
+  event.waitUntil(new Promise((resolve) => setTimeout(resolve, 250)).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
