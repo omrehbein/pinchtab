@@ -48,7 +48,7 @@ fi
 echo "→ installing plugin deps (needed for tsc in prepack)"
 (cd "$PLUGIN_DIR" && npm install --ignore-scripts --no-package-lock --no-audit --no-fund >/dev/null)
 
-echo "→ packing via clawhub (mirrors what reusable-publish-plugin.yml uploads)"
+echo "→ packing via clawhub"
 npx -y -p clawhub clawhub package pack "$PLUGIN_DIR" --pack-destination "$OUT_DIR"
 
 TARBALL=$(ls -t "$OUT_DIR"/*.tgz 2>/dev/null | head -1 || true)

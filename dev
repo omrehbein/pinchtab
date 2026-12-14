@@ -45,12 +45,6 @@ COMMANDS=(
   "  cloakbrowser:💨:Docker browser parity / CloakBrowser smoke"
   "  cdp-attach:💨:Docker CDP attach smoke"
   "  live-detection:💨:Advisory live detection-site probe (external network)"
-  "opt:⚡:Optimization baseline"
-  "  baseline:⚡:Run optimization baseline lane"
-  "bench:📊:Benchmark lanes"
-  "  pinchtab:📊:Run PinchTab benchmark via Anthropic Messages API"
-  "  agent-browser:📊:Run agent-browser benchmark via Anthropic Messages API"
-  "  browserbench:📊:Run BrowserBench CSV tasks through PinchTab"
   "doctor:🩺:Setup dev environment"
   "zombie:🧟:Run long Docker zombie-process soak smoke"
   "install:📦:Build & install to ~/.local/bin (override with PINCHTAB_INSTALL_DIR)"
@@ -329,28 +323,6 @@ run_command() {
       echo ""
       exec bash scripts/test.sh system
       ;;
-    "opt")
-      echo "  ${ACCENT}${BOLD}⚡ Optimization${NC}"
-      echo ""
-      exec bash scripts/dev-opt.sh help
-      ;;
-    "opt "*)
-      echo "  ${ACCENT}${BOLD}⚡ Optimization${NC}"
-      echo ""
-      local opt_args="${target#opt }"
-      exec bash scripts/dev-opt.sh ${opt_args}
-      ;;
-    "bench")
-      echo "  ${ACCENT}${BOLD}📊 Benchmark${NC}"
-      echo ""
-      exec bash scripts/dev-bench.sh help
-      ;;
-    "bench "*)
-      echo "  ${ACCENT}${BOLD}📊 Benchmark${NC}"
-      echo ""
-      local bench_args="${target#bench }"
-      exec bash scripts/dev-bench.sh ${bench_args}
-      ;;
     "smoke"|"smoke "*)
       echo "  ${ACCENT}${BOLD}💨 Smoke${NC}"
       echo ""
@@ -624,20 +596,6 @@ if [ $# -gt 0 ]; then
         run_command "binary $2"
       else
         run_command "binary"
-      fi
-      ;;
-    opt)
-      if [ $# -gt 1 ]; then
-        exec bash scripts/dev-opt.sh "${@:2}"
-      else
-        exec bash scripts/dev-opt.sh help
-      fi
-      ;;
-    bench)
-      if [ $# -gt 1 ]; then
-        exec bash scripts/dev-bench.sh "${@:2}"
-      else
-        exec bash scripts/dev-bench.sh help
       fi
       ;;
     *) run_command "$1" ;;

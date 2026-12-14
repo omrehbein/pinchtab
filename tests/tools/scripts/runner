@@ -1,15 +1,6 @@
 #!/usr/bin/env bash
 #
-# ./scripts/runner — self-building wrapper around the Go-based step recorder.
-#
-# Builds tests/tools/runner into scripts/.runner.bin on first use (and after
-# any source change), then execs it with all args forwarded. The compiled
-# binary is gitignored; this shim is what's checked in so a fresh clone
-# can record steps without a manual `go build` step.
-#
-# Forwarded subcommands include `step-end`, `record-step`, `verify-step`,
-# `opt merge-reports`, `opt inject-usage`, `opt summarize`, and the lane
-# loop drivers. See `runner/main.go` for the full surface.
+# Builds the local Go test runner on demand and forwards its arguments.
 #
 set -euo pipefail
 

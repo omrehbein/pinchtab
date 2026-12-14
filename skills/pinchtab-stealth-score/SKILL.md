@@ -10,7 +10,7 @@ Drive PinchTab through a list of public bot-detection sites under each browser
 most for analyst comparison. `up.sh` reuses cached images, so pass `REBUILD=1`
 when you need to benchmark the current working tree.
 
-The shape is the same as `/pinchtab-opt`: one container per run, one blind
+Use one container per run and one blind
 agent that reads English playbooks and drives PinchTab through `./scripts/pt`,
 records per-site metrics, and the orchestrator summarizes.
 
