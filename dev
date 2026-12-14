@@ -302,7 +302,7 @@ run_command() {
     "format dashboard")
       echo "  ${ACCENT}${BOLD}🎨 Dashboard formatting${NC}"
       echo ""
-      exec bun run --cwd "${NAVSTICK_MONITOR_DIR:-../navstick-monitor}/dashboard" format
+      exec bun run --cwd "${NAVSTICK_MONITOR_DIR:-../navstick-monitor}" format
       ;;
     "test")
       echo "  ${ACCENT}${BOLD}🔬 All tests${NC}"

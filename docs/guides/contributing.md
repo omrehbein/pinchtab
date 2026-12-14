@@ -15,7 +15,7 @@ Functional test Runs follow the [shared configuration contract](../../tests/e2e/
 | Chrome/Chromium | Latest | Browser automation |
 | macOS, Linux, or WSL2 | Current | OS support |
 
-The React/TypeScript dashboard is developed in the sibling `navstick-monitor` repository. PinchTab embeds its compiled distribution; Bun is not required to build the Go server. To update the snapshot after a Monitor build, run `./scripts/build-dashboard.sh --monitor-dist ../navstick-monitor/dashboard/dist` from PinchTab.
+The React/TypeScript dashboard is developed in the sibling `navstick-monitor` repository. PinchTab embeds its compiled distribution; Bun is not required to build the Go server. To update the snapshot after a Monitor build, run `./scripts/build-dashboard.sh --monitor-dist ../navstick-monitor/dist` from PinchTab.
 
 ### Recommended Setup
 

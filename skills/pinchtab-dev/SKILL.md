@@ -106,7 +106,7 @@ tests/e2e/        E2E runner, fixtures, scenarios/{api,cli,infra,plugin}/
 | `internal/assets/stealth.js` | Bot detection evasion (light/medium/full levels) |
 | `internal/bridge/bridge.go` | Chrome CDP bridge |
 | `internal/handlers/*.go` | HTTP API endpoints |
-| `../navstick-monitor/dashboard/src/` | React dashboard source |
+| `../navstick-monitor/src/` | React dashboard source |
 | `internal/routes/routes.go` | API route catalogue |
 | `tests/e2e/scenarios/api/` | API E2E tests |
 | `tests/e2e/scenarios/cli/` | CLI E2E tests |
@@ -186,7 +186,7 @@ This runs:
    ./dev dashboard
    ```
 
-2. **Make changes** to files in `../navstick-monitor/dashboard/src/`
+2. **Make changes** to files in `../navstick-monitor/src/`
 
 3. **Verify with pinchtab** — use the pinchtab skill to inspect the dashboard:
    ```bash
@@ -275,5 +275,5 @@ Configure in `~/.pinchtab/config.json`:
 
 ### Update dashboard
 1. Run `./dev dashboard` for hot-reload
-2. Edit the React/TypeScript source in the sibling `navstick-monitor/dashboard/src/`.
-3. Build Monitor with `bun run --cwd ../navstick-monitor/dashboard build` and import the result with `./scripts/build-dashboard.sh --monitor-dist ../navstick-monitor/dashboard/dist`.
+2. Edit the React/TypeScript source in the sibling `navstick-monitor/src/`.
+3. Build Monitor with `bun run --cwd ../navstick-monitor build` and import the result with `./scripts/build-dashboard.sh --monitor-dist ../navstick-monitor/dist`.
