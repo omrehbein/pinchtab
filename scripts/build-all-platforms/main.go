@@ -29,6 +29,11 @@ func main() {
 		fmt.Println("Navstick Monitor dashboard ready in", bundle)
 		return
 	}
+	version, err := os.ReadFile("VERSION")
+	if err != nil {
+		fail(err)
+	}
+	ldflags := "-X main.version=" + strings.TrimSpace(string(version))
 	toolBin, err := filepath.Abs(filepath.Join(".tools", "bin"))
 	if err != nil {
 		fail(err)
@@ -58,8 +63,8 @@ func main() {
 			if err := os.MkdirAll(filepath.Dir(output), 0755); err != nil {
 				fail(err)
 			}
-			// #nosec G204 -- Fixed executable and build flags; output is derived only from the literal OS/architecture lists above. No shell or user input is used.
-			cmd := exec.Command("go", "build", "-trimpath", "-o", output, "./cmd/pinchtab")
+			// #nosec G204 -- Fixed executable; version comes from the repository and no shell is used.
+			cmd := exec.Command("go", "build", "-trimpath", "-ldflags", ldflags, "-o", output, "./cmd/pinchtab")
 			for _, env := range os.Environ() {
 				key, _, _ := strings.Cut(env, "=")
 				switch strings.ToUpper(key) {
